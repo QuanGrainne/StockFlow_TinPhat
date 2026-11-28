@@ -71,9 +71,27 @@ export default function TransfersScreen() {
   // Link mở thẳng 1 phiếu (?code=&id=&date=, VD từ Thẻ kho)
   const searchParams = useSearchParams();
   const [docLink] = useState(() => readDocumentLink(searchParams));
+  // Link "Phiếu chuyển đang về kho" (màn Báo cáo tổng quan): ?status=IN_TRANSIT[&wh=kho nhận] → mọi phiếu đang chuyển,
+  // không giới hạn thời gian, không lọc theo chi nhánh trên header
+  const [incomingLink] = useState(() => {
+    if (docLink || searchParams?.get('status') !== 'IN_TRANSIT') return null;
+    const wh = Number(searchParams.get('wh'));
+    return { destWarehouseId: Number.isInteger(wh) && wh > 0 ? wh : null };
+  });
 
   // State bộ lọc
   const [filters, setFilters] = useState<TransferFilterState>(() => {
+    if (incomingLink) {
+      return {
+        sourceWarehouseId: 'ALL',
+        destWarehouseId: incomingLink.destWarehouseId ?? 'ALL',
+        statuses: ['IN_TRANSIT'],
+        matchStatus: 'ALL',
+        dateType: 'transfer',
+        ...linkDateFilter(null),
+        search: '',
+      };
+    }
     if (docLink) {
       const { timeRange, dateFrom, dateTo } = linkDateFilter(docLink.date);
       return {
@@ -122,7 +140,7 @@ export default function TransfersScreen() {
   // Danh sách theo chi nhánh đang chọn trên header (phiếu có kho xuất hoặc kho nhận là chi nhánh này), như các màn
   // chứng từ khác; bộ lọc Chuyển đi / Nhận về chọn phía còn lại (SYS-XCT-N05). Mở thẳng một phiếu bằng link thì không lọc.
   const { activeWarehouse } = useActiveWarehouse();
-  const involvedWarehouseId = docLink ? null : activeWarehouse?.warehouseId ?? null;
+  const involvedWarehouseId = docLink || incomingLink ? null : activeWarehouse?.warehouseId ?? null;
 
   const loadData = async () => {
     setLoading(true);

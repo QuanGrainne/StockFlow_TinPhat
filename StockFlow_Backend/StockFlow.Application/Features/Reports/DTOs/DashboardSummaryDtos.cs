@@ -10,7 +10,10 @@ public class DashboardSummaryDto
     public DashboardKpiDto Kpi { get; set; } = new();
     /// <summary>Doanh thu thuần và lợi nhuận gộp theo từng ngày trong kỳ (đủ mọi ngày, ngày không phát sinh = 0)</summary>
     public List<DailyRevenuePointDto> Daily { get; set; } = new();
+    /// <summary>Top 10 hàng bán theo tiền hàng</summary>
     public List<TopProductDto> TopProducts { get; set; } = new();
+    /// <summary>Top 10 hàng bán theo số lượng (đơn vị cơ bản)</summary>
+    public List<TopProductDto> TopProductsByQuantity { get; set; } = new();
     public PendingTasksDto Pending { get; set; } = new();
     /// <summary>Hàng dưới định mức (tối đa 20 dòng, thiếu nhiều nhất trước)</summary>
     public List<LowStockItemDto> LowStock { get; set; } = new();

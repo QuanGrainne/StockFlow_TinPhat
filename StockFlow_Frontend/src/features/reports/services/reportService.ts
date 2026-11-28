@@ -7,9 +7,9 @@ import type {
   DebtReport,
   DebtReportType,
   PagedReport,
+  RecentActivity,
   RevenueProfitGroupBy,
   RevenueProfitReport,
-  StockMovementReport,
 } from '../types';
 
 /** Tham số kỳ + kho dùng chung cho các báo cáo */
@@ -57,18 +57,16 @@ export const reportService = {
     return apiClient.get<DashboardSummary>(`/api/reports/dashboard${buildReportQuery(params)}`);
   },
 
+  /** Hoạt động gần đây tại kho được phân quyền (warehouseId tùy chọn), mới nhất trước; before = mốc để tải tiếp */
+  getRecentActivities(params: { warehouseId?: number | null; limit?: number; before?: string }): Promise<RecentActivity[]> {
+    return apiClient.get<RecentActivity[]>(`/api/reports/recent-activities${buildReportQuery(params)}`);
+  },
+
   /** UC-88 – Doanh thu & lợi nhuận, nhóm theo ngày / hàng hóa / khách hàng */
   getRevenueProfit(
     params: ReportPeriodParams & PagingParams & { groupBy: RevenueProfitGroupBy; categoryId?: number | null }
   ): Promise<RevenueProfitReport> {
     return apiClient.get<RevenueProfitReport>(`/api/reports/revenue-profit${buildReportQuery(params)}`);
-  },
-
-  /** UC-87 – Nhập – xuất – tồn theo kho và kỳ (từ thẻ kho) */
-  getStockMovement(
-    params: ReportPeriodParams & PagingParams & { categoryId?: number | null; onlyMismatch?: boolean }
-  ): Promise<StockMovementReport> {
-    return apiClient.get<StockMovementReport>(`/api/reports/stock-movement${buildReportQuery(params)}`);
   },
 
   /** UC-86 – Công nợ phải thu / phải trả (không lọc theo kho) */

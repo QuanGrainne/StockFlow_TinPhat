@@ -14,6 +14,7 @@ import { productionService } from '../services/productionService';
 import type { MaterialIssue, ProductionOrderDetail } from '../types';
 import { errorText, fmtQty, parseQty, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
+import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
 interface MaterialIssueModalProps {
   productionOrderId: number;
@@ -34,6 +35,8 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   const [selectedProducts, setSelectedProducts] = useState<Record<number, boolean>>({});
   const [batchQtys, setBatchQtys] = useState<Record<number, string>>({});
   const [busy, setBusy] = useState(false);
+  // Hỏi xác nhận trước khi xuất NVL (trừ tồn kho)
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ key: string; detail: ProductionOrderDetail | null; error?: string }>({ key: '', detail: null });
 
   const requestKey = `${productionOrderId}:${warehouseId}`;
@@ -182,7 +185,8 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   const totalQty = rows.reduce((s, r) => s + (r.invalid ? 0 : r.qty), 0);
   const reasonMissing = anyExceeds && !reason.trim();
 
-  async function submit() {
+  /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
+  async function submit(confirmed = false) {
     if (!detail) return;
     if (anyInvalid) {
       message.error('Số lượng thực xuất không được âm và không được vượt tồn kho hiện có.');
@@ -194,6 +198,10 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
     }
     if (reasonMissing) {
       message.error('Số lượng xuất luỹ kế vượt nhu cầu theo định mức. Vui lòng nhập lý do.');
+      return;
+    }
+    if (!confirmed) {
+      setConfirmOpen(true);
       return;
     }
     setBusy(true);
@@ -219,6 +227,20 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   }
 
   return (
+    <>
+    {confirmOpen && detail && (
+      <ConfirmActionDialog
+        title={`Xuất NVL cho lệnh ${detail.summary.code}`}
+        confirmText="Xuất kho"
+        onCancel={() => setConfirmOpen(false)}
+        onConfirm={() => {
+          setConfirmOpen(false);
+          void submit(true);
+        }}
+      >
+        Bạn có chắc chắn muốn xuất nguyên vật liệu?
+      </ConfirmActionDialog>
+    )}
     <ProductionDialog
       title={
         <span>
@@ -232,7 +254,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
           <button type="button" onClick={onClose} className={btnSecondary}>
             Bỏ qua
           </button>
-          <button type="button" disabled={busy || loading || !detail || noPlanWarehouseAccess} onClick={submit} className={btnPrimary}>
+          <button type="button" disabled={busy || loading || !detail || noPlanWarehouseAccess} onClick={() => void submit()} className={btnPrimary}>
             {busy ? 'Đang xử lý...' : 'Xác nhận xuất kho'}
           </button>
         </>
@@ -445,5 +467,6 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         </span>
       </div>
     </ProductionDialog>
+    </>
   );
 }

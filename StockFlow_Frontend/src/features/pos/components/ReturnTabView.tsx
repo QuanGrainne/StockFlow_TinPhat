@@ -11,6 +11,7 @@ import Link from 'next/link';
 import { message } from 'antd';
 import { CircleUserRound, Minus, Pencil, Plus, RefreshCw, Search, Trash2, Undo2, X } from 'lucide-react';
 import { ProductThumb } from '@/components/ProductThumb';
+import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 import { invoiceLinkHref } from '@/features/orders';
 import { salesReturnService } from '@/features/sales-returns/services/salesReturnService';
 import { posService } from '../services/posService';
@@ -90,7 +91,11 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
   const refund = Math.min(tab.paid ?? mustRefund, mustRefund);
   const toDebt = mustRefund - refund;
 
-  const handleSubmit = async () => {
+  // Hỏi xác nhận trước khi tạo phiếu trả hàng (cộng lại tồn kho, trả tiền / trừ công nợ khách)
+  const [confirmOpen, setConfirmOpen] = useState(false);
+
+  /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
+  const handleSubmit = async (confirmed = false) => {
     if (submitting || (!tab.returnInvoiceId && !isQuick)) return;
     if (!canReturn) return message.error('Vai trò của bạn chưa được phân quyền chức năng Trả hàng.');
     if (active.length === 0) return message.warning('Chọn ít nhất 1 hàng hóa với số lượng trả lớn hơn 0.');
@@ -99,6 +104,10 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
       return message.error(
         `Hóa đơn được giảm giá ${fmt(invoiceDiscount)}: giảm giá hàng trả tối thiểu ${fmt(minDiscount)} (phân bổ theo giá trị hàng trả).`
       );
+    if (!confirmed) {
+      setConfirmOpen(true);
+      return;
+    }
     setSubmitting(true);
     try {
       const res = await salesReturnService.createReturn({
@@ -132,6 +141,19 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
 
   return (
     <div className="flex-1 min-h-0 flex overflow-hidden">
+      {confirmOpen && (
+        <ConfirmActionDialog
+          title="Xác nhận trả hàng"
+          confirmText="Trả hàng"
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            setConfirmOpen(false);
+            void handleSubmit(true);
+          }}
+        >
+          Bạn có chắc chắn muốn trả hàng?
+        </ConfirmActionDialog>
+      )}
       {/* ── Trái: hàng của hóa đơn gốc ── */}
       <div className="flex-1 min-w-0 flex flex-col gap-2 p-3">
         <div className="flex-1 min-h-0 overflow-y-auto space-y-2 pr-1">
