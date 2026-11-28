@@ -95,15 +95,24 @@ public class GetDebtReportQueryHandler : IRequestHandler<GetDebtReportQuery, Res
             : await SupplierDebtLedger.LoadMovementsAsync(_context, ids, ct);
         var byPartner = movements.ToLookup(m => m.PartnerId);
 
-        // ── Số ngày nợ (phải thu): dùng lại hàm của cảnh báo công nợ ──
+        // ── Số ngày nợ (phải thu): dùng lại hàm của cảnh báo công nợ (mốc theo hóa đơn còn nợ) ──
         Dictionary<int, DateTime> since = new();
         if (receivable)
         {
             var setting = await CustomerDebtWarning.LoadSettingAsync(_context, ct);
             dto.DebtDaysFrom = setting.DebtDaysFrom;
+            var fromFirstDebt = CustomerDebtWarning.IsFromFirstDebt(setting);
             var debtorIds = partners.Where(p => p.Current > 0).Select(p => p.PartnerId).ToList();
             if (debtorIds.Count > 0)
-                since = await CustomerDebtWarning.GetDebtSinceAsync(_context, debtorIds, CustomerDebtWarning.IsFromFirstDebt(setting), ct);
+                since = await CustomerDebtWarning.GetDebtSinceAsync(_context, debtorIds, fromFirstDebt, ct);
+
+            // Khách còn nợ nhưng không có hóa đơn còn nợ (nợ do điều chỉnh công nợ, phiếu chi trả khách...):
+            // lấy mốc từ sổ công nợ để vẫn có số ngày nợ / tuổi nợ
+            foreach (var id in debtorIds.Where(id => !since.ContainsKey(id)))
+            {
+                var start = LedgerDebtSince(byPartner[id], fromFirstDebt);
+                if (start.HasValue) since[id] = start.Value;
+            }
         }
 
         var rows = new List<DebtReportRowDto>();
@@ -164,6 +173,28 @@ public class GetDebtReportQueryHandler : IRequestHandler<GetDebtReportQuery, Res
             }).ToList();
         }
         return Result.Success(dto);
+    }
+
+    /// <summary>
+    /// Mốc tính số ngày nợ theo sổ công nợ (movements đã sắp theo thời gian):
+    /// - fromFirstDebt: lần gần nhất số dư chuyển từ ≤ 0 sang &gt; 0 (khách nợ liên tục từ đó tới nay);
+    /// - ngược lại: thời điểm giao dịch gần nhất.
+    /// Null khi sổ không có dòng nào có ngày, hoặc số dư theo sổ hiện không còn nợ.
+    /// </summary>
+    public static DateTime? LedgerDebtSince(IEnumerable<DebtMovement> movements, bool fromFirstDebt)
+    {
+        decimal balance = 0;
+        DateTime? start = null, last = null;
+        foreach (var m in movements)
+        {
+            var before = balance;
+            balance += m.Amount;
+            if (m.Date.HasValue) last = m.Date;
+            if (before <= 0 && balance > 0) start = m.Date;
+            else if (balance <= 0) start = null;
+        }
+        if (!fromFirstDebt) return last;
+        return balance > 0 ? start : null;
     }
 
     private static List<DebtAgingSummaryDto> EmptyAging() =>

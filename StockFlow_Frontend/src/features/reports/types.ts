@@ -1,16 +1,29 @@
 // src/features/reports/types.ts
 // Kiểu dữ liệu màn Báo cáo (UC-86, 87, 88, 90) – khớp DTO của /api/reports
 
-/** Mốc kỳ báo cáo trên bộ lọc */
-export type PeriodPreset = 'today' | 'last_7_days' | 'this_month' | 'last_month' | 'custom';
-
-/** Bộ lọc chung của các tab báo cáo (ngày dạng yyyy-MM-dd) */
+/** Bộ lọc chung của các báo cáo (ngày dạng yyyy-MM-dd) */
 export interface ReportFilter {
-  preset: PeriodPreset;
+  /** Mã mốc thời gian của TimeRangeFilter (this_month, last_7_days...) hoặc 'custom' */
+  timeRange: string;
   from: string;
   to: string;
   /** null = mọi kho được phân quyền */
   warehouseId: number | null;
+}
+
+/** Các báo cáo trên màn Báo cáo */
+export type ReportTab = 'overview' | 'revenue-profit' | 'debts';
+
+/** Lựa chọn riêng của từng báo cáo (hiện ở bộ lọc trái / ô tìm kiếm trên header) */
+export interface ReportOptions {
+  /** Doanh thu & lợi nhuận: nhóm theo */
+  groupBy: RevenueProfitGroupBy;
+  /** Doanh thu & lợi nhuận: nhóm hàng (null = tất cả) */
+  categoryId: number | null;
+  /** Công nợ: phải thu / phải trả */
+  debtType: DebtReportType;
+  /** Công nợ: từ khóa đã chốt (Enter) */
+  search: string;
 }
 
 export interface DashboardKpi {
@@ -66,6 +79,8 @@ export interface DashboardSummary {
   kpi: DashboardKpi;
   daily: DailyRevenuePoint[];
   topProducts: TopProduct[];
+  /** Top 10 hàng bán theo số lượng (đơn vị cơ bản) */
+  topProductsByQuantity: TopProduct[];
   pending: PendingTasks;
   lowStock: LowStockItem[];
   lowStockTotal: number;
@@ -102,51 +117,6 @@ export interface PagedReport<TRow, TTotals = TRow> {
 
 export type RevenueProfitReport = PagedReport<RevenueProfitRow>;
 
-// ─── UC-87 – Nhập – xuất – tồn ───
-
-/** Số lượng tách theo nhóm loại giao dịch thẻ kho */
-export interface MovementByGroup {
-  purchase: number;
-  sale: number;
-  transfer: number;
-  stocktake: number;
-  production: number;
-  disposal: number;
-  other: number;
-}
-
-export interface StockMovementRow {
-  key: string;
-  warehouseId: number;
-  warehouseCode: string;
-  warehouseName: string;
-  productId: number;
-  productCode: string;
-  productName: string;
-  unitName: string;
-  openingQuantity: number;
-  openingValue: number;
-  inQuantity: number;
-  inValue: number;
-  outQuantity: number;
-  outValue: number;
-  inByGroup: MovementByGroup;
-  outByGroup: MovementByGroup;
-  closingQuantity: number;
-  closingValue: number;
-  /** balance_after của dòng thẻ kho cuối kỳ */
-  ledgerBalanceAfter: number | null;
-  isLedgerMismatch: boolean;
-  /** Tồn hiện tại – chỉ có khi kỳ kéo tới hôm nay */
-  currentQuantity: number | null;
-  isCurrentMismatch: boolean;
-}
-
-export interface StockMovementReport extends PagedReport<StockMovementRow> {
-  ledgerMismatchCount: number;
-  currentMismatchCount: number;
-}
-
 // ─── UC-86 – Công nợ ───
 
 export type DebtReportType = 'RECEIVABLE' | 'PAYABLE';
@@ -180,4 +150,36 @@ export interface DebtReport extends PagedReport<DebtReportRow> {
   /** FIRST_DEBT / LAST_TRANSACTION; null với phải trả */
   debtDaysFrom: string | null;
   aging: DebtAgingSummary[];
+}
+
+// ─── Hoạt động gần đây (màn Tổng quan) ───
+
+export type RecentActivityType =
+  | 'INVOICE'
+  | 'BOOKING'
+  | 'SALES_RETURN'
+  | 'PURCHASE'
+  | 'PURCHASE_RETURN'
+  | 'TRANSFER_OUT'
+  | 'TRANSFER_IN'
+  | 'STOCKTAKE'
+  | 'DISPOSAL'
+  | 'MATERIAL_ISSUE'
+  | 'FINISHED_GOODS';
+
+export interface RecentActivity {
+  type: RecentActivityType;
+  /** true = hủy chứng từ loại type (VD hủy phiếu chuyển hàng) */
+  cancelled: boolean;
+  documentId: number;
+  documentCode: string;
+  /** Giờ Việt Nam, không kèm múi giờ */
+  occurredAt: string;
+  /** null khi chứng từ không lưu người thực hiện (nhận hàng chuyển) */
+  userId: number | null;
+  userName: string | null;
+  warehouseId: number;
+  warehouseName: string;
+  /** null với kiểm kho, xuất hủy, sản xuất */
+  value: number | null;
 }

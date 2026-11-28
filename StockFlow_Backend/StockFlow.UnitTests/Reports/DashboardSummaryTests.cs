@@ -105,6 +105,18 @@ public class DashboardSummaryTests
         Assert.Equal(2m, dto.TopProducts[1].Quantity);
     }
 
+    [Fact(DisplayName = "GetDashboardSummary/UTCID02b – top hàng theo số lượng: P-TEST (2) đứng trước P-TEST2 (1)")]
+    [Trait("Function", Function)][Trait("UTCID", "GetDashboardSummary/UTCID02b")][Trait("Type", "N")]
+    public async Task UTCID02b_TopProductsByQuantity()
+    {
+        using var db = SampleDb();
+
+        var dto = (await Run(db)).Value!;
+
+        Assert.Equal(new[] { TestData.PTestCode, "P-TEST2" }, dto.TopProductsByQuantity.Select(p => p.ProductCode));
+        Assert.Equal(new[] { 2m, 1m }, dto.TopProductsByQuantity.Select(p => p.Quantity));
+    }
+
     [Fact(DisplayName = "GetDashboardSummary/UTCID03 – dữ liệu ngoài kỳ bị loại, biên đầu / cuối kỳ được tính")]
     [Trait("Function", Function)][Trait("UTCID", "GetDashboardSummary/UTCID03")][Trait("Type", "B")]
     public async Task UTCID03_OutsidePeriod_Excluded()

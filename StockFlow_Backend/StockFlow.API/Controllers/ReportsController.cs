@@ -9,7 +9,7 @@ using StockFlow.Application.Features.Roles.Common;
 namespace StockFlow.API.Controllers;
 
 /// <summary>
-/// Báo cáo cho Manager (UC-86, 87, 88, 90). Chỉ đọc dữ liệu.
+/// Báo cáo cho Manager (UC-86, 88, 90). Chỉ đọc dữ liệu.
 /// Cần quyền FIN_READ và chức năng "Báo cáo" (feat-reports); số liệu theo kho lọc theo kho được phân quyền (BR-04).
 /// </summary>
 [ApiController]
@@ -35,6 +35,19 @@ public class ReportsController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
     }
 
+    /// <summary>Hoạt động gần đây (màn Tổng quan): chứng từ vừa hoàn thành tại kho được phân quyền, mới nhất trước; before = mốc thời gian để cuộn xem tiếp.</summary>
+    [HttpGet("recent-activities")]
+    [ProducesResponseType(typeof(List<RecentActivityDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [RequirePermission("FIN_READ")]
+    [RequireFeature(FeatureConstants.Reports)]
+    public async Task<IActionResult> GetRecentActivities(
+        [FromQuery] int? warehouseId, [FromQuery] int limit = GetRecentActivitiesQueryHandler.DefaultLimit, [FromQuery] DateTime? before = null)
+    {
+        var result = await _mediator.Send(new GetRecentActivitiesQuery(warehouseId, limit, before));
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
+    }
+
     /// <summary>UC-88 – Báo cáo doanh thu và lợi nhuận; groupBy = DAY | PRODUCT | CUSTOMER, phân trang phía server.</summary>
     [HttpGet("revenue-profit")]
     [ProducesResponseType(typeof(RevenueProfitReportDto), StatusCodes.Status200OK)]
@@ -46,20 +59,6 @@ public class ReportsController : ControllerBase
         [FromQuery] string groupBy = RevenueProfitGroupBy.Day, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
     {
         var result = await _mediator.Send(new GetRevenueProfitReportQuery(from, to, warehouseId, categoryId, groupBy, page, pageSize));
-        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
-    }
-
-    /// <summary>UC-87 – Báo cáo nhập – xuất – tồn theo kho và kỳ (từ thẻ kho); onlyMismatch = chỉ dòng lệch.</summary>
-    [HttpGet("stock-movement")]
-    [ProducesResponseType(typeof(StockMovementReportDto), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [RequirePermission("FIN_READ")]
-    [RequireFeature(FeatureConstants.Reports)]
-    public async Task<IActionResult> GetStockMovement(
-        [FromQuery] DateOnly from, [FromQuery] DateOnly to, [FromQuery] int? warehouseId, [FromQuery] int? categoryId,
-        [FromQuery] bool onlyMismatch = false, [FromQuery] int page = 1, [FromQuery] int pageSize = 50)
-    {
-        var result = await _mediator.Send(new GetStockMovementReportQuery(from, to, warehouseId, categoryId, onlyMismatch, page, pageSize));
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
     }
 

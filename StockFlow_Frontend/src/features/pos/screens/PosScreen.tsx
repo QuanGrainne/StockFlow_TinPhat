@@ -61,6 +61,7 @@ import { MyCreditRequestsDialog } from '../components/MyCreditRequestsDialog';
 import { isOverCreditLimitError } from '@/features/credit-requests';
 import { salesReturnService } from '@/features/sales-returns/services/salesReturnService';
 import type { PosCustomer, PosPriceBook, PosProduct, PosSaleUnit } from '../types';
+import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 import {
   newPosId as newId,
   nextTabNumber,
@@ -335,6 +336,8 @@ export default function PosScreen() {
   const [submitting, setSubmitting] = useState(false);
   /** Hóa đơn từ đơn đặt, khách lấy thiếu: các dòng thiếu (mở hộp hỏi tạo đơn chờ) */
   const [shortage, setShortage] = useState<BookingShortageLine[] | null>(null);
+  /** Hỏi xác nhận trước khi gửi hóa đơn / đơn đặt hàng (bấm THANH TOÁN / ĐẶT HÀNG hoặc F9) */
+  const [confirmSubmit, setConfirmSubmit] = useState<'INVOICE' | 'BOOKING' | null>(null);
   /** Thanh toán bị chặn vì vượt hạn mức (CUS-008/009) → hộp gửi yêu cầu duyệt (UC-27) */
   const [creditBlock, setCreditBlock] = useState<{ message: string; expectedNewDebt: number } | null>(null);
   /** Hộp "Yêu cầu hạn mức của tôi" cho khách đang chọn */
@@ -1002,7 +1005,8 @@ export default function PosScreen() {
   };
 
   // ── Đặt hàng: lưu đơn đặt (không trừ kho), khách có thể trả trước ──
-  const handleSaveBooking = async () => {
+  /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
+  const handleSaveBooking = async (confirmed = false) => {
     if (submitting) return;
     if (!canBooking) return message.error('Vai trò của bạn chưa được phân quyền chức năng Đặt hàng.');
     if (!tab.customer) {
@@ -1017,6 +1021,10 @@ export default function PosScreen() {
     if (bookingPaidTotal > due) return message.error(`Tiền khách trả trước (${fmt(bookingPaidTotal)}) vượt quá giá trị đơn (${fmt(due)}).`);
     if (!tab.bookingId && saleTime && new Date(saleTime).getTime() > Date.now())
       return message.error('Không được đặt hàng với thời gian trong tương lai.');
+    if (!confirmed) {
+      setConfirmSubmit('BOOKING');
+      return;
+    }
 
     const payload: SaveSalesBookingPayload = {
       partnerId: tab.customer.id,
@@ -1062,9 +1070,9 @@ export default function PosScreen() {
 
   // ── Thanh toán ──
   /** remainderChoice: undefined = chưa hỏi; true/false = đã chọn ở hộp "Khách lấy thiếu" (tạo đơn chờ / chỉ thanh toán) */
-  const handleCheckout = async (remainderChoice?: boolean) => {
+  const handleCheckout = async (remainderChoice?: boolean, confirmed = false) => {
     if (tab.kind === 'RETURN') return; // tab Trả hàng có nút TRẢ HÀNG riêng
-    if (isBooking) return handleSaveBooking();
+    if (isBooking) return handleSaveBooking(confirmed);
     if (submitting) return;
     if (!canInvoice) return message.error('Vai trò của bạn chưa được phân quyền chức năng Bán hàng.');
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
@@ -1104,6 +1112,11 @@ export default function PosScreen() {
         setShortage(short);
         return;
       }
+    }
+    // Hỏi xác nhận trước khi tạo hóa đơn; đi từ hộp "Khách lấy thiếu" thì đã chọn ở đó rồi, không hỏi lại
+    if (!confirmed && remainderChoice === undefined) {
+      setConfirmSubmit('INVOICE');
+      return;
     }
     const createRemainderBooking = remainderChoice === true;
 
@@ -2085,6 +2098,29 @@ export default function PosScreen() {
             setPicker(null);
           }}
         />
+      )}
+      {confirmSubmit && (
+        <ConfirmActionDialog
+          title={
+            confirmSubmit === 'BOOKING'
+              ? tab.bookingId ? `Lưu đơn đặt hàng ${tab.bookingCode ?? ''}` : 'Xác nhận đặt hàng'
+              : 'Xác nhận thanh toán'
+          }
+          confirmText={confirmSubmit === 'BOOKING' ? (tab.bookingId ? 'Lưu đơn' : 'Đặt hàng') : 'Thanh toán'}
+          onCancel={() => setConfirmSubmit(null)}
+          onConfirm={() => {
+            const kind = confirmSubmit;
+            setConfirmSubmit(null);
+            if (kind === 'BOOKING') void handleSaveBooking(true);
+            else void handleCheckout(undefined, true);
+          }}
+        >
+          {confirmSubmit === 'BOOKING'
+            ? tab.bookingId
+              ? 'Bạn có chắc chắn muốn lưu đơn đặt hàng này?'
+              : 'Bạn có chắc chắn muốn đặt hàng?'
+            : 'Bạn có chắc chắn muốn thanh toán hóa đơn này?'}
+        </ConfirmActionDialog>
       )}
       {shortage && tab.bookingCode && (
         <BookingShortageDialog

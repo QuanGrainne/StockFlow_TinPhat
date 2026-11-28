@@ -4,6 +4,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { useRouter } from 'next/navigation';
 import { FeatureGuard } from '@/components/layout/FeatureGuard';
 
 const PosScreen = dynamic(() => import('@/features/pos/screens/PosScreen'), {
@@ -24,9 +25,12 @@ const posFeatures = (params: URLSearchParams): string[] =>
       : ['feat-pos', 'feat-sales-booking'];
 
 export default function PosPage() {
+  // cacheComponents giữ state trang khi rời đi (Activity) → key theo bfcacheId để mỗi lần vào POS tải lại
+  // hàng, tồn kho, công nợ khách mới nhất; các tab đơn đang soạn vẫn còn vì POS đọc lại từ localStorage
+  const { bfcacheId } = useRouter();
   return (
     <FeatureGuard anyOf={posFeatures}>
-      <PosScreen />
+      <PosScreen key={bfcacheId} />
     </FeatureGuard>
   );
 }
