@@ -16,6 +16,7 @@ import { productionService } from '../services/productionService';
 import type { ProductionOrderDetail } from '../types';
 import { errorText, fmtQty, parseQty, producedSoFar, producibleFromIssued, todayIso } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
+import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
 interface ApproveCompletionModalProps {
   detail: ProductionOrderDetail;
@@ -55,6 +56,8 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const [productionDate, setProductionDate] = useState(todayIso());
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
+  // Hỏi xác nhận trước khi duyệt (sinh phiếu nhập thành phẩm, cộng tồn kho)
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [exceedMsg, setExceedMsg] = useState<string | null>(null);
   const [needReviewNote, setNeedReviewNote] = useState(false);
   const [reviewNote, setReviewNote] = useState('');
@@ -215,6 +218,21 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
 
   return (
     <>
+      {confirmOpen && (
+        <ConfirmActionDialog
+          title={`Duyệt hoàn thành lệnh ${s.code}`}
+          confirmText="Duyệt hoàn thành"
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            setConfirmOpen(false);
+            void submit(false, currentNote);
+          }}
+        >
+          {finishing && totalProduced <= 0
+            ? 'Bạn có chắc chắn muốn kết thúc lệnh sản xuất?'
+            : 'Bạn có chắc chắn muốn duyệt hoàn thành?'}
+        </ConfirmActionDialog>
+      )}
       <ProductionDialog
         title={
           <span>
@@ -228,7 +246,14 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             <button type="button" onClick={onClose} className={btnSecondary}>
               Bỏ qua
             </button>
-            <button type="button" disabled={busy} onClick={() => void submit(false, currentNote)} className={btnPrimary}>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (validate()) setConfirmOpen(true);
+              }}
+              className={btnPrimary}
+            >
               {busy ? 'Đang xử lý...' : 'Duyệt hoàn thành'}
             </button>
           </>

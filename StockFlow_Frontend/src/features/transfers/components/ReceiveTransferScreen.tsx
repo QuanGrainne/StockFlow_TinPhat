@@ -5,6 +5,7 @@
 
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { TransferDetail } from '../types';
+import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 import { transferService } from '../services/transferService';
 import {
   toLocalDatetimeInputString,
@@ -104,6 +105,8 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
     () => loadReceiveDraft(transfer.id)?.receiveNotes ?? transfer.receiveNotes ?? ''
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  // Hỏi xác nhận trước khi nhận hàng (cộng tồn kho nhận, không sửa lại được)
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -246,7 +249,8 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
   };
 
   // Hành động: Bấm Nhận hàng (Hoàn tất nhập kho)
-  const handleConfirmReceive = async () => {
+  /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
+  const handleConfirmReceive = async (confirmed = false) => {
     // Logic thời gian: Thời gian nhận hàng > Thời gian chuyển hàng
     const dateCheck = validateReceiveAfterTransfer(transfer.transferDate, receiveDate);
     if (!dateCheck.isValid) {
@@ -267,6 +271,11 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
         'Phát hiện nhận thiếu hàng! Bắt buộc phải nhập ghi chú lý do thiếu hàng trước khi xác nhận Nhận hàng.',
         'error'
       );
+      return;
+    }
+
+    if (!confirmed) {
+      setConfirmOpen(true);
       return;
     }
 
@@ -310,6 +319,19 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 
   return (
     <div className="fixed inset-0 z-50 stockflow-brand-bg flex flex-col text-[13px] text-[#15171a] select-none animate-in fade-in duration-200 font-sans">
+      {confirmOpen && (
+        <ConfirmActionDialog
+          title={`Nhận hàng phiếu ${transfer.code}`}
+          confirmText="Nhận hàng"
+          onCancel={() => setConfirmOpen(false)}
+          onConfirm={() => {
+            setConfirmOpen(false);
+            void handleConfirmReceive(true);
+          }}
+        >
+          Bạn có chắc chắn muốn nhận hàng?
+        </ConfirmActionDialog>
+      )}
       {/* 1. Thanh Topbar Navigation */}
       <header className="h-12 bg-white/85 backdrop-blur-[2px] border-b border-slate-200 px-4 flex items-center relative shrink-0 shadow-2xs">
         {/* Nút quay lại & Tiêu đề */}
@@ -672,7 +694,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
             <button
               type="button"
               disabled={isSubmitting}
-              onClick={handleConfirmReceive}
+              onClick={() => void handleConfirmReceive()}
               className="h-9 rounded-[8px] bg-[#005ac3] hover:bg-[#00479b] text-white font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs disabled:opacity-50 active:scale-98"
             >
               {isSubmitting ? (

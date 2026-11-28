@@ -109,16 +109,19 @@ public class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboardSumma
                 Payable = payable,
             },
             Daily = daily,
-            TopProducts = await GetTopProductsAsync(period, warehouseIds, ct),
+            TopProducts = await GetTopProductsAsync(period, warehouseIds, byQuantity: false, ct),
+            TopProductsByQuantity = await GetTopProductsAsync(period, warehouseIds, byQuantity: true, ct),
             Pending = await GetPendingTasksAsync(warehouseIds, ct),
         };
         (dto.LowStock, dto.LowStockTotal) = await GetLowStockAsync(warehouseIds, ct);
         return Result.Success(dto);
     }
 
-    private async Task<List<TopProductDto>> GetTopProductsAsync(ReportPeriod period, List<int> warehouseIds, CancellationToken ct)
+    /// <summary>Top hàng bán trong kỳ theo tiền hàng (byQuantity = false) hoặc theo số lượng đơn vị cơ bản.</summary>
+    private async Task<List<TopProductDto>> GetTopProductsAsync(
+        ReportPeriod period, List<int> warehouseIds, bool byQuantity, CancellationToken ct)
     {
-        var top = await SalesFigures.Invoices(_context, period, warehouseIds)
+        var grouped = SalesFigures.Invoices(_context, period, warehouseIds)
             .SelectMany(o => o.DtlOrderItems)
             .GroupBy(i => i.ProductId)
             .Select(g => new
@@ -127,8 +130,10 @@ public class GetDashboardSummaryQueryHandler : IRequestHandler<GetDashboardSumma
                 // SL theo đơn vị cơ bản (dòng bán theo đơn vị quy đổi: SL × hệ số)
                 Quantity = g.Sum(i => (i.Quantity ?? 0) * i.ConversionRate),
                 Revenue = g.Sum(i => i.LineTotal != 0 ? i.LineTotal : (i.Quantity ?? 0) * (i.UnitPrice ?? 0)),
-            })
-            .OrderByDescending(x => x.Revenue)
+            });
+        var top = await (byQuantity
+                ? grouped.OrderByDescending(x => x.Quantity).ThenByDescending(x => x.Revenue)
+                : grouped.OrderByDescending(x => x.Revenue))
             .ThenBy(x => x.ProductId)
             .Take(TopProductLimit)
             .ToListAsync(ct);

@@ -1,8 +1,7 @@
 // src/features/reports/utils/reportFormat.ts
 // Định dạng số liệu và kỳ báo cáo (AI_CODING_RULES.md §5.12)
 
-import { getDateRangeForPreset } from '@/lib/utils/date';
-import type { PeriodPreset } from '../types';
+import type { ReportFilter } from '../types';
 
 const currencyFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
 const quantityFormatter = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -29,20 +28,6 @@ export function formatMoneyShort(value: number): string {
   return quantityFormatter.format(value);
 }
 
-export const PERIOD_PRESETS: { key: PeriodPreset; label: string }[] = [
-  { key: 'today', label: 'Hôm nay' },
-  { key: 'last_7_days', label: '7 ngày' },
-  { key: 'this_month', label: 'Tháng này' },
-  { key: 'last_month', label: 'Tháng trước' },
-  { key: 'custom', label: 'Tùy chỉnh' },
-];
-
-/** Khoảng ngày của mốc kỳ (Tùy chỉnh giữ nguyên ngày đang chọn) */
-export function rangeOfPreset(preset: Exclude<PeriodPreset, 'custom'>): { from: string; to: string } {
-  const { from, to } = getDateRangeForPreset(preset);
-  return { from, to };
-}
-
 /** Số ngày của kỳ (tính cả hai đầu) */
 export function periodDays(from: string, to: string): number {
   const start = Date.parse(`${from}T00:00:00Z`);
@@ -51,3 +36,8 @@ export function periodDays(from: string, to: string): number {
 }
 
 export const MAX_PERIOD_DAYS = 366;
+
+/** Bộ lọc hợp lệ để gọi API (đủ từ ngày / đến ngày, đúng thứ tự, kỳ tối đa MAX_PERIOD_DAYS) */
+export function isFilterReady(filter: ReportFilter): boolean {
+  return !!filter.from && !!filter.to && filter.from <= filter.to && periodDays(filter.from, filter.to) <= MAX_PERIOD_DAYS;
+}
