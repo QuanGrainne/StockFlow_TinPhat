@@ -24,6 +24,24 @@ export interface TopBarItem {
 
 /** Số khoảng chia trên trục */
 const AXIS_INTERVALS = 6;
+/** Khung luôn giữ chỗ cho đủ 10 dòng: ít hàng / khách hơn thì thêm dòng trống vô hình (khung không co lại) */
+const SLOTS = 10;
+
+/** Dòng trống giữ chỗ, cùng chiều cao với một dòng thật */
+function PlaceholderRows({ count }: { count: number }) {
+  return (
+    <>
+      {Array.from({ length: Math.max(0, count) }, (_, i) => (
+        <li key={`slot-${i}`} aria-hidden className="invisible">
+          <div className="py-0.5">
+            <div className="mb-1 text-[12px]">&nbsp;</div>
+            <div className="h-4" />
+          </div>
+        </li>
+      ))}
+    </>
+  );
+}
 /** Khoảng lề của vùng thanh: trái = cột số thứ tự; phải chừa chỗ cho nửa nhãn mốc cuối (căn giữa) */
 const TRACK_LEFT = 22;
 const TRACK_RIGHT = 20;
@@ -57,7 +75,17 @@ export function TopBarList({
   const [hover, setHover] = useState<string | number | null>(null);
 
   if (items.length === 0) {
-    return <div className="py-12 text-center text-[13px] text-[#677484]">{emptyText}</div>;
+    // Không có dữ liệu: vẫn giữ chiều cao 10 dòng, ghi chú ở giữa khung
+    return (
+      <div className="relative flex flex-1 flex-col">
+        <ol className="flex-1 space-y-3">
+          <PlaceholderRows count={SLOTS} />
+        </ol>
+        {/* Giữ chỗ hàng nhãn trục để khung trống cao bằng khung có dữ liệu */}
+        <div className="mt-2 h-4" aria-hidden />
+        <div className="absolute inset-0 flex items-center justify-center text-[13px] text-[#677484]">{emptyText}</div>
+      </div>
+    );
   }
   const ticks = fixedTicks(0, Math.max(...items.map((i) => Math.abs(i.value))), AXIS_INTERVALS);
   const axisMax = ticks[ticks.length - 1] || 1;
@@ -125,6 +153,7 @@ export function TopBarList({
             </li>
           );
         })}
+        <PlaceholderRows count={SLOTS - items.length} />
       </ol>
 
       {/* Nhãn mốc trục */}
