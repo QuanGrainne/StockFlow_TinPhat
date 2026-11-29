@@ -325,7 +325,10 @@ export function ProductionOrderDetailPanel({
                     </td>
                     {s.items && s.items.length > 1 && (
                       <td className="py-2 px-3 font-mono text-[11px] text-[#0070f4]">
-                        {m.finishedProductCode ?? s.productCode}
+                        <ProductCodeLink
+                          code={m.finishedProductCode ?? s.productCode}
+                          productId={m.finishedProductId ?? s.productId}
+                        />
                       </td>
                     )}
                     <td className="py-2 px-3 text-center text-slate-500">{m.unitName}</td>
@@ -425,7 +428,7 @@ export function ProductionOrderDetailPanel({
                           {s.items && s.items.length > 1 && it.finishedProductCode && (
                             <span className="font-mono text-[10px] text-[#0070f4] mr-1">[{it.finishedProductCode}]</span>
                           )}
-                          <span className="font-mono">{it.materialCode}</span> · {it.materialName}:{' '}
+                          <ProductCodeLink code={it.materialCode} productId={it.materialId} /> · {it.materialName}:{' '}
                           <b>
                             {fmtQty(it.quantity)} {it.unitName}
                           </b>
@@ -487,7 +490,9 @@ export function ProductionOrderDetailPanel({
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap">{fmtDateTime(r.receivedDate)}</td>
                     <td className="py-2 px-3">
-                      <span className="font-mono font-semibold">{r.productCode}</span>
+                      <span className="font-mono font-semibold">
+                        <ProductCodeLink code={r.productCode} productId={r.productId} />
+                      </span>
                       <div className="text-[11px] text-slate-500">{r.productName}</div>
                     </td>
                     <td className="py-2 px-3">

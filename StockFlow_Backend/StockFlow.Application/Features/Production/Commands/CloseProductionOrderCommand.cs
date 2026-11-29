@@ -50,7 +50,11 @@ public class CloseProductionOrderCommandHandler : IRequestHandler<CloseProductio
         order.Notes = notes.Length > NotesMaxLength ? notes[^NotesMaxLength..] : notes;
         order.MarkCompleted();
 
+        await using var tx = await _context.BeginTransactionAsync(ct);
         await _context.SaveChangesAsync(ct);
+        // Lệnh cuối của kế hoạch đã lập lệnh đủ vừa kết thúc → tự đóng kế hoạch
+        await ProductionPlanRules.CloseIfCompletedAsync(_context, order.ProductionPlanId, _currentUser.UserId ?? order.CreatedBy, ct);
+        await tx.CommitAsync(ct);
 
         var detail = await ProductionReader.OrderDetailAsync(_context, _currentUser, order.ProductionOrderId, null, ct);
         return Result.Success(detail!);

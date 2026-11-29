@@ -17,8 +17,10 @@ public partial class TrxProductionPlan
 
     public bool IsRejected() => StatusIs(ProductionPlanStatus.Rejected);
 
-    /// <summary>Sửa toàn bộ (tên, kỳ, thêm / xóa / đổi dòng) khi Nháp hoặc Bị từ chối (BR-PP-12).</summary>
-    public bool CanEditAll() => IsDraft() || IsRejected();
+    /// <summary>
+    /// Sửa toàn bộ (tên, kỳ, thêm / xóa / đổi dòng) khi Nháp (BR-PP-12). 30/11/2026: Bị từ chối là kết thúc, không sửa nữa.
+    /// </summary>
+    public bool CanEditAll() => IsDraft();
 
     /// <summary>
     /// Điều chỉnh trước khi duyệt: kế hoạch Chờ duyệt được người duyệt sửa toàn bộ, giữ nguyên trạng thái Chờ duyệt
@@ -29,17 +31,18 @@ public partial class TrxProductionPlan
     /// <summary>Sửa hạn chế khi Đã duyệt: số lượng, ngày, kho nhận, ghi chú, thêm dòng (BR-PP-13, Q5).</summary>
     public bool CanEditLimited() => IsApproved();
 
-    /// <summary>Gửi duyệt từ Nháp hoặc Bị từ chối.</summary>
-    public bool CanSubmit() => IsDraft() || IsRejected();
+    /// <summary>Gửi duyệt từ Nháp (30/11/2026: kế hoạch Bị từ chối không gửi duyệt lại).</summary>
+    public bool CanSubmit() => IsDraft();
 
     public bool CanApprove() => IsPendingApproval();
 
     public bool CanReject() => IsPendingApproval();
 
     /// <summary>
-    /// Hủy khi chưa kết thúc. Với kế hoạch Đã duyệt, handler kiểm thêm không còn lệnh nào khác Đã hủy (BR-PP-22).
+    /// Hủy chỉ khi Nháp (30/11/2026): đã gửi duyệt thì người duyệt dùng Từ chối; Bị từ chối là kết thúc;
+    /// Đã duyệt không sản xuất tiếp thì dùng Đóng kế hoạch.
     /// </summary>
-    public bool CanCancel() => IsDraft() || IsRejected() || IsPendingApproval() || IsApproved();
+    public bool CanCancel() => IsDraft();
 
     /// <summary>Đóng kế hoạch Đã duyệt (Manager, đóng bằng tay — Q9).</summary>
     public bool CanClose() => IsApproved();

@@ -196,6 +196,8 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
         if (fullyReceived || finishEarly) order.MarkCompleted();
 
         await _context.SaveChangesAsync(ct);
+        // Lệnh cuối của kế hoạch đã lập lệnh đủ vừa Hoàn thành → tự đóng kế hoạch
+        if (order.IsCompleted()) await ProductionPlanRules.CloseIfCompletedAsync(_context, order.ProductionPlanId, userId, ct);
         await tx.CommitAsync(ct);
 
         var detail = await ProductionReader.OrderDetailAsync(_context, _currentUser, order.ProductionOrderId, null, ct);
