@@ -10,6 +10,7 @@ using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.Purchases.Helpers;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
+using StockFlow.Application.Features.Production.Helpers;
 
 namespace StockFlow.Application.Features.Purchases.Queries;
 
@@ -162,6 +163,47 @@ public class GetPurchasesQueryHandler : IRequestHandler<GetPurchasesQuery, Resul
                     r.Notes
                 );
             }).ToList();
+
+            // Phiếu nhập lại NVL thừa của lệnh sản xuất (mã PN chung dãy): hiện cùng danh sách, không có NCC / công nợ.
+            // Lọc theo NCC hoặc trạng thái khác "Đã nhập hàng" thì không có các phiếu này.
+            var statusAllowsReturns = string.IsNullOrWhiteSpace(request.Status)
+                || string.Equals(request.Status, "ALL", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(request.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase);
+            if (statusAllowsReturns && !(request.PartnerId > 0))
+            {
+                var warehouseFilter = request.WarehouseIds is { Count: > 0 } ? request.WarehouseIds
+                    : request.WarehouseId > 0 ? new List<int> { request.WarehouseId.Value } : null;
+                DateTime? toDate = request.ToDate.HasValue && request.ToDate.Value.TimeOfDay == TimeSpan.Zero
+                    ? request.ToDate.Value.Date.AddDays(1).AddTicks(-1)
+                    : request.ToDate;
+                var returnRows = await ProductionReturnReader.RowsAsync(
+                    _context, authorizedWarehouseIds, warehouseFilter, request.FromDate, toDate, request.Search, cancellationToken);
+                result.AddRange(returnRows.Select(r => new PurchaseListDto(
+                    -r.StockIssueId,
+                    r.Code,
+                    null,
+                    r.WarehouseId,
+                    r.WarehouseCode ?? $"K{r.WarehouseId}",
+                    r.WarehouseName ?? $"Kho #{r.WarehouseId}",
+                    0,
+                    "",
+                    $"Nhập lại NVL – {r.ProductionOrderCode}",
+                    r.Date,
+                    "COMPLETED",
+                    r.CreatedBy,
+                    r.CreatedByName ?? $"NV #{r.CreatedBy}",
+                    r.LineCount,
+                    r.TotalQuantity,
+                    r.TotalAmount,
+                    0,
+                    0,
+                    r.Reason,
+                    "PRODUCTION_RETURN",
+                    r.StockIssueId,
+                    r.ProductionOrderId,
+                    r.ProductionOrderCode)));
+                result = result.OrderByDescending(r => r.ReceivedDate).ThenByDescending(r => Math.Abs(r.GrId)).ToList();
+            }
 
             return Result.Success(result);
         }

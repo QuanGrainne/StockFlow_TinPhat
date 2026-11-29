@@ -100,6 +100,8 @@ export interface ProductionOrderSummary {
   /** Kho xuất NVL của kế hoạch sinh ra lệnh: có thì phiếu xuất NVL bắt buộc xuất tại kho này */
   planWarehouseId?: number | null;
   planWarehouseName?: string | null;
+  /** Lệnh đã hoàn thành còn bao nhiêu NVL thừa chưa nhập lại kho (0 với lệnh chưa hoàn thành) */
+  leftoverMaterialCount?: number;
 }
 
 export interface ProductionMaterial {
@@ -124,6 +126,10 @@ export interface ProductionMaterial {
   finishedProductId?: number | null;
   finishedProductCode?: string | null;
   finishedProductName?: string | null;
+  /** Đã nhập lại kho (phiếu nhập lại NVL thừa); issuedQty giữ nguyên tổng đã xuất */
+  returnedQty?: number;
+  /** Phần NVL thừa không nhập lại (hỏng / mất) đã ghi nhận hao hụt */
+  writtenOffQty?: number;
 }
 
 export interface MaterialIssueItem {
@@ -151,6 +157,30 @@ export interface MaterialIssue {
   createdByName: string;
   totalQuantity: number;
   items: MaterialIssueItem[];
+  /** true = phiếu nhập lại NVL thừa về kho (mã PN), false = phiếu xuất NVL */
+  isReturn?: boolean;
+}
+
+/** NVL thừa của lệnh đã hoàn thành: Thừa = Đã xuất − Đã dùng (SL đã sản xuất đạt + lỗi) − Đã nhập lại */
+export interface MaterialLeftover {
+  requirementId: number;
+  materialId: number;
+  materialCode: string;
+  materialName: string;
+  unitName: string;
+  finishedProductCode: string | null;
+  issuedQty: number;
+  consumedQty: number;
+  returnedQty: number;
+  leftoverQty: number;
+  /** Kho sẽ nhập lại (kho đã xuất NVL) */
+  warehouseNames: string;
+}
+
+export interface ReturnMaterialsPayload {
+  items: { requirementId: number; quantity: number }[];
+  /** Bắt buộc khi nhập lại ít hơn số thừa (phần chênh ghi nhận hao hụt) */
+  reason?: string;
 }
 
 export interface FinishedGoodsReceipt {

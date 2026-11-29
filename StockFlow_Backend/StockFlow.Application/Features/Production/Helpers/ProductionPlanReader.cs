@@ -173,32 +173,123 @@ public static class ProductionPlanReader
         return new ProductionPlanDetailDto(ToSummary(row), row.Notes, items, orderDtos, actions, creatorWarehouseIds);
     }
 
+    private sealed record BomLine(int ProductId, int MaterialId, string Code, string Name, int UnitId, string Unit, decimal Norm, decimal Rate);
+
+    /// <summary>Dòng NVL của định mức đang áp dụng cho các thành phẩm, nhóm theo thành phẩm</summary>
+    private static async Task<Dictionary<int, List<BomLine>>> ActiveBomAsync(
+        IStockFlowDbContext context, IReadOnlyCollection<int> productIds, CancellationToken ct) =>
+        (await context.DtlBomItems.AsNoTracking()
+            .Where(i => i.Bom.IsActive == true && productIds.Contains(i.Bom.ProductId))
+            .OrderBy(i => i.BomItemId)
+            .Select(i => new BomLine(
+                i.Bom.ProductId,
+                i.MaterialId,
+                i.Material.ProductCode ?? "",
+                i.Material.ProductName ?? "",
+                i.UnitId,
+                i.Unit.UnitName ?? "",
+                i.Quantity ?? 0,
+                i.WastageRate ?? 0))
+            .ToListAsync(ct))
+        .GroupBy(i => i.ProductId)
+        .ToDictionary(g => g.Key, g => g.ToList());
+
+    /// <summary>
+    /// NVL lệnh đang mở (chưa bắt đầu / đang sản xuất) của các kế hoạch còn phải xuất: Σ max(0, cần − đã xuất) theo nhu cầu đã chốt
+    /// của từng lệnh (định mức lúc lập lệnh, kể cả điều chỉnh). Lệnh đã hủy / hoàn thành không còn cần NVL.
+    /// </summary>
+    public static async Task<List<(int PlanId, int MaterialId, int UnitId, decimal Qty)>> OpenOrderOutstandingAsync(
+        IStockFlowDbContext context, IReadOnlyCollection<int> planIds, CancellationToken ct)
+    {
+        var rows = await context.TrxProductionMaterialRequirements.AsNoTracking()
+            .Where(r => r.ProductionOrder.ProductionPlanId != null && planIds.Contains(r.ProductionOrder.ProductionPlanId.Value)
+                        && (r.ProductionOrder.Status == ProductionOrderStatus.NotStarted
+                            || r.ProductionOrder.Status == ProductionOrderStatus.InProgress))
+            .Select(r => new
+            {
+                PlanId = r.ProductionOrder.ProductionPlanId!.Value,
+                r.MaterialId,
+                r.UnitId,
+                Required = r.RequiredQty ?? 0,
+                Issued = r.IssuedQty ?? 0,
+            })
+            .ToListAsync(ct);
+        return rows
+            .GroupBy(r => (r.PlanId, r.MaterialId, r.UnitId))
+            .Select(g => (g.Key.PlanId, g.Key.MaterialId, g.Key.UnitId, g.Sum(r => Math.Max(0, r.Required - r.Issued))))
+            .Where(x => x.Item4 > 0)
+            .ToList();
+    }
+
+    private static decimal Shortage(decimal required, decimal available) => Math.Max(0, required - Math.Max(0, available));
+
+    /// <summary>
+    /// Số NVL còn thiếu của nhiều kế hoạch (cột cảnh báo ở danh sách): nhu cầu phần chưa xuất kho
+    /// (phần chưa lập lệnh theo định mức đang áp dụng + phần lệnh đang mở chưa xuất) so với tồn tại kho NVL của từng kế hoạch.
+    /// Cùng cách tính với cột "Thiếu" ở tab Nhu cầu NVL (MaterialRequirementsAsync, chế độ "Chỉ tính phần chưa xuất kho").
+    /// </summary>
+    public static async Task<Dictionary<int, int>> RemainingShortageCountsAsync(
+        IStockFlowDbContext context, IReadOnlyCollection<(int PlanId, int WarehouseId)> plans, CancellationToken ct)
+    {
+        var result = new Dictionary<int, int>();
+        if (plans.Count == 0) return result;
+        var planIds = plans.Select(p => p.PlanId).Distinct().ToList();
+
+        var planItems = await context.DtlProductionPlanItems.AsNoTracking()
+            .Where(i => planIds.Contains(i.ProductionPlanId))
+            .Select(i => new { i.ProductionPlanId, i.ProductId, i.PlannedQuantity })
+            .ToListAsync(ct);
+        var ordered = (await context.DtlProductionOrderItems.AsNoTracking()
+                .Where(i => i.ProductionOrder.ProductionPlanId != null && planIds.Contains(i.ProductionOrder.ProductionPlanId.Value)
+                            && i.ProductionOrder.Status != ProductionOrderStatus.Cancelled)
+                .Select(i => new { PlanId = i.ProductionOrder.ProductionPlanId!.Value, i.ProductId, i.PlannedQuantity })
+                .ToListAsync(ct))
+            .GroupBy(i => (i.PlanId, i.ProductId))
+            .ToDictionary(g => g.Key, g => g.Sum(i => i.PlannedQuantity));
+        var bomByProduct = await ActiveBomAsync(context, planItems.Select(i => i.ProductId).Distinct().ToList(), ct);
+        var outstanding = await OpenOrderOutstandingAsync(context, planIds, ct);
+
+        // Nhu cầu phần chưa xuất kho theo (kế hoạch, NVL, ĐVT)
+        var need = new Dictionary<(int PlanId, int MaterialId, int UnitId), decimal>();
+        void Add((int, int, int) key, decimal qty) => need[key] = need.GetValueOrDefault(key) + qty;
+        foreach (var item in planItems)
+        {
+            var notOrdered = Math.Max(0, item.PlannedQuantity - ordered.GetValueOrDefault((item.ProductionPlanId, item.ProductId)));
+            if (notOrdered <= 0 || !bomByProduct.TryGetValue(item.ProductId, out var bom)) continue;
+            foreach (var b in bom)
+                Add((item.ProductionPlanId, b.MaterialId, b.UnitId), ProductionPolicy.CalculateRequirement(notOrdered, b.Norm, b.Rate));
+        }
+        foreach (var o in outstanding) Add((o.PlanId, o.MaterialId, o.UnitId), o.Qty);
+
+        foreach (var group in plans.GroupBy(p => p.WarehouseId))
+        {
+            var ids = group.Select(p => p.PlanId).ToHashSet();
+            var keys = need.Keys.Where(k => ids.Contains(k.PlanId)).ToList();
+            var available = await ProductionStockOps.AvailableAsync(context, group.Key, keys.Select(k => k.MaterialId), ct);
+            foreach (var planId in ids)
+            {
+                // Cùng NVL nhiều ĐVT: mỗi dòng (NVL, ĐVT) là một dòng ở tab Nhu cầu NVL → đếm theo dòng
+                result[planId] = keys.Count(k => k.PlanId == planId
+                    && Shortage(need[k], available.GetValueOrDefault(k.MaterialId)) > 0);
+            }
+        }
+        return result;
+    }
+
     /// <summary>
     /// Nhu cầu NVL dự kiến theo BOM đang áp dụng (UC-PP-03, BR-PP-14): tính từng dòng theo BR-31 rồi cộng dồn theo NVL.
-    /// Tồn lấy tại <paramref name="warehouseId"/> (handler đã kiểm quyền kho), chưa trừ phần các lệnh đang mở (Q8).
+    /// Cột "còn lại" = phần chưa xuất kho: phần chưa lập lệnh (theo BOM đang áp dụng) + <paramref name="openOrderOutstanding"/>
+    /// (NVL lệnh đang mở chưa xuất). Không cộng phần lệnh thì kế hoạch đã lập lệnh 100% sẽ không còn báo thiếu dù lệnh chưa đủ NVL.
+    /// Tồn lấy tại <paramref name="warehouseId"/> (handler đã kiểm quyền kho); tồn đã trừ phần đã xuất cho lệnh nên không bị trừ hai lần.
+    /// Chưa trừ phần NVL lệnh của kế hoạch khác sẽ dùng (Q8).
     /// </summary>
     public static async Task<PlanMaterialRequirementsDto> MaterialRequirementsAsync(
         IStockFlowDbContext context, IReadOnlyList<(int ProductId, decimal Total, decimal Remaining)> lines,
-        int? warehouseId, CancellationToken ct)
+        int? warehouseId, CancellationToken ct,
+        IReadOnlyList<(int MaterialId, int UnitId, decimal Qty)>? openOrderOutstanding = null)
     {
         var productIds = lines.Select(l => l.ProductId).Distinct().ToList();
-
-        var bomItems = await context.DtlBomItems.AsNoTracking()
-            .Where(i => i.Bom.IsActive == true && productIds.Contains(i.Bom.ProductId))
-            .OrderBy(i => i.BomItemId)
-            .Select(i => new
-            {
-                i.Bom.ProductId,
-                i.MaterialId,
-                Code = i.Material.ProductCode ?? "",
-                Name = i.Material.ProductName ?? "",
-                i.UnitId,
-                Unit = i.Unit.UnitName ?? "",
-                Norm = i.Quantity ?? 0,
-                Rate = i.WastageRate ?? 0,
-            })
-            .ToListAsync(ct);
-        var bomByProduct = bomItems.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => g.ToList());
+        var bomByProduct = await ActiveBomAsync(context, productIds, ct);
 
         var missingIds = productIds.Where(id => !bomByProduct.ContainsKey(id)).ToList();
         var missing = await context.MstProducts.AsNoTracking()
@@ -222,11 +313,35 @@ public static class ProductionPlanReader
             }
         }
 
+        // Phần lệnh đang mở chưa xuất kho; NVL không còn trong định mức đang áp dụng (lệnh lập theo phiên bản cũ) thì thêm dòng
+        var extra = (openOrderOutstanding ?? Array.Empty<(int MaterialId, int UnitId, decimal Qty)>()).Where(o => o.Qty > 0).ToList();
+        var newKeys = extra.Select(o => (o.MaterialId, o.UnitId)).Where(k => !totals.ContainsKey(k)).Distinct().ToList();
+        if (newKeys.Count > 0)
+        {
+            var materialIds = newKeys.Select(k => k.MaterialId).Distinct().ToList();
+            var unitIds = newKeys.Select(k => k.UnitId).Distinct().ToList();
+            var products = await context.MstProducts.AsNoTracking()
+                .Where(p => materialIds.Contains(p.ProductId))
+                .ToDictionaryAsync(p => p.ProductId, p => (Code: p.ProductCode ?? "", Name: p.ProductName ?? ""), ct);
+            var units = await context.MstUnits.AsNoTracking()
+                .Where(u => unitIds.Contains(u.UnitId))
+                .ToDictionaryAsync(u => u.UnitId, u => u.UnitName ?? "", ct);
+            foreach (var k in newKeys)
+            {
+                var p = products.GetValueOrDefault(k.MaterialId);
+                totals[k] = (p.Code ?? "", p.Name ?? "", units.GetValueOrDefault(k.UnitId) ?? "", 0, 0);
+            }
+        }
+        foreach (var o in extra)
+        {
+            var key = (o.MaterialId, o.UnitId);
+            var cur = totals[key];
+            totals[key] = (cur.Code, cur.Name, cur.Unit, cur.Total, cur.Remaining + o.Qty);
+        }
+
         var available = warehouseId.HasValue
             ? await ProductionStockOps.AvailableAsync(context, warehouseId.Value, totals.Keys.Select(k => k.MaterialId), ct)
             : null;
-
-        static decimal Shortage(decimal required, decimal available) => Math.Max(0, required - Math.Max(0, available));
 
         var materials = totals
             .OrderBy(t => t.Value.Code)

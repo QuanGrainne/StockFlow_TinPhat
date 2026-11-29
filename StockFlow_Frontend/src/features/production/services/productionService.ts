@@ -12,10 +12,12 @@ import type {
   FinishedGoodsCheck,
   FinishedGoodsReceipt,
   MaterialIssue,
+  MaterialLeftover,
   ProductionOrderDetail,
   ProductionOrderSummary,
   ProductionProductLookup,
   RequirementPreview,
+  ReturnMaterialsPayload,
   SaveBomPayload,
 } from '../types';
 
@@ -98,6 +100,16 @@ export const productionService = {
 
   closeOrder(id: number, reason: string): Promise<ProductionOrderDetail> {
     return apiClient.post<ProductionOrderDetail>(`/api/production/orders/${id}/close`, { reason });
+  },
+
+  /** NVL thừa của lệnh đã hoàn thành (điền sẵn hộp thoại Nhập lại NVL thừa) */
+  getMaterialLeftovers(id: number): Promise<MaterialLeftover[]> {
+    return apiClient.get<MaterialLeftover[]>(`/api/production/orders/${id}/material-leftovers`);
+  },
+
+  /** Nhập lại NVL thừa về kho đã xuất (phiếu PN); chốt toàn bộ số thừa, phần không nhập lại ghi hao hụt */
+  returnMaterials(id: number, payload: ReturnMaterialsPayload): Promise<ProductionOrderDetail> {
+    return apiClient.post<ProductionOrderDetail>(`/api/production/orders/${id}/material-returns`, payload);
   },
 
   /** Duyệt hoàn thành: tự sinh phiếu nhập thành phẩm theo SL thực tế và đóng lệnh */

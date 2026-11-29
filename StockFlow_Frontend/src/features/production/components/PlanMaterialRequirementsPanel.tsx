@@ -17,7 +17,10 @@ interface PlanMaterialRequirementsPanelProps {
   reloadKey: string;
   warehouses: WarehouseItem[];
   defaultWarehouseId: number | null;
-  /** Có số đã lập lệnh: cho chọn xem theo số còn lại (mặc định) hoặc tổng kế hoạch (UC-PP-03 luồng 2a) */
+  /**
+   * Có số đã lập lệnh: cho chọn xem theo phần chưa xuất kho (mặc định: chưa lập lệnh + lệnh đang mở chưa xuất NVL)
+   * hoặc tổng kế hoạch (UC-PP-03 luồng 2a)
+   */
   showRemainingToggle?: boolean;
 }
 
@@ -71,7 +74,7 @@ export function PlanMaterialRequirementsPanel({
                 onChange={(e) => setByRemaining(e.target.checked)}
                 className="w-4 h-4 accent-[#0070f4] cursor-pointer"
               />
-              Chỉ tính số còn lại chưa lập lệnh
+              Chỉ tính phần chưa xuất kho
             </label>
           )}
           <label className="flex items-center gap-2">

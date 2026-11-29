@@ -28,4 +28,7 @@ public static class StockIssueType
 
     /// <summary>Xuất NVL cho lệnh sản xuất (UC-46).</summary>
     public const string Production = "PRODUCTION";
+
+    /// <summary>Phiếu nhập lại NVL thừa của lệnh sản xuất đã hoàn thành về kho đã xuất (mã PN, chung dãy với phiếu nhập hàng).</summary>
+    public const string ProductionReturn = "PRODUCTION_RETURN";
 }

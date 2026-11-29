@@ -19,7 +19,7 @@ import { useProductionFeatures } from '../hooks/useProductionFeatures';
 import { fmtDateTime, fmtQty } from '../utils/productionFormat';
 import { PLAN_REASON_MAX, PLAN_STATUS_LABEL, PLAN_STATUS_OPTIONS, fmtDateOnly, planErrorText } from '../utils/productionPlanFormat';
 import { ProductionFilterSidebar, SidebarToggle } from '../components/ProductionFilterSidebar';
-import { ProgressBar } from '../components/ProductionStatusTag';
+import { ProgressBar, SmallTag } from '../components/ProductionStatusTag';
 import { ProductionPlanStatusTag } from '../components/ProductionPlanStatusTag';
 import { ProductionPlanDetailPanel, planShortageQty, type ProductionPlanAction } from '../components/ProductionPlanDetailPanel';
 import { ProductionPlanFormModal } from '../components/ProductionPlanFormModal';
@@ -38,6 +38,26 @@ interface ProductionPlansScreenProps {
 
 /** Khóa thông báo của nút Đặt hàng nhập: bấm lặp chỉ thay thông báo cũ */
 const ORDER_MSG_KEY = 'plan-order-materials';
+
+/** Cột NVL / file xuất: số NVL thiếu (phần chưa xuất kho so tồn kho NVL của kế hoạch); null = không tính */
+function materialShortageText(p: ProductionPlanSummary): string {
+  if (p.materialShortageCount == null) return '';
+  return p.materialShortageCount > 0 ? `Thiếu ${p.materialShortageCount} NVL` : 'Đủ NVL';
+}
+
+function MaterialShortageTag({ plan }: { plan: ProductionPlanSummary }) {
+  const n = plan.materialShortageCount;
+  if (n == null) return <span className="text-[#a0aab8]">—</span>;
+  return n > 0 ? (
+    <SmallTag tone="red" title={`${n} nguyên vật liệu thiếu so với tồn tại ${plan.warehouseName ?? 'kho NVL'} (phần chưa xuất kho)`}>
+      Thiếu {n} NVL
+    </SmallTag>
+  ) : (
+    <SmallTag tone="green" title={`Đủ nguyên vật liệu tại ${plan.warehouseName ?? 'kho NVL'} cho phần chưa xuất kho`}>
+      Đủ
+    </SmallTag>
+  );
+}
 
 /** Trạng thái kế hoạch được đặt hàng nhập NVL từ màn Duyệt kế hoạch */
 const ORDERABLE_STATUSES: string[] = ['PENDING_APPROVAL', 'APPROVED'];
@@ -269,6 +289,7 @@ export default function ProductionPlansScreen({ mode = 'plans' }: ProductionPlan
       'Đã lập lệnh': p.totalOrderedQuantity,
       'Đã lập lệnh (%)': p.orderedPercent,
       'Số lệnh': p.orderCount,
+      'NVL': materialShortageText(p),
       'Người duyệt': p.approvedByName ?? '',
       'Trạng thái': PLAN_STATUS_LABEL[p.status] ?? p.status,
     }));
@@ -348,20 +369,21 @@ export default function ProductionPlansScreen({ mode = 'plans' }: ProductionPlan
                   <th className={`${th} text-right`}>Tổng SL kế hoạch</th>
                   <th className={th}>Đã lập lệnh</th>
                   <th className={`${th} text-right`}>Số lệnh</th>
+                  <th className={`${th} text-center`}>NVL</th>
                   <th className={`${th} text-center`}>Trạng thái</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={10} className="py-20 text-center text-[#677484]">
+                    <td colSpan={11} className="py-20 text-center text-[#677484]">
                       <RefreshCcw size={18} className="animate-spin mx-auto mb-2 text-[#0070f4]" />
                       Đang tải kế hoạch sản xuất...
                     </td>
                   </tr>
                 ) : result.error && !noStatus ? (
                   <tr>
-                    <td colSpan={10} className="py-24 text-center text-[#fb2c36]">
+                    <td colSpan={11} className="py-24 text-center text-[#fb2c36]">
                       {result.error}
                       <div className="mt-2">
                         <button type="button" onClick={reload} className="text-xs text-[#0070f4] hover:underline cursor-pointer">
@@ -372,7 +394,7 @@ export default function ProductionPlansScreen({ mode = 'plans' }: ProductionPlan
                   </tr>
                 ) : filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-24 text-center text-[#677484]">
+                    <td colSpan={11} className="py-24 text-center text-[#677484]">
                       <Inbox size={28} className="mx-auto mb-2 text-[#0070f4]" />
                       Không tìm thấy kế hoạch sản xuất nào phù hợp
                     </td>
@@ -403,12 +425,15 @@ export default function ProductionPlansScreen({ mode = 'plans' }: ProductionPlan
                           </td>
                           <td className="py-2.5 px-3 text-right">{p.orderCount}</td>
                           <td className="py-2.5 px-3 text-center">
+                            <MaterialShortageTag plan={p} />
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
                             <ProductionPlanStatusTag status={p.status} />
                           </td>
                         </tr>
                         {isExpanded && (
                           <tr>
-                            <td colSpan={10} className="p-0 border-b-2 border-[#0070f4] bg-white">
+                            <td colSpan={11} className="p-0 border-b-2 border-[#0070f4] bg-white">
                               <ProductionPlanDetailPanel
                                 detail={lastDetail && lastDetail.summary.productionPlanId === p.productionPlanId ? lastDetail : null}
                                 loading={!detail}

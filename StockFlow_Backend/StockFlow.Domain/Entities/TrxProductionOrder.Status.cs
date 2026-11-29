@@ -13,6 +13,9 @@ public partial class TrxProductionOrder
 
     public bool IsInProgress() => StatusIs(ProductionOrderStatus.InProgress);
 
+    /// <summary>Đã hoàn thành (kể cả kết thúc sớm): chỉ còn được nhập lại NVL thừa về kho.</summary>
+    public bool IsCompleted() => StatusIs(ProductionOrderStatus.Completed);
+
     /// <summary>Chỉ huỷ được lệnh chưa xuất NVL (BR-38); lệnh chưa xuất NVL luôn ở trạng thái Chưa bắt đầu.</summary>
     public bool CanCancel() => IsNotStarted();
 

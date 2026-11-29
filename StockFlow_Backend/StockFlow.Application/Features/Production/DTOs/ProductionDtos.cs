@@ -98,7 +98,9 @@ public record ProductionOrderSummaryDto(
     string? ProductionPlanCode = null,
     // Kho xuất NVL của kế hoạch sinh ra lệnh: có thì phiếu xuất NVL bắt buộc xuất tại kho này
     int? PlanWarehouseId = null,
-    string? PlanWarehouseName = null
+    string? PlanWarehouseName = null,
+    /// <summary>Lệnh đã hoàn thành còn bao nhiêu NVL thừa chưa nhập lại kho (0 với lệnh chưa hoàn thành)</summary>
+    int LeftoverMaterialCount = 0
 );
 
 public record ProductionMaterialDto(
@@ -122,7 +124,11 @@ public record ProductionMaterialDto(
     int? ProductionOrderItemId = null,
     int? FinishedProductId = null,
     string? FinishedProductCode = null,
-    string? FinishedProductName = null
+    string? FinishedProductName = null,
+    /// <summary>Đã nhập lại kho (phiếu nhập lại NVL thừa); Đã xuất giữ nguyên tổng đã xuất</summary>
+    decimal ReturnedQty = 0,
+    /// <summary>Phần NVL thừa không nhập lại (hỏng / mất) đã ghi nhận hao hụt khi nhập lại NVL thừa</summary>
+    decimal WrittenOffQty = 0
 );
 
 public record MaterialIssueItemDto(
@@ -149,8 +155,31 @@ public record MaterialIssueDto(
     string? Reason,
     string CreatedByName,
     decimal TotalQuantity,
-    List<MaterialIssueItemDto> Items
+    List<MaterialIssueItemDto> Items,
+    /// <summary>true = phiếu nhập lại NVL thừa về kho (mã PN), false = phiếu xuất NVL</summary>
+    bool IsReturn = false
 );
+
+/// <summary>NVL thừa của lệnh đã hoàn thành: Thừa = Đã xuất − Đã dùng (theo SL đã sản xuất đạt + lỗi) − Đã nhập lại</summary>
+public record MaterialLeftoverDto(
+    int RequirementId,
+    int MaterialId,
+    string MaterialCode,
+    string MaterialName,
+    string UnitName,
+    string? FinishedProductCode,
+    decimal IssuedQty,
+    decimal ConsumedQty,
+    decimal ReturnedQty,
+    decimal LeftoverQty,
+    /// <summary>Kho sẽ nhập lại (kho đã xuất NVL)</summary>
+    string WarehouseNames
+);
+
+public record ReturnMaterialLineInput(int RequirementId, decimal Quantity);
+
+/// <summary>Nhập lại NVL thừa: SL từng NVL (0 = không nhập lại); nhập ít hơn số thừa thì bắt buộc lý do</summary>
+public record ReturnProductionMaterialsRequest(List<ReturnMaterialLineInput>? Items, string? Reason);
 
 public record FinishedGoodsReceiptDto(
     int FgrId,
@@ -346,3 +375,38 @@ public record ProductionProductLookupDto(
     string? ImageUrl = null
 );
 
+
+// ─── Phiếu nhập lại NVL thừa (mã PN, xem ở màn Nhập hàng) ───────────────────
+
+public record ProductionReturnItemDto(
+    int MaterialId,
+    string MaterialCode,
+    string MaterialName,
+    string UnitName,
+    /// <summary>Phần NVL thừa được chốt ở dòng này (nhập lại + hao hụt)</summary>
+    decimal SettledQty,
+    decimal ReturnedQty,
+    /// <summary>Phần thừa không nhập lại (hỏng / mất) ghi nhận hao hụt</summary>
+    decimal WrittenOffQty,
+    /// <summary>Giá nhập lại = giá lúc xuất NVL cho lệnh</summary>
+    decimal UnitPrice,
+    decimal Amount
+);
+
+public record ProductionReturnDetailDto(
+    int StockIssueId,
+    string Code,
+    DateTime? ReturnDate,
+    int WarehouseId,
+    string WarehouseName,
+    int ProductionOrderId,
+    string ProductionOrderCode,
+    DateTime? ProductionOrderDate,
+    string? FinishedProductCode,
+    string? FinishedProductName,
+    string CreatedByName,
+    string? Reason,
+    List<ProductionReturnItemDto> Items,
+    decimal TotalQuantity,
+    decimal TotalAmount
+);
