@@ -82,8 +82,12 @@ function purchaseItemsParam(materials: PlanMaterialRequirementLine[]): string {
 
 function initialFilter(mode: 'plans' | 'approvals'): ProductionListFilter {
   return {
-    // Duyệt kế hoạch: mặc định Nháp + Chờ duyệt + Đã duyệt (16/11/2026, theo yêu cầu nhóm)
-    statuses: mode === 'approvals' ? ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'] : ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED'],
+    // Duyệt kế hoạch: mặc định Nháp + Chờ duyệt + Đã duyệt (16/11/2026, theo yêu cầu nhóm).
+    // 30/11/2026: thêm Đã đóng vào mặc định của cả hai màn (kế hoạch xong việc tự chuyển Đã đóng, vẫn cần thấy ngay)
+    statuses:
+      mode === 'approvals'
+        ? ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'CLOSED']
+        : ['DRAFT', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'CLOSED'],
     timeRange: 'all',
     dateFrom: undefined,
     dateTo: undefined,
@@ -521,7 +525,7 @@ export default function ProductionPlansScreen({ mode = 'plans' }: ProductionPlan
           maxLength={PLAN_REASON_MAX}
           description={
             <span>
-              Kế hoạch <b>{dialog.detail.summary.planCode}</b> sẽ chuyển sang Bị từ chối. Người lập sửa rồi gửi duyệt lại.
+              Kế hoạch <b>{dialog.detail.summary.planCode}</b> sẽ chuyển sang Bị từ chối và kết thúc (không sửa / gửi duyệt lại được). Cần làm lại thì lập kế hoạch mới.
             </span>
           }
           onCancel={() => setDialog(null)}
@@ -542,8 +546,8 @@ export default function ProductionPlansScreen({ mode = 'plans' }: ProductionPlan
           maxLength={PLAN_REASON_MAX}
           description={
             <span>
-              Hủy kế hoạch <b>{dialog.detail.summary.planCode}</b>? Kế hoạch đã hủy không dùng được nữa. Các lệnh đã lập (nếu có, đều đã hủy) giữ
-              nguyên.
+              Hủy kế hoạch <b>{dialog.detail.summary.planCode}</b>? Kế hoạch đã hủy không dùng được nữa. Chỉ hủy được kế hoạch chưa
+              duyệt; kế hoạch đã duyệt không sản xuất tiếp thì dùng Đóng kế hoạch.
             </span>
           }
           onCancel={() => setDialog(null)}

@@ -1,7 +1,7 @@
 'use client';
 
 // Lập / sửa kế hoạch sản xuất (UC-PP-02).
-// - Lập mới, sửa Nháp / Bị từ chối: sửa toàn bộ.
+// - Lập mới, sửa Nháp: sửa toàn bộ (30/11/2026: kế hoạch Bị từ chối là kết thúc, không sửa).
 // - Sửa kế hoạch Đã duyệt (isLimitedEdit): không đổi tên, kỳ; số lượng không thấp hơn số đã lập lệnh;
 //   không xóa dòng đã có lệnh; dòng thêm mới phải có BOM đang áp dụng (BR-PP-13).
 // Mỗi thành phẩm một dòng (BR-PP-06). Thành phẩm chưa có BOM được lưu nháp kèm cảnh báo (BR-PP-09).

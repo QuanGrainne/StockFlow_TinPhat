@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCcw } from 'lucide-react';
 import type { WarehouseItem } from '@/lib/warehouse/useActiveWarehouse';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import type { PlanMaterialRequirements } from '../types';
 import { fmtQty } from '../utils/productionFormat';
 import { planErrorText } from '../utils/productionPlanFormat';
@@ -149,7 +150,9 @@ export function PlanMaterialRequirementsPanel({
                 return (
                   <tr key={`${m.materialId}:${m.unitName}`} className={shortage && shortage > 0 ? 'bg-[#fef2f2]/60' : ''}>
                     <td className="py-1.5 px-3 text-center text-slate-400">{idx + 1}</td>
-                    <td className="py-1.5 px-3 font-mono font-semibold">{m.materialCode}</td>
+                    <td className="py-1.5 px-3 font-mono font-semibold">
+                      <ProductCodeLink code={m.materialCode} productId={m.materialId} />
+                    </td>
                     <td className="py-1.5 px-3">{m.materialName}</td>
                     <td className="py-1.5 px-3 text-center text-slate-500">{m.unitName}</td>
                     <td className="py-1.5 px-3 text-right font-semibold">{fmtQty(required)}</td>

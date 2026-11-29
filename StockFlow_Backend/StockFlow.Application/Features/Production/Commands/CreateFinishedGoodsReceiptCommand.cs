@@ -155,6 +155,8 @@ public class CreateFinishedGoodsReceiptCommandHandler
         }
 
         await _context.SaveChangesAsync(ct);
+        // Lệnh cuối của kế hoạch đã lập lệnh đủ vừa Hoàn thành → tự đóng kế hoạch
+        if (order.IsCompleted()) await ProductionPlanRules.CloseIfCompletedAsync(_context, order.ProductionPlanId, userId, ct);
         await tx.CommitAsync(ct);
 
         var authorized = await _currentUser.GetAuthorizedWarehouseIdsAsync(ct);

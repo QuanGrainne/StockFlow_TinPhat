@@ -166,7 +166,7 @@ public static class ProductionPlanReader
             ProductionPlanPermissions.CheckApproveOrReject(plan, user) == null,
             ProductionPlanPermissions.CheckApproveOrReject(plan, user) == null,
             ProductionPlanPermissions.CheckCancel(plan, user, hasActiveOrders) == null,
-            ProductionPlanPermissions.CheckClose(plan, user) == null,
+            ProductionPlanPermissions.CheckClose(plan, user, anyRemaining) == null,
             ProductionPlanPermissions.CheckCreateOrder(plan, user) == null && anyRemaining);
 
         var creatorWarehouseIds = await ProductionPlanRules.UserWarehouseIdsAsync(context, row.CreatedBy, ct);

@@ -7,6 +7,7 @@
 import React, { useEffect, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle, Loader2 } from 'lucide-react';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
 import type { MaterialLeftover, ProductionOrderDetail } from '../types';
 import { fmtQty } from '../utils/productionFormat';
@@ -135,7 +136,9 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
             <tbody className="divide-y divide-slate-100">
               {parsed.map(({ l, value, invalid }) => (
                 <tr key={l.requirementId}>
-                  <td className="py-2 px-3 font-mono text-[#0070f4]">{l.materialCode}</td>
+                  <td className="py-2 px-3 font-mono font-semibold">
+                    <ProductCodeLink code={l.materialCode} productId={l.materialId} />
+                  </td>
                   <td className="py-2 px-3">
                     {l.materialName}
                     {l.finishedProductCode && <div className="text-[11px] text-[#677484]">cho {l.finishedProductCode}</div>}
