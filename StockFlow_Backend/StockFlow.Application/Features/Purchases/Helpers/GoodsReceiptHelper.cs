@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Domain.Entities;
 using StockFlow.Domain.Services;
 
 namespace StockFlow.Application.Features.Purchases.Helpers;
@@ -47,6 +48,12 @@ public static class GoodsReceiptHelper
             .Where(r => !string.IsNullOrEmpty(r.GrCode))
             .Select(r => r.GrCode!)
             .ToListAsync(cancellationToken);
+        // Phiếu nhập lại NVL thừa của lệnh sản xuất dùng chung dãy mã PN (lưu ở trx_stock_issues) → không cấp trùng mã
+        existingCodes.AddRange(await context.TrxStockIssues
+            .AsNoTracking()
+            .Where(i => i.IssueType == StockIssueType.ProductionReturn && !string.IsNullOrEmpty(i.IssueCode))
+            .Select(i => i.IssueCode!)
+            .ToListAsync(cancellationToken));
 
         int maxNumber = 0;
 

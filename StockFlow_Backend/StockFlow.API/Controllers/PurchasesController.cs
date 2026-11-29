@@ -6,6 +6,8 @@ using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using StockFlow.Application.Features.Production.DTOs;
+using StockFlow.Application.Features.Production.Queries;
 using StockFlow.Application.Features.Purchases.Commands;
 using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.Purchases.Queries;
@@ -67,6 +69,19 @@ public class PurchasesController : ControllerBase
             return BadRequest(new { message = result.Error });
         }
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Chi tiết phiếu nhập lại NVL thừa của lệnh sản xuất (mã PN, hiện ở danh sách Nhập hàng với GrId âm).
+    /// </summary>
+    [HttpGet("production-returns/{id:int}")]
+    [ProducesResponseType(typeof(ProductionReturnDetailDto), StatusCodes.Status200OK)]
+    [RequirePermission("PURCHASE_READ")]
+    [RequireFeature("feat-purchase", "feat-prod", "feat-prod-issue", "feat-prod-plan", "feat-goods")]
+    public async Task<IActionResult> GetProductionReturnById(int id)
+    {
+        var result = await _mediator.Send(new GetProductionReturnByIdQuery(id));
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
     }
 
     /// <summary>

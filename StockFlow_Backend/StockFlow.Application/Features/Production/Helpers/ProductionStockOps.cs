@@ -10,6 +10,7 @@ namespace StockFlow.Application.Features.Production.Helpers;
 /// (cập nhật trx_inventory_balances + ghi 1 dòng trx_inventory_transactions cho mỗi biến động).
 /// - Xuất NVL: ReferenceType = STOCK_ISSUE, ReferenceId = id phiếu xuất (UC-46).
 /// - Nhập thành phẩm: ReferenceType = FINISHED_GOODS_RECEIPT, ReferenceId = id phiếu nhập thành phẩm (UC-49).
+/// - Nhập lại NVL thừa: ReferenceType = STOCK_ISSUE, ReferenceId = id phiếu nhập lại (loại PRODUCTION_RETURN), TransactionType = PRODUCTION_RETURN.
 /// </summary>
 public static class ProductionStockOps
 {
@@ -17,6 +18,7 @@ public static class ProductionStockOps
     public const string IssueReferenceType = "STOCK_ISSUE";
     public const string ReceiptTransactionType = "PRODUCTION_RECEIPT";
     public const string ReceiptReferenceType = "FINISHED_GOODS_RECEIPT";
+    public const string ReturnTransactionType = "PRODUCTION_RETURN";
 
     /// <summary>Tồn hiện có theo từng mặt hàng tại một kho (tổng mọi vị trí / lô).</summary>
     public static async Task<Dictionary<int, decimal>> AvailableAsync(
@@ -92,6 +94,18 @@ public static class ProductionStockOps
         }
 
         return value;
+    }
+
+    /// <summary>Nhập lại NVL thừa về kho (dòng tồn mặc định của kho) theo giá lúc xuất.</summary>
+    public static Task ReturnAsync(
+        IInventoryLedger ledger, int warehouseId, MstProduct product, decimal qty, decimal unitCost,
+        StockRef reference, DateTime transactionDate, CancellationToken ct)
+    {
+        if (qty <= 0) return Task.CompletedTask;
+        var products = new Dictionary<int, MstProduct> { [product.ProductId] = product };
+        return ledger.InboundAsync(
+            new StockKey(warehouseId, product.ProductId, null, null),
+            qty, unitCost, products, reference, ct, transactionDate: transactionDate);
     }
 
     /// <summary>Nhập thành phẩm vào kho (vị trí / lô) theo đơn giá vốn đã tính.</summary>

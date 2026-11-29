@@ -23,6 +23,7 @@ import { ReasonDialog } from '../components/ReasonDialog';
 import { AdjustNormModal } from '../components/AdjustNormModal';
 import { MaterialIssueModal } from '../components/MaterialIssueModal';
 import { ApproveCompletionModal } from '../components/ApproveCompletionModal';
+import { MaterialReturnModal } from '../components/MaterialReturnModal';
 
 const STATUS_OPTIONS = [
   { value: 'NOT_STARTED', label: 'Chưa bắt đầu' },
@@ -34,7 +35,11 @@ const STATUS_OPTIONS = [
 type Dialog =
   | { kind: 'cancel' | 'close' | 'adjust' | 'approve'; detail: ProductionOrderDetail }
   | { kind: 'issue' | 'supplement'; orderId: number }
+  | { kind: 'returnMaterials'; orderId: number; code: string }
   | null;
+
+/** Lệnh đã hoàn thành còn NVL xuất thừa chưa nhập lại kho */
+const leftoverOf = (o: ProductionOrderSummary): number => (o.status === 'COMPLETED' ? o.leftoverMaterialCount ?? 0 : 0);
 
 export default function ProductionOrdersScreen() {
   const features = useProductionFeatures();
@@ -151,7 +156,20 @@ export default function ProductionOrdersScreen() {
       case 'supplement':
         setDialog({ kind: action, orderId: id });
         break;
+      case 'returnMaterials':
+        setDialog({ kind: action, orderId: id, code: lastDetail.summary.code });
+        break;
     }
+  }
+
+  /** Lệnh vừa chuyển Hoàn thành (kết thúc lệnh / duyệt hoàn thành) mà còn NVL thừa → mở ngay hộp thoại nhập lại NVL thừa */
+  function afterOrderChanged(d: ProductionOrderDetail) {
+    if (leftoverOf(d.summary) > 0) {
+      setDialog({ kind: 'returnMaterials', orderId: d.summary.productionOrderId, code: d.summary.code });
+    } else {
+      setDialog(null);
+    }
+    reload();
   }
 
   async function doCancel(d: ProductionOrderDetail) {
@@ -171,10 +189,9 @@ export default function ProductionOrdersScreen() {
   async function doClose(d: ProductionOrderDetail, reason: string) {
     setBusy(true);
     try {
-      await productionService.closeOrder(d.summary.productionOrderId, reason);
+      const closed = await productionService.closeOrder(d.summary.productionOrderId, reason);
       message.success(`Đã kết thúc lệnh sản xuất ${d.summary.code} (chuyển Hoàn thành).`);
-      setDialog(null);
-      reload();
+      afterOrderChanged(closed);
     } catch (err) {
       message.error(errorText(err, 'Không kết thúc được lệnh sản xuất'));
     } finally {
@@ -196,7 +213,12 @@ export default function ProductionOrdersScreen() {
       'Tiến độ (%)': o.progressPercent,
       'Hạn hoàn thành': fmtDate(o.deadline),
       'Xưởng': o.workshop ?? '',
-      'NVL': o.materialStatus === 'FULL' ? 'Đã xuất đủ' : `Thiếu ${o.shortageLineCount} NVL`,
+      'NVL':
+        leftoverOf(o) > 0
+          ? `Thừa ${leftoverOf(o)} NVL chưa nhập lại`
+          : o.materialStatus === 'FULL'
+            ? 'Đã xuất đủ'
+            : `Thiếu ${o.shortageLineCount} NVL`,
       'Trạng thái': ORDER_STATUS_LABEL[o.status] ?? o.status,
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -331,7 +353,11 @@ export default function ProductionOrdersScreen() {
                             {o.workshop}
                           </td>
                           <td className="py-2.5 px-3 text-center">
-                            {o.materialStatus === 'FULL' ? (
+                            {leftoverOf(o) > 0 ? (
+                              <SmallTag tone="amber" title="Lệnh đã kết thúc, còn NVL xuất thừa chưa nhập lại kho">
+                                Thừa {leftoverOf(o)}
+                              </SmallTag>
+                            ) : o.materialStatus === 'FULL' ? (
                               <SmallTag tone="green">Đủ NVL</SmallTag>
                             ) : (
                               <SmallTag tone="amber">Thiếu {o.shortageLineCount}</SmallTag>
@@ -439,6 +465,14 @@ export default function ProductionOrdersScreen() {
       {dialog?.kind === 'approve' && (
         <ApproveCompletionModal
           detail={dialog.detail}
+          onClose={() => setDialog(null)}
+          onDone={(d) => afterOrderChanged(d)}
+        />
+      )}
+      {dialog?.kind === 'returnMaterials' && (
+        <MaterialReturnModal
+          orderId={dialog.orderId}
+          orderCode={dialog.code}
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);

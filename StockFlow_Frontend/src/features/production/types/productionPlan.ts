@@ -30,6 +30,11 @@ export interface ProductionPlanSummary {
   /** Kho lập kế hoạch (kho làm việc của người lập); so tồn nguyên vật liệu theo kho này. Null với kế hoạch cũ */
   warehouseId?: number | null;
   warehouseName?: string | null;
+  /**
+   * Số NVL còn thiếu so với tồn tại kho NVL của kế hoạch, tính trên phần chưa xuất kho (chưa lập lệnh + lệnh đang mở chưa xuất).
+   * Chỉ có với kế hoạch nháp / chờ duyệt / đã duyệt có kho NVL; null = không tính.
+   */
+  materialShortageCount?: number | null;
 }
 
 export interface ProductionPlanItem {

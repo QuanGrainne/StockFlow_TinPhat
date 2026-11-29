@@ -58,6 +58,50 @@ export interface PurchaseListRecord {
   paidAmount: number;
   debtAmount: number;
   notes?: string | null;
+  /**
+   * PURCHASE = phiếu nhập hàng; PRODUCTION_RETURN = phiếu nhập lại NVL thừa của lệnh sản xuất
+   * (grId = −id phiếu, không có nhà cung cấp, không công nợ)
+   */
+  source?: 'PURCHASE' | 'PRODUCTION_RETURN';
+  stockIssueId?: number | null;
+  productionOrderId?: number | null;
+  productionOrderCode?: string | null;
+}
+
+/** Phiếu nhập lại NVL thừa (mã PN) là dòng của danh sách Nhập hàng */
+export const isProductionReturn = (r: Pick<PurchaseListRecord, 'source'>): boolean => r.source === 'PRODUCTION_RETURN';
+
+export interface ProductionReturnItem {
+  materialId: number;
+  materialCode: string;
+  materialName: string;
+  unitName: string;
+  /** Phần NVL thừa được chốt ở dòng này (nhập lại + hao hụt) */
+  settledQty: number;
+  returnedQty: number;
+  /** Phần thừa không nhập lại (hỏng / mất) ghi nhận hao hụt */
+  writtenOffQty: number;
+  /** Giá nhập lại = giá lúc xuất NVL cho lệnh */
+  unitPrice: number;
+  amount: number;
+}
+
+export interface ProductionReturnDetail {
+  stockIssueId: number;
+  code: string;
+  returnDate: string | null;
+  warehouseId: number;
+  warehouseName: string;
+  productionOrderId: number;
+  productionOrderCode: string;
+  productionOrderDate: string | null;
+  finishedProductCode: string | null;
+  finishedProductName: string | null;
+  createdByName: string;
+  reason: string | null;
+  items: ProductionReturnItem[];
+  totalQuantity: number;
+  totalAmount: number;
 }
 
 export interface PurchaseDetail {

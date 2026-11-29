@@ -99,6 +99,28 @@ public class ProductionController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
     }
 
+    /// <summary>NVL thừa của lệnh (đã xuất − đã dùng theo SL đã sản xuất − đã nhập lại) để điền sẵn hộp thoại nhập lại.</summary>
+    [HttpGet("orders/{id:int}/material-leftovers")]
+    [ProducesResponseType(typeof(List<MaterialLeftoverDto>), StatusCodes.Status200OK)]
+    [RequirePermission("PROD_READ")]
+    [RequireFeature("feat-prod", "feat-prod-plan", "feat-prod-issue")]
+    public async Task<IActionResult> GetMaterialLeftovers(int id)
+    {
+        var result = await _mediator.Send(new GetMaterialLeftoversQuery(id));
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
+    }
+
+    /// <summary>Nhập lại NVL thừa của lệnh đã hoàn thành về kho đã xuất (phiếu PN, mỗi kho một phiếu).</summary>
+    [HttpPost("orders/{id:int}/material-returns")]
+    [ProducesResponseType(typeof(ProductionOrderDetailDto), StatusCodes.Status200OK)]
+    [RequirePermission("PROD_UPDATE")]
+    [RequireFeature("feat-prod-issue", "feat-prod-plan")]
+    public async Task<IActionResult> ReturnMaterials(int id, [FromBody] ReturnProductionMaterialsRequest request)
+    {
+        var result = await _mediator.Send(new ReturnProductionMaterialsCommand(id, request));
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
+    }
+
     /// <summary>
     /// Duyệt hoàn thành lệnh đang sản xuất: nhập SL thực tế từng thành phẩm, hệ thống tự sinh phiếu nhập
     /// thành phẩm vào kho rồi đóng lệnh.
