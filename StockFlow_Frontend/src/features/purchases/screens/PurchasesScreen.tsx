@@ -51,7 +51,8 @@ import * as XLSX from 'xlsx';
 import PurchaseFilterSidebar from '@/features/purchases/components/PurchaseFilterSidebar';
 import { purchaseService } from '@/features/purchases/services/purchaseService';
 import { printPurchaseReceipt } from '@/features/purchases/utils/printPurchaseReceipt';
-import { PurchaseListRecord, PurchaseDetail, PurchaseItem, PurchasePayment, PurchaseReturnSummary } from '@/features/purchases/types';
+import { PurchaseListRecord, PurchaseDetail, PurchaseItem, PurchasePayment, PurchaseReturnSummary, isProductionReturn } from '@/features/purchases/types';
+import { ProductionReturnDetailPanel } from '@/features/purchases/components/ProductionReturnDetailPanel';
 import type { PurchaseFilterState } from '@/features/purchases/types';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { supplierService } from '@/features/suppliers/services/supplierService';
@@ -280,6 +281,8 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
   // Link mở thẳng 1 phiếu (?code=&id=&date=&wh=, VD từ Thẻ kho)
   const searchParams = useSearchParams();
   const [docLink] = useState(() => readDocumentLink(searchParams));
+  /** Đã mở dòng theo link chỉ có mã (một lần, các lần tải lại danh sách sau không mở lại) */
+  const codeLinkAppliedRef = useRef(false);
 
   // Search & Filtering state
   const [query, setQuery] = useState(() => docLink?.code ?? '');
@@ -424,6 +427,17 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
       const data = await purchaseService.getPurchases(params);
       setPurchases(data);
+      // Link chỉ có mã, không có id (VD phiếu nhập lại NVL PN... mở từ lệnh sản xuất: id dòng là số âm nên không đặt vào link)
+      // → mở sẵn dòng đúng mã một lần
+      if (docLink && !docLink.id && !codeLinkAppliedRef.current) {
+        const linked = data.find((p) => p.grCode.toUpperCase() === docLink.code.toUpperCase());
+        if (linked) {
+          codeLinkAppliedRef.current = true;
+          setExpandedRowKey(linked.grId);
+          setDetailTab('info');
+          scrollToWhenReady(`[data-doc-row="${linked.grId}"]`);
+        }
+      }
     } catch (err: any) {
       console.warn('Lỗi khi tải danh sách phiếu nhập hàng:', err);
       message.error('Không thể tải danh sách phiếu nhập hàng từ máy chủ.');
@@ -432,6 +446,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
       setRefreshing(false);
     }
   }, [
+    docLink,
     activeWarehouse?.warehouseId,
     filterState.warehouseIds,
     filterState.partnerId,
@@ -488,6 +503,8 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
     setExpandedRowKey(record.grId);
     setDetailTab('info');
     setItemSearch({ code: '', name: '' });
+    // Phiếu nhập lại NVL thừa: panel chi tiết riêng tự tải (không phải phiếu nhập hàng)
+    if (isProductionReturn(record)) return;
 
     // If detail not yet cached, fetch it from backend
     if (!detailsCache[record.grId]) {
@@ -647,6 +664,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
       const allRows: any[] = [];
 
       for (const rec of recordsToExport) {
+        if (isProductionReturn(rec)) continue; // phiếu nhập lại NVL không có chi tiết phiếu nhập hàng
         let det = detailsCache[rec.grId];
         if (!det) {
           try {
@@ -1004,6 +1022,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                     const isCanceled = record.status?.toUpperCase() === 'CANCELLED' || record.status?.toUpperCase() === 'CANCELED';
                     const statusBg = isDraft ? 'bg-[#fffbeb]' : isCanceled ? 'bg-[#fef2f2]' : '';
                     const detail = detailsCache[record.grId];
+                    const isReturnRow = isProductionReturn(record);
 
                     return (
                       <React.Fragment key={record.grId}>
@@ -1054,10 +1073,16 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                             {record.partnerCode || '—'}
                           </td>
 
-                          {/* Nhà cung cấp */}
-                          <td className="py-2.5 px-3 text-[#15171a] font-medium text-[13px] truncate max-w-[200px]" title={record.partnerName}>
-                            {record.partnerName}
-                          </td>
+                          {/* Nhà cung cấp (phiếu nhập lại NVL: không có NCC, ghi nguồn là lệnh sản xuất) */}
+                          {isReturnRow ? (
+                            <td className="py-2.5 px-3 text-[#677484] italic text-[13px] truncate max-w-[200px]" title={record.partnerName}>
+                              {record.partnerName}
+                            </td>
+                          ) : (
+                            <td className="py-2.5 px-3 text-[#15171a] font-medium text-[13px] truncate max-w-[200px]" title={record.partnerName}>
+                              {record.partnerName}
+                            </td>
+                          )}
 
                           {/* Kho hàng */}
                           <td className="py-2.5 px-3 text-[#15171a] font-normal text-[13px]">
@@ -1066,12 +1091,20 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
                           {/* Cần trả NCC */}
                           <td className={`py-2.5 px-3 text-right font-mono font-bold text-[13px] ${record.debtAmount > 0 ? 'text-rose-600' : 'text-[#15171a]'}`}>
-                            {record.debtAmount > 0 ? `${currencyFormatter.format(record.debtAmount)} đ` : '0 đ'}
+                            {isReturnRow ? '—' : record.debtAmount > 0 ? `${currencyFormatter.format(record.debtAmount)} đ` : '0 đ'}
                           </td>
 
                           {/* Trạng thái */}
                           <td className="py-2.5 px-3 text-center">
-                            {statusTag(record.status)}
+                            {isReturnRow ? (
+                              <Tooltip title="Phiếu nhập lại NVL xuất thừa của lệnh sản xuất về kho">
+                                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border bg-[#e6f8ec] text-[#16a34a] border-[#bbf7d0] whitespace-nowrap">
+                                  Nhập lại NVL
+                                </span>
+                              </Tooltip>
+                            ) : (
+                              statusTag(record.status)
+                            )}
                           </td>
                         </tr>
 
@@ -1080,6 +1113,10 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                           <tr>
                             <td colSpan={9} className="p-0 border-b-2 border-[#0070f4] bg-white">
                               <div className="px-6 py-4">
+                                {isReturnRow ? (
+                                  <ProductionReturnDetailPanel stockIssueId={record.stockIssueId ?? -record.grId} />
+                                ) : (
+                                <>
                                 {/* Tab Bar */}
                                 <div className="flex items-center gap-1 border-b border-slate-200 mb-4">
                                   {([
@@ -1414,6 +1451,8 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                                       </div>
                                     </div>
                                   </>
+                                )}
+                                </>
                                 )}
                               </div>
                             </td>

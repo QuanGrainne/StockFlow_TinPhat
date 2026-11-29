@@ -1107,7 +1107,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const stamp = nextVariantStamp();
     const result: GoodsVariantItem[] = [];
 
-    // Dòng của chính hàng này: giữ mã / giá / tồn đã có (kể cả dòng cũ chưa gắn thuộc tính)
+    // Dòng của chính hàng này: giữ mã / mã vạch / giá bán đã có (kể cả dòng cũ chưa gắn thuộc tính).
+    // Giá vốn, tồn KHÔNG lấy số đã lưu trong variants_json (chỉ là số chụp lúc tạo đơn vị, không đổi khi nhập hàng làm
+    // giá vốn bình quân thay đổi) mà luôn tính lại từ giá vốn / tồn hiện tại của hàng tại kho đang làm việc × / ÷ quy đổi.
     effectiveUnits.forEach((u, uIdx) => {
       const existing =
         currentVars.find((v) => v.unitName === u.name && sameVal(v.attributeValue, ownValue)) ??
@@ -1120,9 +1122,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         // Đơn vị mới: để trống, khi lưu cấp mã SP tiếp theo (không ghép đuôi -ĐƠN VỊ)
         code: existing?.code || (u.isBase ? parentCode || '' : ''),
         barcode: existing?.barcode || '',
-        costPrice: existing ? existing.costPrice : Math.round(cost * u.conversionRate),
+        costPrice: Math.round(cost * u.conversionRate),
         salePrice: existing ? existing.salePrice : Math.round(price * u.conversionRate),
-        stock: existing ? existing.stock : u.isBase ? stock : Math.floor(stock / u.conversionRate),
+        stock: u.isBase ? stock : Math.floor(stock / u.conversionRate),
       });
     });
 
@@ -2582,6 +2584,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   // Gợi ý tìm kiếm: lấy đúng các hàng đang khớp bảng (tối đa 30)
   // Gợi ý theo từng đơn vị (mã, giá, tồn của đúng đơn vị đó), giống ô tìm hàng ở màn Bán hàng
   const searchSuggestions: UnitSuggestion[] = unitSuggestionsOf(filteredGoods, search, 30);
+  // Hộp thoại Thiết lập ĐVT & thuộc tính: giá trị thuộc tính của chính hàng đang sửa (dòng của nó: giá vốn / tồn chỉ xem)
+  const configOwnRowValue = splitSameTypeConfig(tempAttributes, [], configSiblingValues, configOwnValue).ownValue;
 
   // Tự động reset trang về 1 khi từ khóa tìm kiếm hoặc bộ lọc thay đổi
   useEffect(() => {
@@ -4010,7 +4014,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                               {(v ? v.salePrice : m.standardPrice || 0).toLocaleString('vi-VN')} đ
                                             </td>
                                             <td className="py-2.5 px-3 text-right font-mono text-slate-600">
-                                              {canViewCostPrice ? `${formatCost(v ? v.costPrice : m.costPrice || 0)} đ` : '***'}
+                                              {/* Giá vốn theo đơn vị = giá vốn hiện tại của hàng tại kho đang xem × quy đổi (không dùng số chụp trong variants_json) */}
+                                              {canViewCostPrice
+                                                ? `${formatCost(getProductStockForWarehouse(m, warehouseFilter).costPrice * rate)} đ`
+                                                : '***'}
                                             </td>
                                             <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
                                               {unitStock.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
@@ -5428,7 +5435,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {tempVariants.map((v) => (
+                        {tempVariants.map((v) => {
+                          // Dòng của chính hàng đang sửa: giá vốn / tồn tính từ giá vốn bình quân / tồn hiện tại (chỉ xem).
+                          // Dòng giá trị thuộc tính mới (sẽ thành hàng cùng loại khác): nhập giá vốn / tồn ban đầu.
+                          const isOwnRow =
+                            (v.attributeValue ?? '').trim().toLowerCase() === (configOwnRowValue ?? '').trim().toLowerCase();
+                          return (
                           <tr key={v.id} className="hover:bg-slate-50">
                             {tempAttributes.length > 0 && (
                               <td className="py-2 px-3 font-semibold text-slate-800">
@@ -5456,16 +5468,25 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               />
                             </td>
                             <td className="py-2 px-3">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={formatNumberWithCommas(v.costPrice)}
-                                onChange={(e) => {
-                                  const raw = e.target.value.replace(/\D/g, '');
-                                  handleUpdateVariantRow(v.id, 'costPrice', raw === '' ? 0 : Number(raw));
-                                }}
-                                className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
-                              />
+                              {isOwnRow ? (
+                                <div
+                                  className="w-full h-8 px-2 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
+                                  title={`Giá vốn bình quân hiện tại × ${v.conversionRate}. Tự cập nhật khi nhập hàng; muốn sửa thì sửa ô Giá vốn của hàng hóa.`}
+                                >
+                                  {formatNumberWithCommas(v.costPrice)}
+                                </div>
+                              ) : (
+                                <input
+                                  type="text"
+                                  inputMode="numeric"
+                                  value={formatNumberWithCommas(v.costPrice)}
+                                  onChange={(e) => {
+                                    const raw = e.target.value.replace(/\D/g, '');
+                                    handleUpdateVariantRow(v.id, 'costPrice', raw === '' ? 0 : Number(raw));
+                                  }}
+                                  className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
+                                />
+                              )}
                             </td>
                             <td className="py-2 px-3">
                               <input
@@ -5481,16 +5502,25 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             </td>
                             <td className="py-2 px-3">
                               <div className="relative">
-                                <input
-                                  type="text"
-                                  inputMode="numeric"
-                                  value={formatNumberWithCommas(v.stock)}
-                                  onChange={(e) => {
-                                    const raw = e.target.value.replace(/\D/g, '');
-                                    handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));
-                                  }}
-                                  className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 text-xs font-mono"
-                                />
+                                {isOwnRow ? (
+                                  <div
+                                    className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
+                                    title={`Tồn hiện tại tại kho đang làm việc ÷ ${v.conversionRate}. Thay đổi tồn qua nhập hàng / kiểm kho / ô Tồn kho của hàng hóa.`}
+                                  >
+                                    {formatNumberWithCommas(v.stock)}
+                                  </div>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    value={formatNumberWithCommas(v.stock)}
+                                    onChange={(e) => {
+                                      const raw = e.target.value.replace(/\D/g, '');
+                                      handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));
+                                    }}
+                                    className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 text-xs font-mono"
+                                  />
+                                )}
                                 <Warehouse size={12} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400" />
                               </div>
                             </td>
@@ -5505,7 +5535,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

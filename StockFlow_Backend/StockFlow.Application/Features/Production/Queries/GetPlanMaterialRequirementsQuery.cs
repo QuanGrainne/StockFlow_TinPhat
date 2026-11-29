@@ -8,7 +8,8 @@ using StockFlow.Application.Features.Production.Helpers;
 namespace StockFlow.Application.Features.Production.Queries;
 
 /// <summary>
-/// UC-PP-03 (kế hoạch đã lưu): nhu cầu NVL dự kiến theo tổng số kế hoạch và theo số còn lại chưa lập lệnh (luồng 2a),
+/// UC-PP-03 (kế hoạch đã lưu): nhu cầu NVL dự kiến theo tổng số kế hoạch và theo phần chưa xuất kho (luồng 2a: phần chưa lập lệnh
+/// + NVL các lệnh đang mở của kế hoạch chưa xuất – lập lệnh 100% mà lệnh chưa đủ NVL thì kế hoạch vẫn báo thiếu),
 /// so với tồn tại kho NVL đã chọn. Kho phải thuộc quyền người dùng. Không lưu kết quả.
 /// </summary>
 public record GetPlanMaterialRequirementsQuery(int ProductionPlanId, int? WarehouseId)
@@ -44,7 +45,11 @@ public class GetPlanMaterialRequirementsQueryHandler
             .Select(i => (i.ProductId, i.PlannedQuantity, Math.Max(0, i.PlannedQuantity - ordered.GetValueOrDefault(i.ProductId))))
             .ToList();
 
-        var result = await ProductionPlanReader.MaterialRequirementsAsync(_context, lines, query.WarehouseId, ct);
+        var outstanding = (await ProductionPlanReader.OpenOrderOutstandingAsync(_context, new[] { query.ProductionPlanId }, ct))
+            .Select(o => (o.MaterialId, o.UnitId, o.Qty))
+            .ToList();
+
+        var result = await ProductionPlanReader.MaterialRequirementsAsync(_context, lines, query.WarehouseId, ct, outstanding);
         return Result.Success(result);
     }
 }

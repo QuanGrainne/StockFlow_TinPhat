@@ -49,6 +49,7 @@ public class GetProductStockCardQueryHandler : IRequestHandler<GetProductStockCa
         ["ADJUSTMENT_OUT"] = "Điều chỉnh tồn kho",
         ["PRODUCTION_ISSUE"] = "Xuất NVL sản xuất",
         ["PRODUCTION_RECEIPT"] = "Nhập thành phẩm",
+        ["PRODUCTION_RETURN"] = "Nhập lại NVL sản xuất",
         ["DISPOSAL"] = "Xuất hủy",
         ["DISPOSAL_CANCEL"] = "Hủy phiếu xuất hủy",
     };

@@ -17,6 +17,11 @@ public static class ProductionPlanMessages
     public const string ApprovalFeatureRequired = "Chỉ người có quyền duyệt kế hoạch sản xuất mới được thực hiện thao tác này.";
     public const string NotApproved = "Chỉ được lập lệnh sản xuất từ kế hoạch đã duyệt."; // BR-PP-16
     public const string ReasonRequired = "Vui lòng nhập lý do.";
+    public const string ApprovedNoEdit = "Kế hoạch đã duyệt không điều chỉnh được nữa.";
+    public const string ApprovedNoCancel = "Kế hoạch đã duyệt không hủy được. Không sản xuất tiếp thì dùng Đóng kế hoạch.";
+    public const string PendingNoCancel = "Kế hoạch đã gửi duyệt không hủy được. Người duyệt dùng Từ chối nếu không đồng ý kế hoạch.";
+    public const string RejectedFinal = "Kế hoạch đã bị từ chối là kết thúc, không sửa / gửi duyệt / hủy được nữa.";
+    public const string FullyOrderedNoClose = "Kế hoạch đã lập lệnh đủ số lượng, không cần đóng kế hoạch.";
     public const string HasActiveOrders =
         "Kế hoạch đã có lệnh sản xuất chưa hủy. Vui lòng hủy các lệnh đó hoặc dùng chức năng Đóng kế hoạch."; // BR-PP-22
     public const string PastPeriodNoteRequired =
@@ -135,19 +140,21 @@ public static class ProductionPlanPermissions
 
     /// <summary>
     /// BR-PP-12 / BR-PP-13 / Q5 / Q-V4: Nháp, Bị từ chối sửa toàn bộ (người lập / người duyệt); Chờ duyệt người duyệt
-    /// điều chỉnh toàn bộ; Đã duyệt chỉ người duyệt sửa hạn chế.
+    /// điều chỉnh toàn bộ. Đã duyệt: không điều chỉnh nữa (29/11/2026, trước đây người duyệt được sửa hạn chế).
     /// </summary>
     public static string? CheckEdit(TrxProductionPlan plan, PlanUserContext user)
     {
         if (plan.CanEditAll()) return IsOwnerOrApprover(plan, user) ? null : OwnerOnly("sửa");
+        if (plan.IsRejected()) return ProductionPlanMessages.RejectedFinal;
         // Chờ duyệt: chỉ người duyệt điều chỉnh trước khi duyệt (người lập đã gửi duyệt thì không sửa được)
         if (plan.CanAdjustBeforeApproval()) return user.CanApprove ? null : ProductionPlanMessages.ApprovalFeatureRequired;
-        if (plan.CanEditLimited()) return user.CanApprove ? null : ProductionPlanMessages.ApprovalFeatureRequired;
+        if (plan.IsApproved()) return ProductionPlanMessages.ApprovedNoEdit;
         return ProductionPlanMessages.StatusNotAllowed;
     }
 
     public static string? CheckSubmit(TrxProductionPlan plan, PlanUserContext user) =>
-        !plan.CanSubmit() ? ProductionPlanMessages.StatusNotAllowed
+        plan.IsRejected() ? ProductionPlanMessages.RejectedFinal
+        : !plan.CanSubmit() ? ProductionPlanMessages.StatusNotAllowed
         : IsOwnerOrApprover(plan, user) ? null : OwnerOnly("gửi duyệt");
 
     /// <summary>Q2: người duyệt được duyệt cả kế hoạch do chính mình lập.</summary>
@@ -156,23 +163,24 @@ public static class ProductionPlanPermissions
         : user.CanApprove ? null : ProductionPlanMessages.ApprovalFeatureRequired;
 
     /// <summary>
-    /// UC-PP-06: kế hoạch chưa duyệt do người lập hoặc người có quyền duyệt hủy;
-    /// kế hoạch Đã duyệt chỉ người có quyền duyệt hủy và khi không còn lệnh chưa hủy (BR-PP-22).
+    /// UC-PP-06 (sửa 30/11/2026): chỉ hủy kế hoạch Nháp, do người lập hoặc người có quyền duyệt (Q-V4).
+    /// Chờ duyệt: không ai hủy (người duyệt dùng Từ chối). Bị từ chối: kết thúc. Đã duyệt: dùng Đóng kế hoạch.
+    /// <paramref name="hasActiveOrders"/> giữ để nơi gọi không đổi; kế hoạch Nháp không có lệnh.
     /// </summary>
     public static string? CheckCancel(TrxProductionPlan plan, PlanUserContext user, bool hasActiveOrders)
     {
+        if (plan.IsPendingApproval()) return ProductionPlanMessages.PendingNoCancel;
+        if (plan.IsRejected()) return ProductionPlanMessages.RejectedFinal;
+        if (plan.IsApproved()) return ProductionPlanMessages.ApprovedNoCancel;
         if (!plan.CanCancel()) return ProductionPlanMessages.StatusNotAllowed;
-        if (plan.IsApproved())
-        {
-            if (!user.CanApprove) return ProductionPlanMessages.ApprovalFeatureRequired;
-            return hasActiveOrders ? ProductionPlanMessages.HasActiveOrders : null;
-        }
         return IsOwnerOrApprover(plan, user) ? null : OwnerOnly("hủy");
     }
 
-    public static string? CheckClose(TrxProductionPlan plan, PlanUserContext user) =>
+    /// <param name="anyRemaining">Còn thành phẩm chưa lập lệnh đủ; đã lập lệnh đủ thì không đóng kế hoạch (29/11/2026)</param>
+    public static string? CheckClose(TrxProductionPlan plan, PlanUserContext user, bool anyRemaining) =>
         !plan.CanClose() ? ProductionPlanMessages.StatusNotAllowed
-        : user.CanApprove ? null : ProductionPlanMessages.ApprovalFeatureRequired;
+        : !user.CanApprove ? ProductionPlanMessages.ApprovalFeatureRequired
+        : anyRemaining ? null : ProductionPlanMessages.FullyOrderedNoClose;
 
     public static string? CheckCreateOrder(TrxProductionPlan plan, PlanUserContext user) =>
         !plan.CanCreateOrder() ? ProductionPlanMessages.NotApproved
@@ -213,6 +221,36 @@ public static class ProductionPlanRules
     {
         plan.UpdatedAt = now;
         plan.UpdatedBy = userId;
+    }
+
+    /// <summary>
+    /// Tự đóng kế hoạch (29/11/2026): kế hoạch Đã duyệt, đã lập lệnh đủ mọi thành phẩm (không tính lệnh đã hủy) và mọi lệnh
+    /// chưa hủy đều Hoàn thành → chuyển Đã đóng. Gọi SAU khi đã lưu trạng thái lệnh (cùng transaction nếu có). Trả về true nếu đã đóng.
+    /// </summary>
+    public static async Task<bool> CloseIfCompletedAsync(
+        IStockFlowDbContext context, int? productionPlanId, int userId, CancellationToken ct)
+    {
+        if (productionPlanId is not int planId) return false;
+        var plan = await context.TrxProductionPlans.FirstOrDefaultAsync(p => p.ProductionPlanId == planId, ct);
+        if (plan == null || !plan.IsApproved()) return false;
+
+        var orderStatuses = await context.TrxProductionOrders.AsNoTracking()
+            .Where(o => o.ProductionPlanId == planId && o.Status != ProductionOrderStatus.Cancelled)
+            .Select(o => o.Status)
+            .ToListAsync(ct);
+        if (orderStatuses.Count == 0 || orderStatuses.Any(s => s != ProductionOrderStatus.Completed)) return false;
+
+        var planItems = await context.DtlProductionPlanItems.AsNoTracking()
+            .Where(i => i.ProductionPlanId == planId)
+            .Select(i => new { i.ProductId, i.PlannedQuantity })
+            .ToListAsync(ct);
+        var ordered = await OrderedQuantitiesAsync(context, planId, null, ct);
+        if (planItems.Any(i => i.PlannedQuantity - ordered.GetValueOrDefault(i.ProductId) > 0)) return false;
+
+        plan.MarkClosed();
+        Touch(plan, userId, VietnamTime.Now);
+        await context.SaveChangesAsync(ct);
+        return true;
     }
 
     /// <summary>

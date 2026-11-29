@@ -54,7 +54,12 @@ public record PurchaseListDto(
     decimal TotalAmount,
     decimal PaidAmount,
     decimal DebtAmount,
-    string? Notes
+    string? Notes,
+    /// <summary>PURCHASE = phiếu nhập hàng; PRODUCTION_RETURN = phiếu nhập lại NVL thừa của lệnh sản xuất (GrId = −id phiếu, không NCC, không công nợ)</summary>
+    string Source = "PURCHASE",
+    int? StockIssueId = null,
+    int? ProductionOrderId = null,
+    string? ProductionOrderCode = null
 );
 
 public record PurchaseDetailDto(

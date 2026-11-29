@@ -29,7 +29,12 @@ public record ProductionPlanSummaryDto(
     string? UpdatedByName = null,
     // Kho xuất nguyên vật liệu: so tồn / đặt hàng nhập theo kho này (null với kế hoạch cũ)
     int? WarehouseId = null,
-    string? WarehouseName = null
+    string? WarehouseName = null,
+    /// <summary>
+    /// Số NVL còn thiếu so với tồn tại kho NVL của kế hoạch, tính trên phần chưa xuất kho (chưa lập lệnh + lệnh đang mở chưa xuất).
+    /// Chỉ tính ở danh sách, với kế hoạch nháp / chờ duyệt / đã duyệt có kho NVL; null = không tính.
+    /// </summary>
+    int? MaterialShortageCount = null
 );
 
 /// <summary>Dòng kế hoạch kèm tiến độ (BR-PP-10, BR-PP-11).</summary>
@@ -141,7 +146,7 @@ public record PlanMaterialRequirementLineDto(
     string UnitName,
     /// <summary>Nhu cầu theo tổng số kế hoạch</summary>
     decimal RequiredQty,
-    /// <summary>Nhu cầu theo số còn lại chưa lập lệnh</summary>
+    /// <summary>Nhu cầu phần chưa xuất kho: phần chưa lập lệnh + NVL lệnh đang mở chưa xuất</summary>
     decimal RemainingRequiredQty,
     /// <summary>Tồn thực tế tại kho đã chọn (null khi chưa chọn kho); chưa trừ phần các lệnh đang mở sẽ dùng (Q8)</summary>
     decimal? AvailableQty,

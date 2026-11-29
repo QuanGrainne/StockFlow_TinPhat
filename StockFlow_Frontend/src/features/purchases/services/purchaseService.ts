@@ -9,6 +9,7 @@ import {
   UpdatePurchasePayload,
   CompletePurchasePayload,
   CancelPurchasePayload,
+  ProductionReturnDetail,
 } from '../types';
 
 export const purchaseService = {
@@ -58,6 +59,11 @@ export const purchaseService = {
       console.error('Lỗi khi tải danh sách phiếu nhập hàng:', err);
       throw err;
     }
+  },
+
+  /** Chi tiết phiếu nhập lại NVL thừa của lệnh sản xuất (mã PN) */
+  getProductionReturn(stockIssueId: number): Promise<ProductionReturnDetail> {
+    return apiClient.get<ProductionReturnDetail>(`/api/purchases/production-returns/${stockIssueId}`);
   },
 
   /**

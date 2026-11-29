@@ -8,8 +8,8 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { documentLinkHref } from '@/lib/navigation/documentLink';
-import { AlertTriangle, Ban, BadgeCheck, CheckCircle2, PackageMinus, RefreshCcw, Sliders } from 'lucide-react';
+import { documentLinkHref, toLinkDate } from '@/lib/navigation/documentLink';
+import { AlertTriangle, Ban, BadgeCheck, CheckCircle2, PackageMinus, PackagePlus, RefreshCcw, Sliders } from 'lucide-react';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import type { WarehouseItem } from '@/lib/warehouse/useActiveWarehouse';
 import type { ProductionOrderDetail } from '../types';
@@ -20,7 +20,7 @@ import { ProductionDocLink } from './ProductionDocLink';
 
 type Tab = 'info' | 'issues' | 'receipts';
 
-export type ProductionOrderAction = 'adjust' | 'close' | 'cancel' | 'issue' | 'supplement' | 'approve';
+export type ProductionOrderAction = 'adjust' | 'close' | 'cancel' | 'issue' | 'supplement' | 'approve' | 'returnMaterials';
 
 interface ProductionOrderDetailPanelProps {
   detail: ProductionOrderDetail | null;
@@ -65,9 +65,17 @@ export function ProductionOrderDetailPanel({
   const producibleOf = (planned: number, itemId: number | null) => producibleFromIssued(detail.materials, planned, itemId);
   const orderProducible = multiItems ? null : producibleOf(s.plannedQuantity, s.items?.[0]?.productionOrderItemId ?? null);
   const orderProduced = detail.receipts.reduce((sum, r) => sum + r.acceptedQuantity + r.defectQuantity, 0);
+  // Lệnh đã hoàn thành còn NVL thừa chưa nhập lại kho (đã xuất − đã dùng − đã nhập lại)
+  const leftoverCount = s.status === 'COMPLETED' ? s.leftoverMaterialCount ?? 0 : 0;
+  const hasReturns = detail.materials.some((m) => (m.returnedQty ?? 0) > 0 || (m.writtenOffQty ?? 0) > 0);
   const tabs: { key: Tab; label: string }[] = [
     { key: 'info', label: 'Thông tin & NVL' },
-    { key: 'issues', label: `Phiếu xuất NVL (${detail.issues.length})` },
+    {
+      key: 'issues',
+      label: detail.issues.some((i) => i.isReturn)
+        ? `Phiếu xuất / nhập lại NVL (${detail.issues.length})`
+        : `Phiếu xuất NVL (${detail.issues.length})`,
+    },
     { key: 'receipts', label: `Nhập thành phẩm (${detail.receipts.length})` },
   ];
 
@@ -91,6 +99,23 @@ export function ProductionOrderDetailPanel({
 
       {tab === 'info' && (
         <>
+          {leftoverCount > 0 && (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-[8px] border border-[#fde68a] bg-[#fffbeb] text-xs text-[#92400e]">
+              <span className="flex items-center gap-2">
+                <AlertTriangle size={14} className="shrink-0 text-[#d97706]" />
+                Lệnh đã kết thúc nhưng còn <b>{leftoverCount}</b> nguyên vật liệu xuất thừa chưa nhập lại kho.
+              </span>
+              {features.canIssue || features.canPlan ? (
+                <button
+                  type="button"
+                  onClick={() => onAction('returnMaterials')}
+                  className="flex items-center gap-1.5 px-3 py-1 text-xs bg-[#d97706] hover:bg-[#b45309] text-white rounded-[6px] font-semibold cursor-pointer"
+                >
+                  <PackagePlus size={13} /> Nhập lại NVL thừa
+                </button>
+              ) : null}
+            </div>
+          )}
           <div className="mb-4">
             <div className="flex items-center gap-2.5 mb-2">
               <span className="text-base font-bold font-mono">{s.code}</span>
@@ -274,6 +299,7 @@ export function ProductionOrderDetailPanel({
                   <th className="py-2 px-3 w-20 text-right">Hao hụt</th>
                   <th className="py-2 px-3 w-24 text-right">Nhu cầu</th>
                   <th className="py-2 px-3 w-24 text-right">Đã xuất</th>
+                  {hasReturns && <th className="py-2 px-3 w-24 text-right">Nhập lại</th>}
                   <th className="py-2 px-3 w-24 text-right">Còn thiếu</th>
                   <th className="py-2 px-3 w-24 text-right">Tồn kho</th>
                   <th className="py-2 px-3 w-24 text-center">Tình trạng</th>
@@ -299,7 +325,10 @@ export function ProductionOrderDetailPanel({
                     </td>
                     {s.items && s.items.length > 1 && (
                       <td className="py-2 px-3 font-mono text-[11px] text-[#0070f4]">
-                        {m.finishedProductCode ?? s.productCode}
+                        <ProductCodeLink
+                          code={m.finishedProductCode ?? s.productCode}
+                          productId={m.finishedProductId ?? s.productId}
+                        />
                       </td>
                     )}
                     <td className="py-2 px-3 text-center text-slate-500">{m.unitName}</td>
@@ -307,6 +336,16 @@ export function ProductionOrderDetailPanel({
                     <td className="py-2 px-3 text-right">{fmtPercent(m.wastageRate)}</td>
                     <td className="py-2 px-3 text-right font-semibold">{fmtQty(m.requiredQty)}</td>
                     <td className="py-2 px-3 text-right">{fmtQty(m.issuedQty)}</td>
+                    {hasReturns && (
+                      <td className="py-2 px-3 text-right">
+                        {fmtQty(m.returnedQty ?? 0)}
+                        {(m.writtenOffQty ?? 0) > 0 && (
+                          <div className="text-[10px] text-[#b91c1c]" title="Phần NVL thừa không nhập lại (hỏng / mất)">
+                            hao hụt {fmtQty(m.writtenOffQty ?? 0)}
+                          </div>
+                        )}
+                      </td>
+                    )}
                     <td className={`py-2 px-3 text-right font-semibold ${m.shortageQty > 0 ? 'text-[#d97706]' : 'text-[#16a34a]'}`}>
                       {fmtQty(m.shortageQty)}
                     </td>
@@ -338,7 +377,7 @@ export function ProductionOrderDetailPanel({
               <tr>
                 <th className="py-2 px-3 w-28">Mã phiếu</th>
                 <th className="py-2 px-3 w-36">Thời gian</th>
-                <th className="py-2 px-3 w-40">Kho xuất</th>
+                <th className="py-2 px-3 w-40">Kho xuất / nhập lại</th>
                 <th className="py-2 px-3">Nguyên vật liệu</th>
                 <th className="py-2 px-3 w-24 text-center">Loại</th>
                 <th className="py-2 px-3 w-32">Người lập</th>
@@ -355,13 +394,31 @@ export function ProductionOrderDetailPanel({
                 detail.issues.map((iss) => (
                   <tr key={iss.stockIssueId} className="align-top">
                     <td className="py-2 px-3">
-                      <ProductionDocLink
-                        kind="issue"
-                        code={iss.issueCode}
-                        id={iss.stockIssueId}
-                        date={iss.issueDate}
-                        warehouseId={iss.warehouseId}
-                      />
+                      {/* Phiếu nhập lại NVL thừa (PN) hiện ở danh sách Nhập hàng: mở theo mã (id dòng ở đó là số âm) */}
+                      {iss.isReturn ? (
+                        <Link
+                          href={documentLinkHref('/purchases', {
+                            code: iss.issueCode,
+                            date: toLinkDate(iss.issueDate),
+                            warehouseId: iss.warehouseId,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-mono font-semibold text-[#16a34a] hover:underline"
+                          title={`Mở phiếu nhập lại ${iss.issueCode} ở màn Nhập hàng`}
+                        >
+                          {iss.issueCode}
+                        </Link>
+                      ) : (
+                        <ProductionDocLink
+                          kind="issue"
+                          code={iss.issueCode}
+                          id={iss.stockIssueId}
+                          date={iss.issueDate}
+                          warehouseId={iss.warehouseId}
+                        />
+                      )}
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap">{fmtDateTime(iss.issueDate)}</td>
                     <td className="py-2 px-3">{iss.warehouseName}</td>
@@ -371,7 +428,7 @@ export function ProductionOrderDetailPanel({
                           {s.items && s.items.length > 1 && it.finishedProductCode && (
                             <span className="font-mono text-[10px] text-[#0070f4] mr-1">[{it.finishedProductCode}]</span>
                           )}
-                          <span className="font-mono">{it.materialCode}</span> · {it.materialName}:{' '}
+                          <ProductCodeLink code={it.materialCode} productId={it.materialId} /> · {it.materialName}:{' '}
                           <b>
                             {fmtQty(it.quantity)} {it.unitName}
                           </b>
@@ -380,7 +437,13 @@ export function ProductionOrderDetailPanel({
                       {iss.reason && <div className="text-[11px] text-slate-500 mt-0.5">Lý do: {iss.reason}</div>}
                     </td>
                     <td className="py-2 px-3 text-center">
-                      {iss.isSupplementary ? <SmallTag tone="amber">Bổ sung</SmallTag> : <SmallTag tone="blue">Theo lệnh</SmallTag>}
+                      {iss.isReturn ? (
+                        <SmallTag tone="green" title="Phiếu nhập lại NVL thừa về kho">Nhập lại</SmallTag>
+                      ) : iss.isSupplementary ? (
+                        <SmallTag tone="amber">Bổ sung</SmallTag>
+                      ) : (
+                        <SmallTag tone="blue">Theo lệnh</SmallTag>
+                      )}
                     </td>
                     <td className="py-2 px-3">{iss.createdByName}</td>
                   </tr>
@@ -427,7 +490,9 @@ export function ProductionOrderDetailPanel({
                     </td>
                     <td className="py-2 px-3 whitespace-nowrap">{fmtDateTime(r.receivedDate)}</td>
                     <td className="py-2 px-3">
-                      <span className="font-mono font-semibold">{r.productCode}</span>
+                      <span className="font-mono font-semibold">
+                        <ProductCodeLink code={r.productCode} productId={r.productId} />
+                      </span>
                       <div className="text-[11px] text-slate-500">{r.productName}</div>
                     </td>
                     <td className="py-2 px-3">

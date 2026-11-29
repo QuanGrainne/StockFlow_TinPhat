@@ -40,7 +40,15 @@ public class CloseProductionPlanCommandHandler : IRequestHandler<CloseProduction
         if (plan == null) return Result.Failure<ProductionPlanDetailDto>(ProductionPlanMessages.PlanNotFound);
 
         var user = await ProductionPlanPermissions.LoadAsync(_permissions, userId, ct);
-        var error = ProductionPlanPermissions.CheckClose(plan, user);
+        // Đã lập lệnh đủ mọi thành phẩm (không tính lệnh đã hủy) thì không còn gì để đóng
+        var planItems = await _context.DtlProductionPlanItems.AsNoTracking()
+            .Where(i => i.ProductionPlanId == plan.ProductionPlanId)
+            .Select(i => new { i.ProductId, i.PlannedQuantity })
+            .ToListAsync(ct);
+        var ordered = await ProductionPlanRules.OrderedQuantitiesAsync(_context, plan.ProductionPlanId, null, ct);
+        var anyRemaining = planItems.Any(i => i.PlannedQuantity - ordered.GetValueOrDefault(i.ProductId) > 0);
+
+        var error = ProductionPlanPermissions.CheckClose(plan, user, anyRemaining);
         if (error != null) return Result.Failure<ProductionPlanDetailDto>(error);
 
         plan.MarkClosed();

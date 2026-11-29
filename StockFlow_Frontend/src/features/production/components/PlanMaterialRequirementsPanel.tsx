@@ -6,6 +6,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, RefreshCcw } from 'lucide-react';
 import type { WarehouseItem } from '@/lib/warehouse/useActiveWarehouse';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import type { PlanMaterialRequirements } from '../types';
 import { fmtQty } from '../utils/productionFormat';
 import { planErrorText } from '../utils/productionPlanFormat';
@@ -17,7 +18,10 @@ interface PlanMaterialRequirementsPanelProps {
   reloadKey: string;
   warehouses: WarehouseItem[];
   defaultWarehouseId: number | null;
-  /** Có số đã lập lệnh: cho chọn xem theo số còn lại (mặc định) hoặc tổng kế hoạch (UC-PP-03 luồng 2a) */
+  /**
+   * Có số đã lập lệnh: cho chọn xem theo phần chưa xuất kho (mặc định: chưa lập lệnh + lệnh đang mở chưa xuất NVL)
+   * hoặc tổng kế hoạch (UC-PP-03 luồng 2a)
+   */
   showRemainingToggle?: boolean;
 }
 
@@ -71,7 +75,7 @@ export function PlanMaterialRequirementsPanel({
                 onChange={(e) => setByRemaining(e.target.checked)}
                 className="w-4 h-4 accent-[#0070f4] cursor-pointer"
               />
-              Chỉ tính số còn lại chưa lập lệnh
+              Chỉ tính phần chưa xuất kho
             </label>
           )}
           <label className="flex items-center gap-2">
@@ -146,7 +150,9 @@ export function PlanMaterialRequirementsPanel({
                 return (
                   <tr key={`${m.materialId}:${m.unitName}`} className={shortage && shortage > 0 ? 'bg-[#fef2f2]/60' : ''}>
                     <td className="py-1.5 px-3 text-center text-slate-400">{idx + 1}</td>
-                    <td className="py-1.5 px-3 font-mono font-semibold">{m.materialCode}</td>
+                    <td className="py-1.5 px-3 font-mono font-semibold">
+                      <ProductCodeLink code={m.materialCode} productId={m.materialId} />
+                    </td>
                     <td className="py-1.5 px-3">{m.materialName}</td>
                     <td className="py-1.5 px-3 text-center text-slate-500">{m.unitName}</td>
                     <td className="py-1.5 px-3 text-right font-semibold">{fmtQty(required)}</td>

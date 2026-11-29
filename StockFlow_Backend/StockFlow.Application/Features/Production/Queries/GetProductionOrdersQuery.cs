@@ -61,7 +61,7 @@ public class GetProductionOrdersQueryHandler : IRequestHandler<GetProductionOrde
         }
 
         var list = await ProductionReader.OrderSummariesAsync(
-            q.OrderByDescending(o => o.StartDate).ThenByDescending(o => o.ProductionOrderId), ct);
+            q.OrderByDescending(o => o.StartDate).ThenByDescending(o => o.ProductionOrderId), ct, _context);
         return Result.Success(list);
     }
 }

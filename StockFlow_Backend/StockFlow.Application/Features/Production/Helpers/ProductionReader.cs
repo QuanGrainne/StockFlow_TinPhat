@@ -197,11 +197,30 @@ public static class ProductionReader
             o.PlanWarehouseName);
     }
 
+    /// <param name="context">Có thì đếm thêm NVL thừa chưa nhập lại của lệnh đã hoàn thành</param>
     public static async Task<List<ProductionOrderSummaryDto>> OrderSummariesAsync(
-        IQueryable<TrxProductionOrder> orders, CancellationToken ct)
+        IQueryable<TrxProductionOrder> orders, CancellationToken ct, IStockFlowDbContext? context = null)
     {
         var rows = await OrderRows(orders).ToListAsync(ct);
-        return rows.Select(ToSummary).ToList();
+        var summaries = rows.Select(ToSummary).ToList();
+        return context == null ? summaries : await WithLeftoverCountsAsync(context, summaries, ct);
+    }
+
+    /// <summary>Lệnh đã hoàn thành: đếm NVL thừa chưa nhập lại kho (MaterialReturnRules) để hiện cảnh báo ở danh sách / chi tiết.</summary>
+    private static async Task<List<ProductionOrderSummaryDto>> WithLeftoverCountsAsync(
+        IStockFlowDbContext context, List<ProductionOrderSummaryDto> summaries, CancellationToken ct)
+    {
+        var completedIds = summaries
+            .Where(s => string.Equals(s.Status, ProductionOrderStatus.Completed, StringComparison.OrdinalIgnoreCase))
+            .Select(s => s.ProductionOrderId)
+            .ToList();
+        if (completedIds.Count == 0) return summaries;
+        var leftovers = await MaterialReturnRules.LeftoversAsync(context, completedIds, ct);
+        return summaries
+            .Select(s => leftovers.TryGetValue(s.ProductionOrderId, out var l)
+                ? s with { LeftoverMaterialCount = l.Count(x => x.LeftoverQty > 0) }
+                : s)
+            .ToList();
     }
 
     /// <summary>Chi tiết lệnh: NVL (kèm tồn tại kho <paramref name="warehouseId"/> nếu được quyền), phiếu xuất, phiếu nhập.</summary>
@@ -252,6 +271,21 @@ public static class ProductionReader
             .Where(u => adjusterIds.Contains(u.UserId))
             .ToDictionaryAsync(u => u.UserId, ct);
 
+        // Đã nhập lại kho theo nhu cầu (phiếu nhập lại NVL thừa)
+        var reqIds = reqs.Select(r => r.RequirementId).ToList();
+        var returnedByReq = (await context.DtlStockIssueItems.AsNoTracking()
+                .Where(d => d.MaterialRequirementId != null && reqIds.Contains(d.MaterialRequirementId.Value)
+                            && d.StockIssue.IssueType == StockIssueType.ProductionReturn && d.StockIssue.Status != "CANCELLED")
+                .Select(d => new
+                {
+                    RequirementId = d.MaterialRequirementId!.Value,
+                    Qty = d.ActualIssuedQty ?? 0,
+                    Settled = d.RequestedQty ?? d.ActualIssuedQty ?? 0,
+                })
+                .ToListAsync(ct))
+            .GroupBy(d => d.RequirementId)
+            .ToDictionary(g => g.Key, g => (Returned: g.Sum(d => d.Qty), WrittenOff: Math.Max(0, g.Sum(d => d.Settled) - g.Sum(d => d.Qty))));
+
         var materials = reqs.Select(r => new ProductionMaterialDto(
             r.RequirementId, r.MaterialId, r.Code, r.Name, r.Unit, r.Norm, r.Rate, r.Required, r.Issued, r.Shortage,
             availabilityWarehouseId.HasValue ? available.GetValueOrDefault(r.MaterialId) : null,
@@ -262,14 +296,17 @@ public static class ProductionReader
             r.ProductionOrderItemId,
             r.FinishedProductId,
             r.FinishedProductCode,
-            r.FinishedProductName)).ToList();
+            r.FinishedProductName,
+            returnedByReq.GetValueOrDefault(r.RequirementId).Returned,
+            returnedByReq.GetValueOrDefault(r.RequirementId).WrittenOff)).ToList();
 
         var issues = await IssuesAsync(
             context.TrxStockIssues.Where(i => i.ProductionOrderId == productionOrderId), authorized, ct);
         var receipts = await ReceiptsAsync(
             context.TrxFinishedGoodsReceipts.Where(f => f.ProductionOrderId == productionOrderId), authorized, ct);
 
-        return new ProductionOrderDetailDto(ToSummary(row), row.Notes, availabilityWarehouseId, materials, issues, receipts);
+        var summary = (await WithLeftoverCountsAsync(context, new List<ProductionOrderSummaryDto> { ToSummary(row) }, ct))[0];
+        return new ProductionOrderDetailDto(summary, row.Notes, availabilityWarehouseId, materials, issues, receipts);
     }
 
     // ─── Phiếu xuất NVL ────────────────────────────────────────────────────
@@ -278,7 +315,8 @@ public static class ProductionReader
         IQueryable<TrxStockIssue> source, IReadOnlyList<int> authorizedWarehouseIds, CancellationToken ct)
     {
         var headers = await source.AsNoTracking()
-            .Where(i => i.IssueType == StockIssueType.Production && i.ProductionOrderId != null
+            .Where(i => (i.IssueType == StockIssueType.Production || i.IssueType == StockIssueType.ProductionReturn)
+                        && i.ProductionOrderId != null
                         && authorizedWarehouseIds.Contains(i.WarehouseId))
             .OrderByDescending(i => i.ProcessedDate ?? i.RequestedDate)
             .ThenByDescending(i => i.StockIssueId)
@@ -293,6 +331,7 @@ public static class ProductionReader
                 i.WarehouseId,
                 WarehouseName = i.Warehouse.WarehouseName,
                 Supplementary = i.IsSupplementary == true,
+                IsReturn = i.IssueType == StockIssueType.ProductionReturn,
                 i.Reason,
                 FullName = i.RequestedByNavigation.FullName,
                 Username = i.RequestedByNavigation.Username,
@@ -333,7 +372,8 @@ public static class ProductionReader
                 lines.Sum(l => l.Qty),
                 lines.Select(l => new MaterialIssueItemDto(
                     l.RequirementId, l.MaterialId, l.Code, l.Name, l.Unit, l.Qty,
-                    l.FinishedProductCode, l.FinishedProductName)).ToList());
+                    l.FinishedProductCode, l.FinishedProductName)).ToList(),
+                h.IsReturn);
         }).ToList();
     }
 
