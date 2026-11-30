@@ -98,6 +98,8 @@ export interface OrderReturnRequest {
   status: string;
   reason: string;
   createdByName: string;
+  /** Tổng cộng của phiếu trả (Cần trả khách) */
+  totalAmount?: number;
   items: OrderReturnItem[];
 }
 
@@ -151,7 +153,10 @@ export interface OrderDetail {
   vatAmount: number;
   totalAmount: number;
   paidAmount: number;
+  /** Còn nợ của hóa đơn, đã trừ hàng khách trả được trừ vào công nợ */
   outstandingAmount: number;
+  /** Hàng khách trả được trừ vào công nợ của hóa đơn này (phiếu trả hoàn thành: Cần trả khách − Đã trả khách) */
+  returnDebtOffset?: number;
 
   paymentTransactions: OrderPaymentTransaction[];
   /** Khách trả thừa ở hóa đơn này, chọn "Tính vào công nợ": các phiếu thu trả nợ cũ tạo lúc thanh toán */
@@ -184,6 +189,8 @@ export interface OrderListItem {
   hasReturn: boolean;
   /** Mã phiếu trả hàng gần nhất của hóa đơn (nếu có) */
   returnCode?: string | null;
+  /** Mọi mã phiếu trả chưa hủy, cũ trước (trả hàng nhiều lần thì hiện đủ) */
+  returnCodes?: string[];
   /** Nhân viên tạo hóa đơn */
   createdByName?: string;
   notes?: string | null;

@@ -72,7 +72,18 @@ public static class CustomerDebtWarning
         var orders = context.TrxOrders.AsNoTracking()
             .Where(o => ids.Contains(o.PartnerId) && o.Status == CustomerProfileHelper.CompletedStatus && o.OrderDate != null);
         if (fromFirstDebt)
-            orders = orders.Where(o => (o.OutstandingAmount ?? 0) > 0);
+        {
+            // Hóa đơn còn nợ = còn nợ đã lưu − hàng khách trả đã trừ vào công nợ (InvoiceReturnOffset) > 0
+            var candidates = await orders
+                .Where(o => (o.OutstandingAmount ?? 0) > 0)
+                .Select(o => new { o.OrderId, o.PartnerId, o.OrderDate, o.OutstandingAmount })
+                .ToListAsync(ct);
+            var offsets = await InvoiceReturnOffset.LoadAsync(context, candidates.Select(o => o.OrderId).ToList(), ct);
+            return candidates
+                .Where(o => InvoiceReturnOffset.Effective(o.OutstandingAmount, o.OrderId, offsets) > 0)
+                .GroupBy(o => o.PartnerId)
+                .ToDictionary(g => g.Key, g => g.Min(o => o.OrderDate!.Value));
+        }
 
         var rows = await orders
             .GroupBy(o => o.PartnerId)

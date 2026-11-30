@@ -44,6 +44,8 @@ public static class CustomerDebtPaymentOps
             .ToListAsync(ct);
 
         var openIds = openOrders.Select(o => o.OrderId).ToList();
+        // Hàng khách trả đã trừ vào công nợ được trừ khỏi phần còn cần thu của hóa đơn gốc (InvoiceReturnOffset)
+        var returnOffsets = await InvoiceReturnOffset.LoadAsync(context, openIds, ct);
         var existingCodes = openIds.Count == 0
             ? new List<(int OrderId, string? Code)>()
             : (await context.TrxFinancialTransactions.AsNoTracking()
@@ -73,7 +75,7 @@ public static class CustomerDebtPaymentOps
         foreach (var order in openOrders)
         {
             if (leftover <= 0) break;
-            var take = Math.Min(order.OutstandingAmount ?? 0, leftover);
+            var take = Math.Min(InvoiceReturnOffset.Effective(order.OutstandingAmount, order.OrderId, returnOffsets), leftover);
             if (take <= 0) continue;
 
             var baseCode = $"TT{order.OrderCode}";
@@ -88,7 +90,7 @@ public static class CustomerDebtPaymentOps
 
             order.PaidAmount = (order.PaidAmount ?? 0) + take;
             order.OutstandingAmount = Math.Max(0, (order.OutstandingAmount ?? 0) - take);
-            order.PaymentStatus = order.OutstandingAmount > 0 ? "PARTIAL" : "PAID";
+            order.PaymentStatus = InvoiceReturnOffset.Effective(order.OutstandingAmount, order.OrderId, returnOffsets) > 0 ? "PARTIAL" : "PAID";
             order.UpdatedAt = VietnamTime.Now;
             order.UpdatedBy = userId;
             leftover -= take;

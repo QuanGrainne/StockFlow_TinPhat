@@ -184,6 +184,8 @@ public class GetPosOrdersQueryHandler : IRequestHandler<GetPosOrdersQuery, Resul
                     .FirstOrDefault() ?? (o.OutstandingAmount > 0 && o.PaidAmount == 0 ? "DEBT" : "CASH"),
                 HasReturn = o.TrxReturnRequests.Any(r => r.Status != "CANCELLED"),
                 ReturnCode = o.TrxReturnRequests.Where(r => r.Status != "CANCELLED").OrderByDescending(r => r.ReturnRequestId).Select(r => r.ReturnCode).FirstOrDefault(),
+                ReturnCodes = o.TrxReturnRequests.Where(r => r.Status != "CANCELLED" && r.ReturnCode != null)
+                    .OrderBy(r => r.ReturnRequestId).Select(r => r.ReturnCode!).ToList(),
                 Notes = o.Notes
             })
             .ToListAsync(cancellationToken);
