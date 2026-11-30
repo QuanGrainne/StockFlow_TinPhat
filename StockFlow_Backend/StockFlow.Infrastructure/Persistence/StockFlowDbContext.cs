@@ -582,6 +582,10 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.ToTable("mst_business_partners", "stockflow");
 
+            // Khoá lạc quan (xmin, không thêm cột thật): hai giao dịch cùng sửa công nợ của 1 đối tác → giao dịch sau
+            // nhận DbUpdateConcurrencyException thay vì ghi đè số nợ (VD hai nhân viên cùng thu nợ 1 khách cùng lúc).
+            entity.Property(e => e.Version).IsRowVersion();
+
             entity.HasIndex(e => e.PartnerCode, "uq_mst_business_partners_1").IsUnique();
 
             entity.Property(e => e.PartnerId).HasColumnName("partner_id");
@@ -1197,6 +1201,9 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.ToTable("trx_purchase_orders", "stockflow");
 
+            // Khoá lạc quan (xmin, không thêm cột thật): hai nhân viên cùng nhập hàng / sửa 1 phiếu đặt hàng nhập → chỉ 1 người được.
+            entity.Property(e => e.Version).IsRowVersion();
+
             entity.HasIndex(e => e.PoCode, "uq_trx_purchase_orders_code").IsUnique();
 
             entity.Property(e => e.PoId).HasColumnName("po_id");
@@ -1476,6 +1483,10 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.HasKey(e => e.OrderId).HasName("trx_orders_pkey");
 
             entity.ToTable("trx_orders", "stockflow");
+
+            // Khoá lạc quan (xmin, không thêm cột thật): hai giao dịch cùng sửa 1 đơn (VD cùng lập hóa đơn từ 1 đơn đặt hàng)
+            // → giao dịch sau nhận DbUpdateConcurrencyException thay vì ghi đè.
+            entity.Property(e => e.Version).IsRowVersion();
 
             entity.HasIndex(e => e.OrderCode, "uq_trx_orders_1").IsUnique();
 

@@ -16,7 +16,7 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// Phần chưa phân bổ: phiếu thu chung mã PT000001..., vẫn trừ vào tổng nợ của khách.
 /// </summary>
 public record CreateCustomerPaymentCommand(int PartnerId, CreateCustomerPaymentRequest Request)
-    : IRequest<Result<CustomerPaymentResultDto>>;
+    : IRequest<Result<CustomerPaymentResultDto>>, IRetryOnConcurrencyConflict;
 
 public class CreateCustomerPaymentCommandValidator : AbstractValidator<CreateCustomerPaymentCommand>
 {
@@ -225,7 +225,7 @@ public class CreateCustomerPaymentCommandHandler
                 RemainingDebt: partner.CurrentDebt ?? 0m,
                 Allocations: createdParts));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(cancellationToken);
             return Result.Failure<CustomerPaymentResultDto>($"Lỗi khi tạo phiếu thu: {ex.Message}");

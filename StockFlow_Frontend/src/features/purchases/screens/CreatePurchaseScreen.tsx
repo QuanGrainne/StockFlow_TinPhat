@@ -274,7 +274,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   // Phiếu đặt hàng nhập đang sửa: trạng thái gốc (null = phiếu mới / sao chép)
   const [orderOriginalStatus, setOrderOriginalStatus] = useState<'DRAFT' | 'ORDERED' | null>(null);
   // Phiếu nhập theo phiếu đặt hàng nhập
-  const [linkedPo, setLinkedPo] = useState<{ id: number; code: string; orderDate?: string | null } | null>(null);
+  const [linkedPo, setLinkedPo] = useState<{ id: number; code: string; orderDate?: string | null; version?: number } | null>(null);
   // Nhập theo phiếu đặt: SL còn phải nhập từng mặt hàng (SL đặt − SL đạt đã nhập) → cảnh báo nhập vượt
   const [poRemaining, setPoRemaining] = useState<Map<number, number> | null>(null);
   // Kho cố định theo phiếu nguồn (sửa phiếu đặt / nhập theo phiếu đặt), không theo kho làm việc
@@ -503,7 +503,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           }
           const remaining = po.items.filter((it) => it.orderedQty > it.receivedQty);
           setItems(remaining.map((it) => buildRowFromOrderItem(it, it.orderedQty - it.receivedQty, productMap.get(it.productId))));
-          setLinkedPo({ id: po.poId, code: po.poCode, orderDate: po.orderDate });
+          setLinkedPo({ id: po.poId, code: po.poCode, orderDate: po.orderDate, version: po.version });
           setPoRemaining(
             new Map(
               po.items
@@ -996,6 +996,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           warehouseId: targetWarehouseId,
           partnerId,
           purchaseOrderId: linkedPo?.id,
+          // Hai người cùng mở 1 phiếu đặt và cùng bấm nhập hàng: máy chủ so phiên bản này, người sau bị chặn
+          purchaseOrderVersion: linkedPo?.version,
           // Mã "Copy_PN..." chỉ để nhận biết phiếu sao chép → để backend tự sinh mã PN mới
           purchaseCode: purchaseCode.trim().startsWith(COPY_CODE_PREFIX) ? undefined : purchaseCode.trim() || undefined,
           externalPoNumber: externalPoNumber.trim() || null,

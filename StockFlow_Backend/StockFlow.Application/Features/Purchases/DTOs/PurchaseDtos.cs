@@ -137,7 +137,9 @@ public record CreatePurchaseRequest(
     List<CreatePurchaseItemRequest> Items,
     string? PurchaseCode = null,
     decimal DiscountAmount = 0, // Giảm giá toàn phiếu (VND)
-    int? PurchaseOrderId = null // Nhập hàng theo phiếu đặt hàng nhập
+    int? PurchaseOrderId = null, // Nhập hàng theo phiếu đặt hàng nhập
+    // Phiên bản phiếu đặt lúc mở màn nhập hàng: khác phiên bản hiện tại = phiếu đặt vừa được người khác nhập hàng / sửa → chặn
+    uint? PurchaseOrderVersion = null
 );
 
 public record UpdatePurchaseRequest(

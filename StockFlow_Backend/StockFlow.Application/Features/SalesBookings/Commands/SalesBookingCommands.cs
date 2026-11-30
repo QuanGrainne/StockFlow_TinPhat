@@ -11,20 +11,20 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.SalesBookings.Commands;
 
 /// <summary>Tạo (OrderId = null) hoặc sửa đơn đặt hàng. Không trừ tồn kho (BR-08).</summary>
-public record SaveSalesBookingCommand(int? OrderId, SaveSalesBookingRequest Request) : IRequest<Result<SalesBookingSaveResultDto>>;
+public record SaveSalesBookingCommand(int? OrderId, SaveSalesBookingRequest Request) : IRequest<Result<SalesBookingSaveResultDto>>, IRetryOnConcurrencyConflict;
 
 /// <summary>
 /// Thao tác trạng thái: CANCEL (hủy đơn Phiếu tạm chưa tạo hóa đơn).
 /// Hủy đơn có tiền trả trước: KeepDeposit = false → hủy phiếu thu (hoàn tiền cho khách);
 /// true → giữ phiếu thu thành khoản khách trả trước chung (không gắn đơn), công nợ khách giữ nguyên.
 /// </summary>
-public record SalesBookingActionCommand(int OrderId, string Action, bool KeepDeposit = false) : IRequest<Result<bool>>;
+public record SalesBookingActionCommand(int OrderId, string Action, bool KeepDeposit = false) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 /// <summary>Sửa nhanh ở màn Đặt hàng (không đổi hàng hóa / tiền): ghi chú, thời gian giao dự kiến</summary>
 public record UpdateSalesBookingInfoCommand(int OrderId, string? Notes, DateTime? DeliveryDate) : IRequest<Result<bool>>;
 
 /// <summary>Gộp nhiều đơn đặt hàng cùng khách, cùng chi nhánh, chưa giao (BR-09)</summary>
-public record MergeSalesBookingsCommand(List<int> OrderIds) : IRequest<Result<SalesBookingSaveResultDto>>;
+public record MergeSalesBookingsCommand(List<int> OrderIds) : IRequest<Result<SalesBookingSaveResultDto>>, IRetryOnConcurrencyConflict;
 
 public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBookingCommand>
 {

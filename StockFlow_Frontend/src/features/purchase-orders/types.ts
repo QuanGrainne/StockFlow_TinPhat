@@ -72,6 +72,8 @@ export interface PurchaseOrderDetail {
   paidAmount: number;
   /** Ngày hàng dự kiến về kho (yyyy-MM-dd); dùng cho MRP */
   expectedDate?: string | null;
+  /** Phiên bản phiếu đặt (đổi mỗi khi bị sửa / nhập hàng): màn nhập hàng gửi lại để chặn hai người cùng xử lý */
+  version?: number;
 }
 
 export interface PurchaseOrderLinePayload {
@@ -109,6 +111,8 @@ export interface ReceivePurchaseOrderPayload {
   paymentMethod?: string;
   notes?: string | null;
   lines: ReceivePurchaseOrderLine[];
+  /** Phiên bản phiếu đặt lúc mở hộp thoại: người khác đã xử lý phiếu đặt sau đó thì máy chủ chặn */
+  version?: number;
 }
 
 export interface PurchaseOrderListFilter {

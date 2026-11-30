@@ -96,6 +96,8 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
         paymentMethod,
         notes: notes.trim() || null,
         lines: active.map((l) => ({ productId: l.productId, quantity: l.accepted, defectQuantity: l.defect })),
+        // Hai người cùng mở phiếu đặt và cùng bấm nhập hàng: máy chủ so phiên bản này, người sau bị chặn
+        version: po.version,
       });
       message.success(`Đã nhập hàng theo phiếu ${po.poCode}`);
       onReceived(updated);

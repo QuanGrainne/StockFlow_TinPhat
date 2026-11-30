@@ -7,7 +7,7 @@ using StockFlow.Application.Features.Suppliers.DTOs;
 
 namespace StockFlow.Application.Features.Suppliers.Commands;
 
-public record UpdateSupplierCommand(int PartnerId, UpdateSupplierRequest Request) : IRequest<Result<SupplierDto>>;
+public record UpdateSupplierCommand(int PartnerId, UpdateSupplierRequest Request) : IRequest<Result<SupplierDto>>, IRetryOnConcurrencyConflict;
 
 public class UpdateSupplierCommandValidator : AbstractValidator<UpdateSupplierCommand>
 {

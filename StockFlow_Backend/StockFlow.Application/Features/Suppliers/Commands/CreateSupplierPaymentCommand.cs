@@ -17,7 +17,7 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 /// chỉ phần vượt quá tổng nợ các phiếu mới là dòng không gắn phiếu.
 /// </summary>
 public record CreateSupplierPaymentCommand(int PartnerId, CreateSupplierPaymentRequest Request)
-    : IRequest<Result<SupplierPaymentResultDto>>;
+    : IRequest<Result<SupplierPaymentResultDto>>, IRetryOnConcurrencyConflict;
 
 public class CreateSupplierPaymentCommandValidator : AbstractValidator<CreateSupplierPaymentCommand>
 {
@@ -211,7 +211,7 @@ public class CreateSupplierPaymentCommandHandler
                 AllocatedAmount: allocatedTotal,
                 RemainingPayable: partner.CurrentPayable ?? 0m));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(cancellationToken);
             return Result.Failure<SupplierPaymentResultDto>($"Lỗi khi tạo phiếu chi: {ex.Message}");

@@ -19,7 +19,7 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// - Mã PC dùng chung dãy số với phiếu chi trả nợ NCC (seq_supplier_payment) để mọi phiếu chi PC... không trùng mã.
 /// </summary>
 public record CreateCustomerDebtRefundCommand(int PartnerId, CreateCustomerDebtRefundRequest Request)
-    : IRequest<Result<CustomerDebtRefundResultDto>>;
+    : IRequest<Result<CustomerDebtRefundResultDto>>, IRetryOnConcurrencyConflict;
 
 public class CreateCustomerDebtRefundCommandHandler
     : IRequestHandler<CreateCustomerDebtRefundCommand, Result<CustomerDebtRefundResultDto>>
@@ -97,7 +97,7 @@ public class CreateCustomerDebtRefundCommandHandler
 
             return Result.Success(new CustomerDebtRefundResultDto(code, amount, partner.CurrentDebt ?? 0m));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(ct);
             return Result.Failure<CustomerDebtRefundResultDto>($"Lỗi khi tạo phiếu chi: {ex.InnerException?.Message ?? ex.Message}");

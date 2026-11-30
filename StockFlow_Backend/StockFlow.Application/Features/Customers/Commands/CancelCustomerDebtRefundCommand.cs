@@ -11,7 +11,7 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// Nợ cần thu đúng số tiền của phiếu (cửa hàng lại nợ khách như trước khi trả). Tiền trả theo phiếu trả hàng
 /// không hủy ở đây (gắn với phiếu trả hàng).
 /// </summary>
-public record CancelCustomerDebtRefundCommand(int PartnerId, string Code) : IRequest<Result<bool>>;
+public record CancelCustomerDebtRefundCommand(int PartnerId, string Code) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class CancelCustomerDebtRefundCommandHandler : IRequestHandler<CancelCustomerDebtRefundCommand, Result<bool>>
 {
@@ -52,7 +52,7 @@ public class CancelCustomerDebtRefundCommandHandler : IRequestHandler<CancelCust
             if (transaction != null) await transaction.CommitAsync(ct);
             return Result.Success(true);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(ct);
             return Result.Failure<bool>($"Lỗi khi hủy phiếu chi: {ex.InnerException?.Message ?? ex.Message}");

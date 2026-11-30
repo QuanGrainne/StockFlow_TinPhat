@@ -14,7 +14,7 @@ namespace StockFlow.Application.Features.PurchaseReturns.Commands;
 /// (trước đó phiếu trả đã ghi giảm nợ toàn bộ phần NCC còn nợ mình).
 /// </summary>
 public record CreateSupplierRefundCommand(int PurchaseReturnId, CreateSupplierRefundRequest Request)
-    : IRequest<Result<PurchaseReturnDetailDto>>;
+    : IRequest<Result<PurchaseReturnDetailDto>>, IRetryOnConcurrencyConflict;
 
 public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundCommand, Result<PurchaseReturnDetailDto>>
 {
@@ -90,7 +90,7 @@ public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundC
             await _context.SaveChangesAsync(ct);
             if (transaction != null) await transaction.CommitAsync(ct);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(ct);
             return Result.Failure<PurchaseReturnDetailDto>($"Lỗi khi ghi nhận tiền nhà cung cấp trả: {ex.InnerException?.Message ?? ex.Message}");

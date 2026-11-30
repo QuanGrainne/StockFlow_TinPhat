@@ -29,7 +29,7 @@ public record AdjustSupplierDebtResultDto(string Code, decimal OldDebt, decimal 
 /// (trx_financial_transactions, tx_type = SUPPLIER_DEBT_ADJUST, amount = nợ sau − nợ trước)
 /// để sổ "Nợ cần trả nhà cung cấp" có dòng "Điều chỉnh" (Giá trị = chênh lệch, Dư nợ = giá trị nhập).
 /// </summary>
-public record AdjustSupplierDebtCommand(int PartnerId, AdjustSupplierDebtRequest Request) : IRequest<Result<AdjustSupplierDebtResultDto>>;
+public record AdjustSupplierDebtCommand(int PartnerId, AdjustSupplierDebtRequest Request) : IRequest<Result<AdjustSupplierDebtResultDto>>, IRetryOnConcurrencyConflict;
 
 public class AdjustSupplierDebtCommandValidator : AbstractValidator<AdjustSupplierDebtCommand>
 {
