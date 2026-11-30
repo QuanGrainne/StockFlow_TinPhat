@@ -1,0 +1,315 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="B2B Sales" id="b2b-sales">
+    <mxGraphModel dx="2867" dy="1848" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1180" pageHeight="1770" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="title" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontStyle=1;fontSize=14;fillColor=none;" value="B2B Sales &amp;amp; Order Consolidation" vertex="1">
+          <mxGeometry height="24" width="1180" as="geometry" />
+        </mxCell>
+        <mxCell id="c3" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fillColor=none;" value="" vertex="1">
+          <mxGeometry height="1746" width="220" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="c4" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontStyle=1;fontSize=14;fillColor=none;" value="Manager" vertex="1">
+          <mxGeometry height="24" width="220" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="c5" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fillColor=none;" value="" vertex="1">
+          <mxGeometry height="1746" width="460" x="220" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="c6" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontStyle=1;fontSize=14;fillColor=none;" value="Sales Accountant" vertex="1">
+          <mxGeometry height="24" width="460" x="220" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="c7" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fillColor=none;" value="" vertex="1">
+          <mxGeometry height="1746" width="500" x="680" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="c8" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontStyle=1;fontSize=14;fillColor=none;" value="StockFlow System" vertex="1">
+          <mxGeometry height="24" width="500" x="680" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="start" parent="1" style="ellipse;html=1;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="30" width="30" x="435" y="65" as="geometry" />
+        </mxCell>
+        <mxCell id="recv" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Receive customer order&lt;br&gt;(phone / Zalo / counter)" vertex="1">
+          <mxGeometry height="56" width="170" x="365" y="122" as="geometry" />
+        </mxCell>
+        <mxCell id="now" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="Customer takes&lt;br&gt;goods now?" vertex="1">
+          <mxGeometry height="80" width="120" x="390" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="direct" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Create new invoice tab&lt;br&gt;(direct sale)" vertex="1">
+          <mxGeometry height="56" width="150" x="225" y="222" as="geometry" />
+        </mxCell>
+        <mxCell id="book" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Input booking: customer,&lt;br&gt;branch, products, qty,&lt;br&gt;advance payment" vertex="1">
+          <mxGeometry height="70" width="150" x="520" y="215" as="geometry" />
+        </mxCell>
+        <mxCell id="save" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Save booking (Draft):&lt;br&gt;reserve qty,&lt;br&gt;no stock deduction" vertex="1">
+          <mxGeometry height="70" width="170" x="765" y="215" as="geometry" />
+        </mxCell>
+        <mxCell id="cons" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="Consolidate&lt;br&gt;bookings?" vertex="1">
+          <mxGeometry height="80" width="130" x="530" y="330" as="geometry" />
+        </mxCell>
+        <mxCell id="merge" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Merge bookings of same&lt;br&gt;customer &amp; branch" vertex="1">
+          <mxGeometry height="56" width="170" x="765" y="342" as="geometry" />
+        </mxCell>
+        <mxCell id="select" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Select booking in POS&lt;br&gt;(load remaining qty)" vertex="1">
+          <mxGeometry height="56" width="150" x="520" y="452" as="geometry" />
+        </mxCell>
+        <mxCell id="m1" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="" vertex="1">
+          <mxGeometry height="30" width="30" x="435" y="565" as="geometry" />
+        </mxCell>
+        <mxCell id="input" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Input actual qty, discount,&lt;br&gt;payment method &amp; paid&lt;br&gt;amount (can be 0), click Pay" vertex="1">
+          <mxGeometry height="70" width="190" x="355" y="635" as="geometry" />
+        </mxCell>
+        <mxCell id="calc" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Auto-calculate total,&lt;br&gt;deduct advance payment" vertex="1">
+          <mxGeometry height="56" width="170" x="765" y="642" as="geometry" />
+        </mxCell>
+        <mxCell id="stock" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="Enough&lt;br&gt;available&lt;br&gt;stock?" vertex="1">
+          <mxGeometry height="100" width="150" x="775" y="740" as="geometry" />
+        </mxCell>
+        <mxCell id="stockerr" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Display error (MSG28)&lt;br&gt;&amp; block transaction" vertex="1">
+          <mxGeometry height="56" width="160" x="990" y="762" as="geometry" />
+        </mxCell>
+        <mxCell id="credit" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="Projected&lt;br&gt;debt &lt;= credit&lt;br&gt;limit?" vertex="1">
+          <mxGeometry height="110" width="160" x="770" y="875" as="geometry" />
+        </mxCell>
+        <mxCell id="resolve" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="How to&lt;br&gt;resolve?" vertex="1">
+          <mxGeometry height="80" width="120" x="390" y="890" as="geometry" />
+        </mxCell>
+        <mxCell id="req" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Create Credit Limit&lt;br&gt;Request (with reason)" vertex="1">
+          <mxGeometry height="56" width="170" x="365" y="1032" as="geometry" />
+        </mxCell>
+        <mxCell id="review" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Review request &amp;&lt;br&gt;customer history" vertex="1">
+          <mxGeometry height="56" width="150" x="35" y="1032" as="geometry" />
+        </mxCell>
+        <mxCell id="approve" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="Approve?" vertex="1">
+          <mxGeometry height="80" width="110" x="55" y="1110" as="geometry" />
+        </mxCell>
+        <mxCell id="limit" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Update credit limit&lt;br&gt;&amp; limit history" vertex="1">
+          <mxGeometry height="56" width="160" x="990" y="1122" as="geometry" />
+        </mxCell>
+        <mxCell id="reject" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Reject request&lt;br&gt;(with reason)" vertex="1">
+          <mxGeometry height="56" width="150" x="35" y="1252" as="geometry" />
+        </mxCell>
+        <mxCell id="end1" parent="1" style="ellipse;shape=endState;html=1;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="30" width="30" x="95" y="1355" as="geometry" />
+        </mxCell>
+        <mxCell id="create" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Create invoice (Completed)&lt;br&gt;&amp; stock issue; deduct&lt;br&gt;inventory, write stock card" vertex="1">
+          <mxGeometry height="70" width="190" x="755" y="1045" as="geometry" />
+        </mxCell>
+        <mxCell id="debt" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Record receipt &amp;&lt;br&gt;update customer debt" vertex="1">
+          <mxGeometry height="56" width="170" x="765" y="1172" as="geometry" />
+        </mxCell>
+        <mxCell id="short" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;fontSize=12;" value="From booking &amp;&lt;br&gt;delivered qty &lt;&lt;br&gt;booked qty?" vertex="1">
+          <mxGeometry height="110" width="200" x="750" y="1265" as="geometry" />
+        </mxCell>
+        <mxCell id="rem" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Auto-create pending&lt;br&gt;booking for remaining&lt;br&gt;qty (if selected)" vertex="1">
+          <mxGeometry height="70" width="170" x="985" y="1415" as="geometry" />
+        </mxCell>
+        <mxCell id="m2" parent="1" style="rhombus;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="" vertex="1">
+          <mxGeometry height="30" width="30" x="835" y="1525" as="geometry" />
+        </mxCell>
+        <mxCell id="done" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Mark invoice Completed&lt;br&gt;(booking -&gt; Finished)" vertex="1">
+          <mxGeometry height="56" width="190" x="755" y="1602" as="geometry" />
+        </mxCell>
+        <mxCell id="hand" parent="1" style="rounded=0;fontFamily=Times New Roman;fontSize=13;html=1;whiteSpace=wrap;" value="Hand over goods &amp;&lt;br&gt;invoice to customer" vertex="1">
+          <mxGeometry height="56" width="170" x="365" y="1602" as="geometry" />
+        </mxCell>
+        <mxCell id="end2" parent="1" style="ellipse;shape=endState;html=1;fillColor=#000000;strokeColor=#000000;" value="" vertex="1">
+          <mxGeometry height="30" width="30" x="435" y="1705" as="geometry" />
+        </mxCell>
+        <mxCell id="c9" edge="1" parent="1" source="start" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="recv">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c10" edge="1" parent="1" source="recv" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="now">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c11" edge="1" parent="1" source="now" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="direct">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c12" edge="1" parent="1" source="now" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="book">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c13" edge="1" parent="1" source="book" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="save">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c14" edge="1" parent="1" source="save" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="cons">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="850" y="310" />
+              <mxPoint x="595" y="310" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c15" edge="1" parent="1" source="cons" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="merge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c16" edge="1" parent="1" source="cons" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="select">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c17" edge="1" parent="1" source="merge" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="select">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="850" y="480" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c18" edge="1" parent="1" source="select" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="m1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="595" y="580" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c19" edge="1" parent="1" source="direct" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="m1">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="300" y="580" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c20" edge="1" parent="1" source="m1" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="input">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c21" edge="1" parent="1" source="input" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="calc">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c22" edge="1" parent="1" source="calc" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="stock">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c23" edge="1" parent="1" source="stock" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="stockerr">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c24" edge="1" parent="1" source="stockerr" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;entryX=0.8684;entryY=0.0000;entryDx=0;entryDy=0;" target="input">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1070" y="612" />
+              <mxPoint x="520" y="612" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c25" edge="1" parent="1" source="stock" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="credit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c26" edge="1" parent="1" source="credit" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="resolve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c27" edge="1" parent="1" source="resolve" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="input">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="250" y="930" />
+              <mxPoint x="250" y="670" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c28" edge="1" parent="1" source="resolve" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="req">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c29" edge="1" parent="1" source="req" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="review">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c30" edge="1" parent="1" source="review" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="approve">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c31" edge="1" parent="1" source="approve" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="limit">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c32" edge="1" parent="1" source="limit" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=0.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="credit">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1070" y="930" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c33" edge="1" parent="1" source="approve" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="reject">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c34" edge="1" parent="1" source="reject" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="end1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c35" edge="1" parent="1" source="credit" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="create">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c36" edge="1" parent="1" source="create" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="debt">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c37" edge="1" parent="1" source="debt" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="short">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c38" edge="1" parent="1" source="short" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=1.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="rem">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1070" y="1320" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c39" edge="1" parent="1" source="short" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=0.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="m2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="715" y="1320" />
+              <mxPoint x="715" y="1540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c40" edge="1" parent="1" source="rem" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="m2">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1070" y="1540" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="c41" edge="1" parent="1" source="m2" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="done">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c42" edge="1" parent="1" source="done" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.0000;exitY=0.5000;exitDx=0;exitDy=0;entryX=1.0000;entryY=0.5000;entryDx=0;entryDy=0;" target="hand">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c43" edge="1" parent="1" source="hand" style="edgeStyle=none;html=1;endArrow=classic;endFill=1;rounded=0;exitX=0.5000;exitY=1.0000;exitDx=0;exitDy=0;entryX=0.5000;entryY=0.0000;entryDx=0;entryDy=0;" target="end2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="c44" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=right;verticalAlign=middle;" value="Yes" vertex="1">
+          <mxGeometry height="16" width="31" x="353" y="214" as="geometry" />
+        </mxCell>
+        <mxCell id="c45" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="No" vertex="1">
+          <mxGeometry height="16" width="24" x="503" y="214" as="geometry" />
+        </mxCell>
+        <mxCell id="c46" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Yes" vertex="1">
+          <mxGeometry height="16" width="31" x="700" y="350" as="geometry" />
+        </mxCell>
+        <mxCell id="c47" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="No" vertex="1">
+          <mxGeometry height="16" width="24" x="603" y="416" as="geometry" />
+        </mxCell>
+        <mxCell id="c48" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="No" vertex="1">
+          <mxGeometry height="16" width="24" x="933" y="768" as="geometry" />
+        </mxCell>
+        <mxCell id="c49" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Yes" vertex="1">
+          <mxGeometry height="16" width="31" x="858" y="848" as="geometry" />
+        </mxCell>
+        <mxCell id="c50" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=right;verticalAlign=middle;" value="No: exceeds limit (MSG22)" vertex="1">
+          <mxGeometry height="16" width="185" x="575" y="908" as="geometry" />
+        </mxCell>
+        <mxCell id="c51" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Yes: valid" vertex="1">
+          <mxGeometry height="16" width="80" x="858" y="1000" as="geometry" />
+        </mxCell>
+        <mxCell id="c52" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Additional payment" vertex="1">
+          <mxGeometry height="16" width="136" x="258" y="908" as="geometry" />
+        </mxCell>
+        <mxCell id="c53" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Increase credit limit" vertex="1">
+          <mxGeometry height="16" width="157" x="458" y="993" as="geometry" />
+        </mxCell>
+        <mxCell id="c54" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Yes: approve new limit" vertex="1">
+          <mxGeometry height="16" width="164" x="175" y="1128" as="geometry" />
+        </mxCell>
+        <mxCell id="c55" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="No" vertex="1">
+          <mxGeometry height="16" width="24" x="118" y="1213" as="geometry" />
+        </mxCell>
+        <mxCell id="c56" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="Yes: shortage" vertex="1">
+          <mxGeometry height="16" width="101" x="958" y="1298" as="geometry" />
+        </mxCell>
+        <mxCell id="c57" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="No: full delivery /" vertex="1">
+          <mxGeometry height="16" width="143" x="722" y="1388" as="geometry" />
+        </mxCell>
+        <mxCell id="c58" parent="1" style="text;html=1;fontFamily=Times New Roman;fontSize=12;align=left;verticalAlign=middle;" value="direct sale" vertex="1">
+          <mxGeometry height="16" width="87" x="722" y="1403" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

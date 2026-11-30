@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 1520" width="1180" height="1520" font-family="Times New Roman, Times, serif" font-size="13">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#000"/></marker></defs>
+<rect x="0" y="0" width="1180" height="1520" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1179" height="1519" fill="none" stroke="#000"/>
+<line x1="0" y1="24" x2="1180" y2="24" stroke="#000"/>
+<text x="590.0" y="17" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Quy trình nhập hàng: Đặt hàng nhập → Nhập kho → Trả hàng / Thanh toán NCC</text>
+<line x1="0" y1="48" x2="1180" y2="48" stroke="#000"/>
+<text x="150.0" y="41" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Nhà cung cấp</text>
+<line x1="300" y1="24" x2="300" y2="1520" stroke="#000"/>
+<text x="510.0" y="41" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Kế toán kho (Warehouse Accountant)</text>
+<line x1="720" y1="24" x2="720" y2="1520" stroke="#000"/>
+<text x="950.0" y="41" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Hệ thống StockFlow</text>
+<polyline points="510,103 510,125" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="615,160 885,160" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,120 950,64 380,64 380,160 405,160" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,200 950,232" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="855,260 235,260" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="150,288 150,380 400,380" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="620,380 870,380" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,335 950,312 570,312 570,345" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,425 950,470" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,550 950,590" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,660 950,695" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="880,740 580,740" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="440,740 40,740 40,260 65,260" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="510,785 510,832" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,785 950,845" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="605,860 935,860" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,875 950,925" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,975 950,1050 590,1050" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="510,1095 510,1142" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="620,1170 840,1170" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,1198 950,1290 525,1290" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="430,1050 400,1050 400,1290 495,1290" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="510,1305 510,1352" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="610,1380 850,1380" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,1408 950,1455" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<circle cx="510" cy="90" r="13.0" fill="#000"/>
+<rect x="405.0" y="125.0" width="210" height="70" fill="#fff" stroke="#000"/>
+<text x="510" y="148.6" text-anchor="middle" font-size="13" fill="#000">Tạo phiếu đặt hàng nhập</text><text x="510" y="164.6" text-anchor="middle" font-size="13" fill="#000">(NCC, kho nhận, hàng, SL,</text><text x="510" y="180.6" text-anchor="middle" font-size="13" fill="#000">giá) rồi bấm Đặt hàng</text>
+<polygon points="950,120.0 1015.0,160 950,200.0 885.0,160" fill="#fff" stroke="#000"/>
+<text x="950" y="164.2" text-anchor="middle" font-size="12" fill="#000">Hợp lệ?</text>
+<rect x="855.0" y="232.0" width="190" height="56" fill="#fff" stroke="#000"/>
+<text x="950" y="256.6" text-anchor="middle" font-size="13" fill="#000">Lưu phiếu đặt:</text><text x="950" y="272.6" text-anchor="middle" font-size="13" fill="#000">Đã đặt hàng</text>
+<rect x="65.0" y="232.0" width="170" height="56" fill="#fff" stroke="#000"/>
+<text x="150" y="256.6" text-anchor="middle" font-size="13" fill="#000">Nhận đơn đặt</text><text x="150" y="272.6" text-anchor="middle" font-size="13" fill="#000">&amp; giao hàng</text>
+<rect x="400.0" y="345.0" width="220" height="70" fill="#fff" stroke="#000"/>
+<text x="510" y="368.6" text-anchor="middle" font-size="13" fill="#000">Nhập hàng theo phiếu đặt:</text><text x="510" y="384.6" text-anchor="middle" font-size="13" fill="#000">SL đạt / SL lỗi theo kiểm</text><text x="510" y="400.6" text-anchor="middle" font-size="13" fill="#000">đếm, tiền đã trả NCC</text>
+<polygon points="950,335.0 1030.0,380 950,425.0 870.0,380" fill="#fff" stroke="#000"/>
+<text x="950" y="369.2" text-anchor="middle" font-size="12" fill="#000">Hợp lệ?</text><text x="950" y="384.2" text-anchor="middle" font-size="12" fill="#000">(quyền kho,</text><text x="950" y="399.2" text-anchor="middle" font-size="12" fill="#000">SL ≥ 0)</text>
+<rect x="835.0" y="470.0" width="230" height="80" fill="#fff" stroke="#000"/>
+<text x="950" y="490.6" text-anchor="middle" font-size="13" fill="#000">Tạo phiếu nhập Hoàn thành:</text><text x="950" y="506.6" text-anchor="middle" font-size="13" fill="#000">SL đạt cộng tồn, tính lại giá</text><text x="950" y="522.5" text-anchor="middle" font-size="13" fill="#000">vốn BQ, ghi thẻ kho;</text><text x="950" y="538.5" text-anchor="middle" font-size="13" fill="#000">SL lỗi không vào kho</text>
+<rect x="845.0" y="590.0" width="210" height="70" fill="#fff" stroke="#000"/>
+<text x="950" y="613.5" text-anchor="middle" font-size="13" fill="#000">Ghi phiếu chi (nếu trả);</text><text x="950" y="629.5" text-anchor="middle" font-size="13" fill="#000">phần chưa trả cộng</text><text x="950" y="645.5" text-anchor="middle" font-size="13" fill="#000">vào công nợ NCC</text>
+<polygon points="950,695.0 1020.0,740 950,785.0 880.0,740" fill="#fff" stroke="#000"/>
+<text x="950" y="736.7" text-anchor="middle" font-size="12" fill="#000">Nhập đủ</text><text x="950" y="751.7" text-anchor="middle" font-size="12" fill="#000">SL đặt?</text>
+<polygon points="510,695.0 580.0,740 510,785.0 440.0,740" fill="#fff" stroke="#000"/>
+<text x="510" y="736.7" text-anchor="middle" font-size="12" fill="#000">NCC còn</text><text x="510" y="751.7" text-anchor="middle" font-size="12" fill="#000">giao tiếp?</text>
+<rect x="415.0" y="832.0" width="190" height="56" fill="#fff" stroke="#000"/>
+<text x="510" y="856.5" text-anchor="middle" font-size="13" fill="#000">Kết thúc phiếu đặt</text><text x="510" y="872.5" text-anchor="middle" font-size="13" fill="#000">(bỏ phần còn thiếu)</text>
+<polygon points="950,845.0 965.0,860 950,875.0 935.0,860" fill="#fff" stroke="#000"/>
+<rect x="865.0" y="925.0" width="170" height="50" fill="#fff" stroke="#000"/>
+<text x="950" y="946.5" text-anchor="middle" font-size="13" fill="#000">Phiếu đặt:</text><text x="950" y="962.5" text-anchor="middle" font-size="13" fill="#000">Hoàn thành</text>
+<polygon points="510,1005.0 590.0,1050 510,1095.0 430.0,1050" fill="#fff" stroke="#000"/>
+<text x="510" y="1046.7" text-anchor="middle" font-size="12" fill="#000">Có hàng lỗi</text><text x="510" y="1061.7" text-anchor="middle" font-size="12" fill="#000">cần trả NCC?</text>
+<rect x="400.0" y="1142.0" width="220" height="56" fill="#fff" stroke="#000"/>
+<text x="510" y="1166.5" text-anchor="middle" font-size="13" fill="#000">Tạo phiếu trả hàng nhập</text><text x="510" y="1182.5" text-anchor="middle" font-size="13" fill="#000">từ phiếu nhập: SL, giá trả</text>
+<rect x="840.0" y="1142.0" width="220" height="56" fill="#fff" stroke="#000"/>
+<text x="950" y="1166.5" text-anchor="middle" font-size="13" fill="#000">Trừ tồn, giảm công nợ NCC</text><text x="950" y="1182.5" text-anchor="middle" font-size="13" fill="#000">hoặc ghi NCC hoàn tiền</text>
+<polygon points="510,1275.0 525.0,1290 510,1305.0 495.0,1290" fill="#fff" stroke="#000"/>
+<rect x="410.0" y="1352.0" width="200" height="56" fill="#fff" stroke="#000"/>
+<text x="510" y="1376.5" text-anchor="middle" font-size="13" fill="#000">Thanh toán công nợ NCC</text><text x="510" y="1392.5" text-anchor="middle" font-size="13" fill="#000">(khi đến hạn)</text>
+<rect x="850.0" y="1352.0" width="200" height="56" fill="#fff" stroke="#000"/>
+<text x="950" y="1376.5" text-anchor="middle" font-size="13" fill="#000">Ghi phiếu chi,</text><text x="950" y="1392.5" text-anchor="middle" font-size="13" fill="#000">giảm công nợ NCC</text>
+<circle cx="950" cy="1470" r="15.0" fill="#fff" stroke="#000" stroke-width="1.5"/><circle cx="950" cy="1470" r="10.0" fill="#000"/>
+<text x="648" y="78" text-anchor="middle" font-size="12" fill="#000">Không (MSG01): sửa lại</text>
+<text x="958" y="220" text-anchor="start" font-size="12" fill="#000">Có</text>
+<text x="900" y="306" text-anchor="end" font-size="12" fill="#000">Không (MSG01 / MSG04)</text>
+<text x="958" y="450" text-anchor="start" font-size="12" fill="#000">Có</text>
+<text x="870" y="730" text-anchor="end" font-size="12" fill="#000">Không: Nhập một phần</text>
+<text x="958" y="815" text-anchor="start" font-size="12" fill="#000">Có</text>
+<text x="430" y="730" text-anchor="end" font-size="12" fill="#000">Có: chờ giao tiếp</text>
+<text x="518" y="812" text-anchor="start" font-size="12" fill="#000">Không</text>
+<text x="518" y="1120" text-anchor="start" font-size="12" fill="#000">Có</text>
+<text x="425" y="1040" text-anchor="end" font-size="12" fill="#000">Không</text>
+</svg>

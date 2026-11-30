@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2406 556" width="2406" height="556" font-family="Times New Roman, Times, serif" font-size="13">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#000"/></marker></defs>
+<rect x="0" y="0" width="2406" height="556" fill="#fff"/>
+<rect x="0.5" y="0.5" width="2405" height="555" fill="none" stroke="#000"/>
+<line x1="0" y1="26" x2="2406" y2="26" stroke="#000"/>
+<text x="1203.0" y="18" text-anchor="middle" font-weight="bold" font-size="14">Production Workflow: Plan → Production Order → Material Issue → Finished Goods</text>
+<line x1="34" y1="26" x2="34" y2="556" stroke="#000"/>
+<line x1="0" y1="191" x2="2406" y2="191" stroke="#000"/>
+<text x="22.0" y="108.5" text-anchor="middle" font-weight="bold" font-size="14" transform="rotate(-90 22.0 108.5)">Production Accountant</text>
+<line x1="0" y1="316" x2="2406" y2="316" stroke="#000"/>
+<text x="22.0" y="253.5" text-anchor="middle" font-weight="bold" font-size="14" transform="rotate(-90 22.0 253.5)">Manager</text>
+<text x="22.0" y="436.0" text-anchor="middle" font-weight="bold" font-size="14" transform="rotate(-90 22.0 436.0)">StockFlow System</text>
+<polyline points="86.0,128.5 126.0,128.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="282.4,128.5 431.4,128.5 431.4,336.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="366.4,381.0 204.2,381.0 204.2,161.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="496.4,381.0 530.4,381.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="592.6,356.0 592.6,291.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="592.6,215.5 592.6,46.0 204.2,46.0 204.2,95.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="647.6,253.5 688.8,253.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="773.4,294.5 773.4,340.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="838.8,381.0 875.0,381.0 875.0,128.5 892.0,128.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1048.4,128.5 1132.4,128.5 1132.4,343.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1132.4,419.0 1132.4,481.0 985.2,481.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="970.2,466.0 970.2,169.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1182.4,381.0 1216.4,381.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1379.2,381.0 1494.6,381.0 1494.6,169.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1576.0,128.5 1690.0,128.5 1690.0,331.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1690.0,431.0 1690.0,536.0 970.2,536.0 970.2,496.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1770.0,381.0 1804.0,381.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="1947.6,381.0 1981.6,381.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2046.6,341.0 2046.6,291.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2046.6,215.5 2046.6,46.0 1494.6,46.0 1494.6,87.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2106.6,253.5 2211.6,253.5" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2111.6,381.0 2242.8,381.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2257.8,278.5 2257.8,366.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2257.8,396.0 2257.8,464.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="2320.0,481.0 2354.0,481.0" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<circle cx="71.0" cy="128.5" r="15.0" fill="#000"/>
+<rect x="126.0" y="95.5" width="156.4" height="66.0" fill="#fff" stroke="#000"/>
+<text x="204.2" y="117.0" text-anchor="middle" font-size="13">Create plan &amp; submit</text>
+<text x="204.2" y="133.0" text-anchor="middle" font-size="13">(finished goods, qty,</text>
+<text x="204.2" y="149.0" text-anchor="middle" font-size="13">dates, warehouse)</text>
+<polygon points="431.4,336.0 496.4,381.0 431.4,426.0 366.4,381.0" fill="#fff" stroke="#000"/>
+<text x="431.4" y="370.5" text-anchor="middle" font-size="12">Valid?</text>
+<text x="431.4" y="385.5" text-anchor="middle" font-size="12">(active BOM,</text>
+<text x="431.4" y="400.5" text-anchor="middle" font-size="12">qty &gt; 0)</text>
+<rect x="530.4" y="356.0" width="124.4" height="50.0" fill="#fff" stroke="#000"/>
+<text x="592.6" y="377.5" text-anchor="middle" font-size="13">Plan:</text>
+<text x="592.6" y="393.5" text-anchor="middle" font-size="13">Pending Approval</text>
+<polygon points="592.6,215.5 647.6,253.5 592.6,291.5 537.6,253.5" fill="#fff" stroke="#000"/>
+<text x="592.6" y="250.5" text-anchor="middle" font-size="12">Approve</text>
+<text x="592.6" y="265.5" text-anchor="middle" font-size="12">plan?</text>
+<rect x="688.8" y="212.5" width="169.2" height="82.0" fill="#fff" stroke="#000"/>
+<text x="773.4" y="234.0" text-anchor="middle" font-size="13">Create production order</text>
+<text x="773.4" y="250.0" text-anchor="middle" font-size="13">from plan (qty ≤</text>
+<text x="773.4" y="266.0" text-anchor="middle" font-size="13">remaining; order</text>
+<text x="773.4" y="282.0" text-anchor="middle" font-size="13">missing materials)</text>
+<rect x="708.0" y="340.0" width="130.8" height="82.0" fill="#fff" stroke="#000"/>
+<text x="773.4" y="361.5" text-anchor="middle" font-size="13">Save order as</text>
+<text x="773.4" y="377.5" text-anchor="middle" font-size="13">Not Started, copy</text>
+<text x="773.4" y="393.5" text-anchor="middle" font-size="13">material norms</text>
+<text x="773.4" y="409.5" text-anchor="middle" font-size="13">from BOM</text>
+<rect x="892.0" y="87.5" width="156.4" height="82.0" fill="#fff" stroke="#000"/>
+<text x="970.2" y="109.0" text-anchor="middle" font-size="13">Issue / supplementary</text>
+<text x="970.2" y="125.0" text-anchor="middle" font-size="13">issue: select</text>
+<text x="970.2" y="141.0" text-anchor="middle" font-size="13">warehouse, enter</text>
+<text x="970.2" y="157.0" text-anchor="middle" font-size="13">actual issued qty</text>
+<polygon points="970.2,466.0 985.2,481.0 970.2,496.0 955.2,481.0" fill="#fff" stroke="#000"/>
+<polygon points="1132.4,343.0 1182.4,381.0 1132.4,419.0 1082.4,381.0" fill="#fff" stroke="#000"/>
+<text x="1132.4" y="378.0" text-anchor="middle" font-size="12">Issue</text>
+<text x="1132.4" y="393.0" text-anchor="middle" font-size="12">valid?</text>
+<rect x="1216.4" y="340.0" width="162.8" height="82.0" fill="#fff" stroke="#000"/>
+<text x="1297.8" y="361.5" text-anchor="middle" font-size="13">Deduct material stock,</text>
+<text x="1297.8" y="377.5" text-anchor="middle" font-size="13">update issued qty;</text>
+<text x="1297.8" y="393.5" text-anchor="middle" font-size="13">first issue: order</text>
+<text x="1297.8" y="409.5" text-anchor="middle" font-size="13">→ In Progress</text>
+<rect x="1413.2" y="87.5" width="162.8" height="82.0" fill="#fff" stroke="#000"/>
+<text x="1494.6" y="109.0" text-anchor="middle" font-size="13">Record finished goods:</text>
+<text x="1494.6" y="125.0" text-anchor="middle" font-size="13">good / defective qty</text>
+<text x="1494.6" y="141.0" text-anchor="middle" font-size="13">(or Manager clicks</text>
+<text x="1494.6" y="157.0" text-anchor="middle" font-size="13">Approve Completion)</text>
+<polygon points="1690.0,331.0 1770.0,381.0 1690.0,431.0 1610.0,381.0" fill="#fff" stroke="#000"/>
+<text x="1690.0" y="370.5" text-anchor="middle" font-size="12">Qty ≤ producible</text>
+<text x="1690.0" y="385.5" text-anchor="middle" font-size="12">from issued</text>
+<text x="1690.0" y="400.5" text-anchor="middle" font-size="12">materials?</text>
+<rect x="1804.0" y="332.0" width="143.6" height="98.0" fill="#fff" stroke="#000"/>
+<text x="1875.8" y="353.5" text-anchor="middle" font-size="13">Create FG receipt:</text>
+<text x="1875.8" y="369.5" text-anchor="middle" font-size="13">good qty to stock,</text>
+<text x="1875.8" y="385.5" text-anchor="middle" font-size="13">defects to report</text>
+<text x="1875.8" y="401.5" text-anchor="middle" font-size="13">(over plan: confirm</text>
+<text x="1875.8" y="417.5" text-anchor="middle" font-size="13">MSG42)</text>
+<polygon points="2046.6,341.0 2111.6,381.0 2046.6,421.0 1981.6,381.0" fill="#fff" stroke="#000"/>
+<text x="2046.6" y="378.0" text-anchor="middle" font-size="12">Planned qty</text>
+<text x="2046.6" y="393.0" text-anchor="middle" font-size="12">received?</text>
+<polygon points="2046.6,215.5 2106.6,253.5 2046.6,291.5 1986.6,253.5" fill="#fff" stroke="#000"/>
+<text x="2046.6" y="250.5" text-anchor="middle" font-size="12">Close order</text>
+<text x="2046.6" y="265.5" text-anchor="middle" font-size="12">early?</text>
+<rect x="2211.6" y="228.5" width="92.4" height="50.0" fill="#fff" stroke="#000"/>
+<text x="2257.8" y="250.0" text-anchor="middle" font-size="13">Close order</text>
+<text x="2257.8" y="266.0" text-anchor="middle" font-size="13">with reason</text>
+<polygon points="2257.8,366.0 2272.8,381.0 2257.8,396.0 2242.8,381.0" fill="#fff" stroke="#000"/>
+<rect x="2195.6" y="464.0" width="124.4" height="34.0" fill="#fff" stroke="#000"/>
+<text x="2257.8" y="485.5" text-anchor="middle" font-size="13">Order: Completed</text>
+<circle cx="2369.0" cy="481.0" r="15.0" fill="#fff" stroke="#000"/>
+<circle cx="2369.0" cy="481.0" r="10.0" fill="#000"/>
+<text x="358.4" y="359.0" text-anchor="end" font-size="12">No (MSG58 / MSG01):</text>
+<text x="358.4" y="374.0" text-anchor="end" font-size="12">edit plan</text>
+<text x="502.4" y="374.0" text-anchor="start" font-size="12">Yes</text>
+<text x="598.6" y="122.5" text-anchor="start" font-size="12">No: reject</text>
+<text x="598.6" y="137.5" text-anchor="start" font-size="12">with reason</text>
+<text x="653.6" y="246.5" text-anchor="start" font-size="12">Yes</text>
+<text x="1138.4" y="436.0" text-anchor="start" font-size="12">No</text>
+<text x="976.2" y="242.5" text-anchor="start" font-size="12">Error / not enough</text>
+<text x="976.2" y="257.5" text-anchor="start" font-size="12">material: issue again</text>
+<text x="1188.4" y="374.0" text-anchor="start" font-size="12">Yes</text>
+<text x="1696.0" y="448.0" text-anchor="start" font-size="12">No</text>
+<text x="1776.0" y="374.0" text-anchor="start" font-size="12">Yes</text>
+<text x="2052.6" y="332.0" text-anchor="start" font-size="12">No</text>
+<text x="1770.6" y="39.0" text-anchor="middle" font-size="12">No: continue production</text>
+<text x="2112.6" y="246.5" text-anchor="start" font-size="12">Yes</text>
+<text x="2117.6" y="374.0" text-anchor="start" font-size="12">Yes</text>
+</svg>

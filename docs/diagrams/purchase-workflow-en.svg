@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1180 1520" width="1180" height="1520" font-family="Times New Roman, Times, serif" font-size="13">
+<defs><marker id="arr" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#000"/></marker></defs>
+<rect x="0" y="0" width="1180" height="1520" fill="#fff"/>
+<rect x="0.5" y="0.5" width="1179" height="1519" fill="none" stroke="#000"/>
+<line x1="0" y1="24" x2="1180" y2="24" stroke="#000"/>
+<text x="590.0" y="17" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Purchasing Workflow: Purchase Order → Goods Receipt → Purchase Return / Supplier Payment</text>
+<line x1="0" y1="48" x2="1180" y2="48" stroke="#000"/>
+<text x="150.0" y="41" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Supplier</text>
+<line x1="300" y1="24" x2="300" y2="1520" stroke="#000"/>
+<text x="510.0" y="41" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">Warehouse Accountant</text>
+<line x1="720" y1="24" x2="720" y2="1520" stroke="#000"/>
+<text x="950.0" y="41" text-anchor="middle" font-weight="bold" font-size="14" fill="#000">StockFlow System</text>
+<polyline points="510,103 510,125" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="615,160 885,160" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,120 950,64 380,64 380,160 405,160" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,200 950,232" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="855,260 235,260" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="150,288 150,380 400,380" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="620,380 870,380" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,335 950,312 570,312 570,345" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,425 950,470" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,550 950,590" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,660 950,695" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="880,740 580,740" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="440,740 40,740 40,260 65,260" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="510,785 510,832" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,785 950,845" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="605,860 935,860" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,875 950,925" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,975 950,1050 590,1050" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="510,1095 510,1142" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="620,1170 840,1170" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,1198 950,1290 525,1290" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="430,1050 400,1050 400,1290 495,1290" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="510,1305 510,1352" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="610,1380 850,1380" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<polyline points="950,1408 950,1455" fill="none" stroke="#000" stroke-width="1" marker-end="url(#arr)"/>
+<circle cx="510" cy="90" r="13.0" fill="#000"/>
+<rect x="405.0" y="125.0" width="210" height="70" fill="#fff" stroke="#000"/>
+<text x="510" y="148.6" text-anchor="middle" font-size="13" fill="#000">Create purchase order</text><text x="510" y="164.6" text-anchor="middle" font-size="13" fill="#000">(supplier, warehouse, items,</text><text x="510" y="180.6" text-anchor="middle" font-size="13" fill="#000">qty, price), click Order</text>
+<polygon points="950,120.0 1015.0,160 950,200.0 885.0,160" fill="#fff" stroke="#000"/>
+<text x="950" y="164.2" text-anchor="middle" font-size="12" fill="#000">Valid?</text>
+<rect x="855.0" y="232.0" width="190" height="56" fill="#fff" stroke="#000"/>
+<text x="950" y="256.6" text-anchor="middle" font-size="13" fill="#000">Save purchase order:</text><text x="950" y="272.6" text-anchor="middle" font-size="13" fill="#000">Ordered</text>
+<rect x="65.0" y="232.0" width="170" height="56" fill="#fff" stroke="#000"/>
+<text x="150" y="256.6" text-anchor="middle" font-size="13" fill="#000">Receive order</text><text x="150" y="272.6" text-anchor="middle" font-size="13" fill="#000">&amp; deliver goods</text>
+<rect x="400.0" y="345.0" width="220" height="70" fill="#fff" stroke="#000"/>
+<text x="510" y="368.6" text-anchor="middle" font-size="13" fill="#000">Receive goods on the PO:</text><text x="510" y="384.6" text-anchor="middle" font-size="13" fill="#000">accepted / defective qty from</text><text x="510" y="400.6" text-anchor="middle" font-size="13" fill="#000">count report, amount paid</text>
+<polygon points="950,335.0 1030.0,380 950,425.0 870.0,380" fill="#fff" stroke="#000"/>
+<text x="950" y="369.2" text-anchor="middle" font-size="12" fill="#000">Valid?</text><text x="950" y="384.2" text-anchor="middle" font-size="12" fill="#000">(warehouse</text><text x="950" y="399.2" text-anchor="middle" font-size="12" fill="#000">access, qty ≥ 0)</text>
+<rect x="835.0" y="470.0" width="230" height="80" fill="#fff" stroke="#000"/>
+<text x="950" y="490.6" text-anchor="middle" font-size="13" fill="#000">Create Completed receipt:</text><text x="950" y="506.6" text-anchor="middle" font-size="13" fill="#000">accepted qty to stock,</text><text x="950" y="522.5" text-anchor="middle" font-size="13" fill="#000">recalculate MAC, stock card;</text><text x="950" y="538.5" text-anchor="middle" font-size="13" fill="#000">defects not stocked</text>
+<rect x="845.0" y="590.0" width="210" height="70" fill="#fff" stroke="#000"/>
+<text x="950" y="613.5" text-anchor="middle" font-size="13" fill="#000">Record payment (if any);</text><text x="950" y="629.5" text-anchor="middle" font-size="13" fill="#000">unpaid amount added</text><text x="950" y="645.5" text-anchor="middle" font-size="13" fill="#000">to supplier payable</text>
+<polygon points="950,695.0 1020.0,740 950,785.0 880.0,740" fill="#fff" stroke="#000"/>
+<text x="950" y="736.7" text-anchor="middle" font-size="12" fill="#000">All ordered</text><text x="950" y="751.7" text-anchor="middle" font-size="12" fill="#000">qty received?</text>
+<polygon points="510,695.0 580.0,740 510,785.0 440.0,740" fill="#fff" stroke="#000"/>
+<text x="510" y="736.7" text-anchor="middle" font-size="12" fill="#000">More</text><text x="510" y="751.7" text-anchor="middle" font-size="12" fill="#000">deliveries?</text>
+<rect x="415.0" y="832.0" width="190" height="56" fill="#fff" stroke="#000"/>
+<text x="510" y="856.5" text-anchor="middle" font-size="13" fill="#000">Finish purchase order</text><text x="510" y="872.5" text-anchor="middle" font-size="13" fill="#000">(drop remaining qty)</text>
+<polygon points="950,845.0 965.0,860 950,875.0 935.0,860" fill="#fff" stroke="#000"/>
+<rect x="865.0" y="925.0" width="170" height="50" fill="#fff" stroke="#000"/>
+<text x="950" y="946.5" text-anchor="middle" font-size="13" fill="#000">Purchase order:</text><text x="950" y="962.5" text-anchor="middle" font-size="13" fill="#000">Completed</text>
+<polygon points="510,1005.0 590.0,1050 510,1095.0 430.0,1050" fill="#fff" stroke="#000"/>
+<text x="510" y="1046.7" text-anchor="middle" font-size="12" fill="#000">Defective goods</text><text x="510" y="1061.7" text-anchor="middle" font-size="12" fill="#000">to return?</text>
+<rect x="400.0" y="1142.0" width="220" height="56" fill="#fff" stroke="#000"/>
+<text x="510" y="1166.5" text-anchor="middle" font-size="13" fill="#000">Create purchase return from</text><text x="510" y="1182.5" text-anchor="middle" font-size="13" fill="#000">the receipt: qty, return price</text>
+<rect x="840.0" y="1142.0" width="220" height="56" fill="#fff" stroke="#000"/>
+<text x="950" y="1166.5" text-anchor="middle" font-size="13" fill="#000">Deduct stock, reduce payable</text><text x="950" y="1182.5" text-anchor="middle" font-size="13" fill="#000">or record supplier refund</text>
+<polygon points="510,1275.0 525.0,1290 510,1305.0 495.0,1290" fill="#fff" stroke="#000"/>
+<rect x="410.0" y="1352.0" width="200" height="56" fill="#fff" stroke="#000"/>
+<text x="510" y="1376.5" text-anchor="middle" font-size="13" fill="#000">Pay supplier payable</text><text x="510" y="1392.5" text-anchor="middle" font-size="13" fill="#000">(when due)</text>
+<rect x="850.0" y="1352.0" width="200" height="56" fill="#fff" stroke="#000"/>
+<text x="950" y="1376.5" text-anchor="middle" font-size="13" fill="#000">Record payment,</text><text x="950" y="1392.5" text-anchor="middle" font-size="13" fill="#000">reduce supplier payable</text>
+<circle cx="950" cy="1470" r="15.0" fill="#fff" stroke="#000" stroke-width="1.5"/><circle cx="950" cy="1470" r="10.0" fill="#000"/>
+<text x="648" y="78" text-anchor="middle" font-size="12" fill="#000">No (MSG01): edit order</text>
+<text x="958" y="220" text-anchor="start" font-size="12" fill="#000">Yes</text>
+<text x="900" y="306" text-anchor="end" font-size="12" fill="#000">No (MSG01 / MSG04)</text>
+<text x="958" y="450" text-anchor="start" font-size="12" fill="#000">Yes</text>
+<text x="870" y="730" text-anchor="end" font-size="12" fill="#000">No: Partially Received</text>
+<text x="958" y="815" text-anchor="start" font-size="12" fill="#000">Yes</text>
+<text x="430" y="730" text-anchor="end" font-size="12" fill="#000">Yes: wait for delivery</text>
+<text x="518" y="812" text-anchor="start" font-size="12" fill="#000">No</text>
+<text x="518" y="1120" text-anchor="start" font-size="12" fill="#000">Yes</text>
+<text x="425" y="1040" text-anchor="end" font-size="12" fill="#000">No</text>
+</svg>
