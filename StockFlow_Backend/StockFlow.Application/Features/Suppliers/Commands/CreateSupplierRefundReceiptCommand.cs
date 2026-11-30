@@ -10,8 +10,9 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.Suppliers.Commands;
 
 /// <summary>
-/// Phiếu thu tiền từ nhà cung cấp (PT000001...) khi NCC đang nợ cửa hàng (Nợ cần trả NCC &lt; 0), không gắn phiếu trả hàng
-/// — VD NCC hoàn tiền trả thừa / tiền đặt cọc / khoản đã điều chỉnh âm. Đối xứng với phiếu chi trả nợ NCC (PC...).
+/// Phiếu thu tiền từ nhà cung cấp (PT000001...) lập ở màn Nhà cung cấp khi NCC đang nợ cửa hàng (Nợ cần trả NCC &lt; 0)
+/// — VD NCC trả tiền hàng đã trả lại / hoàn tiền trả thừa / khoản đã điều chỉnh âm. Đối xứng với phiếu chi trả nợ NCC (PC...).
+/// - Tiền tự trừ vào các phiếu trả hàng nhập NCC còn nợ (cũ nhất trước); phần còn lại không gắn phiếu.
 /// - Số tiền &gt; 0 và ≤ số NCC đang nợ (−Nợ cần trả).
 /// - Mã PT lấy chung dãy số với phiếu thu khách (seq_customer_receipt) để mọi phiếu thu PT... không trùng mã.
 /// - Ghi 1 giao dịch SUPPLIER_REFUND (cùng loại với "NCC trả tiền" của phiếu trả hàng nhập) nên sổ
@@ -80,19 +81,36 @@ public class CreateSupplierRefundReceiptCommandHandler
             var method = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "CASH" : req.PaymentMethod.Trim().ToUpperInvariant();
             var note = req.Notes?.Trim();
 
-            _context.TrxFinancialTransactions.Add(new TrxFinancialTransaction
+            var userId = _currentUser.UserId.Value;
+            TrxFinancialTransaction NewTx(decimal txAmount, string refType, int? refId) => new()
             {
                 TxCode = code,
                 PartnerId = partner.PartnerId,
                 TxType = PurchaseReturnLogic.RefundTxType,
-                Amount = amount,
+                Amount = txAmount,
                 PaymentMethod = method,
-                ReferenceType = ReferenceType,
+                ReferenceType = refType,
+                ReferenceId = refId,
                 TransactionDate = date,
-                CreatedBy = _currentUser.UserId.Value,
+                CreatedBy = userId,
                 Status = "COMPLETED",
                 Description = string.IsNullOrEmpty(note) ? $"Thu tiền nhà cung cấp {partner.PartnerName}" : note,
-            });
+            };
+
+            // Trừ vào các phiếu trả hàng nhập NCC còn nợ (cũ nhất trước) để phiếu trả hiện "NCC đã trả" và
+            // lịch sử thanh toán; mỗi phần là 1 dòng cùng mã PT (giống phiếu chi PC phân bổ vào phiếu nhập).
+            // Phần vượt tổng nợ các phiếu trả (VD từ điều chỉnh công nợ) là dòng không gắn phiếu.
+            var left = amount;
+            foreach (var (ret, open) in await PurchaseReturnLogic.OpenReturnsAsync(_context, partner.PartnerId, ct))
+            {
+                if (left <= 0) break;
+                var take = Math.Min(open, left);
+                _context.TrxFinancialTransactions.Add(NewTx(take, PurchaseReturnLogic.ReferenceType, ret.PurchaseReturnId));
+                ret.RefundAmount = (ret.RefundAmount ?? 0) + take;
+                left -= take;
+            }
+            if (left > 0) _context.TrxFinancialTransactions.Add(NewTx(left, ReferenceType, null));
+
             partner.CurrentPayable = (partner.CurrentPayable ?? 0m) + amount;
 
             await _context.SaveChangesAsync(ct);

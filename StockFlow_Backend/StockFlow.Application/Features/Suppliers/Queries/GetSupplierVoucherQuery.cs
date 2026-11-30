@@ -12,7 +12,7 @@ namespace StockFlow.Application.Features.Suppliers.Queries;
 /// Xem 1 phiếu công nợ của nhà cung cấp theo mã:
 /// - PC... phiếu chi thanh toán nợ NCC (SUPPLIER_PAYMENT, có thể phân bổ vào nhiều phiếu nhập);
 /// - PT... phiếu thu tiền NCC trả (SUPPLIER_REFUND: theo phiếu trả hàng nhập hoặc thu độc lập khi NCC nợ cửa hàng).
-/// Chỉ phiếu thu độc lập (ReferenceType = SUPPLIER) hủy được ở đây.
+/// Phiếu thu PT hủy được ở đây (phần đã trừ vào phiếu trả hàng nhập được trừ lại khi hủy).
 /// </summary>
 public record GetSupplierVoucherQuery(int PartnerId, string Code) : IRequest<Result<DebtVoucherDetailDto>>;
 
@@ -71,7 +71,8 @@ public class GetSupplierVoucherQueryHandler : IRequestHandler<GetSupplierVoucher
         }).ToList();
 
         var status = txs.Any(t => t.Status != "CANCELLED") ? first.Status ?? "COMPLETED" : "CANCELLED";
-        var standalone = isRefund && txs.All(t => t.ReferenceType == CreateSupplierRefundReceiptCommandHandler.ReferenceType);
+        // Phiếu thu PT hủy được ở màn NCC (kể cả phần đã trừ vào phiếu trả hàng nhập); phiếu chi PC không hủy ở đây
+        var standalone = isRefund;
 
         return Result.Success(new DebtVoucherDetailDto(
             Code: code,

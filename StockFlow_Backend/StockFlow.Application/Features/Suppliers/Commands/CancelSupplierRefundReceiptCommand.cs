@@ -7,9 +7,9 @@ using StockFlow.Application.Features.PurchaseReturns.Helpers;
 namespace StockFlow.Application.Features.Suppliers.Commands;
 
 /// <summary>
-/// Hủy phiếu thu tiền NCC độc lập (PT..., không gắn phiếu trả hàng nhập): đánh dấu CANCELLED và trừ lại
-/// Nợ cần trả NCC đúng số tiền của phiếu (NCC lại nợ cửa hàng như trước khi thu). Phiếu thu theo phiếu trả hàng
-/// nhập không hủy ở đây (gắn với phiếu trả).
+/// Hủy phiếu thu tiền NCC (PT...): đánh dấu CANCELLED và trừ lại Nợ cần trả NCC đúng số tiền của phiếu
+/// (NCC lại nợ cửa hàng như trước khi thu). Phần phiếu thu đã trừ vào phiếu trả hàng nhập thì trừ lại
+/// "NCC đã trả" của phiếu trả đó.
 /// </summary>
 public record CancelSupplierRefundReceiptCommand(int PartnerId, string Code) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
@@ -37,15 +37,27 @@ public class CancelSupplierRefundReceiptCommandHandler : IRequestHandler<CancelS
             .Where(t => t.PartnerId == partner.PartnerId && t.TxCode == code && t.TxType == PurchaseReturnLogic.RefundTxType)
             .ToListAsync(ct);
         if (txs.Count == 0) return Result.Failure<bool>($"Không tìm thấy phiếu thu {code}.");
-        if (txs.Any(t => t.ReferenceType != CreateSupplierRefundReceiptCommandHandler.ReferenceType))
-            return Result.Failure<bool>($"Phiếu {code} gắn với phiếu trả hàng nhập — hủy ở phiếu trả hàng nhập.");
         var active = txs.Where(t => t.Status != "CANCELLED").ToList();
         if (active.Count == 0) return Result.Failure<bool>($"Phiếu {code} đã hủy trước đó.");
+
+        // Phần phiếu thu đã trừ vào phiếu trả hàng nhập: trừ lại "NCC đã trả" của phiếu trả đó
+        var returnLines = active
+            .Where(t => t.ReferenceType == PurchaseReturnLogic.ReferenceType && t.ReferenceId.HasValue)
+            .ToList();
+        var returnIds = returnLines.Select(t => t.ReferenceId!.Value).Distinct().ToList();
+        var returns = await _context.TrxPurchaseReturns
+            .Where(r => returnIds.Contains(r.PurchaseReturnId))
+            .ToDictionaryAsync(r => r.PurchaseReturnId, ct);
 
         await using var transaction = await _context.BeginTransactionAsync(ct);
         try
         {
             foreach (var t in active) t.Status = "CANCELLED";
+            foreach (var t in returnLines)
+            {
+                if (returns.TryGetValue(t.ReferenceId!.Value, out var ret))
+                    ret.RefundAmount = Math.Max(0, (ret.RefundAmount ?? 0) - (t.Amount ?? 0));
+            }
             partner.CurrentPayable = (partner.CurrentPayable ?? 0m) - active.Sum(t => t.Amount ?? 0);
             await _context.SaveChangesAsync(ct);
             if (transaction != null) await transaction.CommitAsync(ct);

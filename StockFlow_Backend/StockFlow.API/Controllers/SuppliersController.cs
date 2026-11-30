@@ -159,7 +159,8 @@ public class SuppliersController : ControllerBase
     }
 
     /// <summary>
-    /// Phiếu thu tiền từ nhà cung cấp (PT000001...) khi NCC đang nợ cửa hàng (Nợ cần trả &lt; 0), không qua phiếu trả hàng.
+    /// Phiếu thu tiền từ nhà cung cấp (PT000001...) khi NCC đang nợ cửa hàng (Nợ cần trả &lt; 0);
+    /// tiền tự trừ vào các phiếu trả hàng nhập NCC còn nợ (cũ nhất trước).
     /// </summary>
     [HttpPost("{id}/refunds")]
     [ProducesResponseType(typeof(SupplierRefundReceiptResultDto), StatusCodes.Status200OK)]
@@ -172,7 +173,7 @@ public class SuppliersController : ControllerBase
         return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
     }
 
-    /// <summary>Hủy phiếu thu tiền NCC độc lập PT... (Nợ cần trả NCC trừ lại số tiền của phiếu)</summary>
+    /// <summary>Hủy phiếu thu tiền NCC PT... (Nợ cần trả NCC trừ lại số tiền của phiếu; phiếu trả hàng nhập được trừ lại "NCC đã trả")</summary>
     [HttpPost("{id}/refunds/{code}/cancel")]
     [RequirePermission("FIN_UPDATE")]
     [RequireFeature("feat-suppliers")]
