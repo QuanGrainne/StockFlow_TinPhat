@@ -172,6 +172,8 @@ public class OrderReturnRequestDto
     public string CreatedByName { get; set; } = string.Empty;
     /// <summary>Tổng cộng của phiếu trả = Cần trả khách</summary>
     public decimal TotalAmount { get; set; }
+    /// <summary>Đã trả tiền khách (phần còn lại của Cần trả khách được trừ vào công nợ)</summary>
+    public decimal RefundAmount { get; set; }
     public List<OrderReturnItemDto> Items { get; set; } = new();
 }
 

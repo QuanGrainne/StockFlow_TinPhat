@@ -74,8 +74,12 @@ function CustomerFormBody({
 
   const handleSubmit = async () => {
     if (saving) return;
+    // Kiểm tra giống CreateCustomerCommandValidator để báo lỗi ngay trên form (không chờ máy chủ trả "Dữ liệu không hợp lệ")
     if (!name.trim()) return setError('Tên khách hàng không được để trống.');
+    if (name.trim().length < 2) return setError('Tên khách hàng phải có từ 2 ký tự trở lên.');
     if (!phone.trim() && !email.trim()) return setError('Cần nhập ít nhất Số điện thoại hoặc Email.');
+    if (phone.trim() && !/^(?:\+84|0)[1-9]\d{8,9}$/.test(phone.replace(/[\s.-]+/g, '')))
+      return setError('Số điện thoại không đúng định dạng (10–11 số, ví dụ: 0912 345 678 hoặc +84912345678).');
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Email không đúng định dạng.');
     setSaving(true);
     setError('');

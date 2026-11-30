@@ -77,12 +77,14 @@ public class GetPurchaseByIdQueryHandler : IRequestHandler<GetPurchaseByIdQuery,
             decimal totalAmount = PurchaseItemMapper.NetTotal(receipt.DtlGoodsReceiptItems);
             decimal openAmount = Math.Max(0, totalAmount - paidAmount);
             decimal returnOffset = 0;
+            IReadOnlyDictionary<int, decimal> offsetByReturn = new Dictionary<int, decimal>();
             List<PurchaseCostingDto>? costing = null;
             if (string.Equals(receipt.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
             {
                 var offsets = await ReturnOffsetCalculator.ComputeAsync(
                     _context, new Dictionary<int, decimal> { [receipt.GrId] = openAmount }, cancellationToken);
                 returnOffset = offsets.OffsetByReceipt.GetValueOrDefault(receipt.GrId);
+                offsetByReturn = offsets.OffsetByReturn;
                 // Cách tính giá vốn BQ gia quyền của từng dòng (từ thẻ kho)
                 costing = await PurchaseCostingReader.ReadAsync(_context, receipt, cancellationToken);
             }
@@ -113,8 +115,11 @@ public class GetPurchaseByIdQueryHandler : IRequestHandler<GetPurchaseByIdQuery,
                     r.CreatedByNavigation.FullName ?? r.CreatedByNavigation.Username ?? "",
                     r.TotalAmount ?? 0,
                     r.Status ?? "DRAFT",
-                    r.ReturnType))
+                    r.ReturnType,
+                    0m))
                 .ToListAsync(cancellationToken);
+            // Phần trừ vào công nợ của từng phiếu trả (để in / hiển thị đúng phiếu nào đã trừ nợ)
+            returns = returns.Select(r => r with { OffsetAmount = offsetByReturn.GetValueOrDefault(r.PurchaseReturnId) }).ToList();
 
             string receivedByName = receipt.ReceivedByNavigation?.FullName ??
                                     receipt.ReceivedByNavigation?.Username ??

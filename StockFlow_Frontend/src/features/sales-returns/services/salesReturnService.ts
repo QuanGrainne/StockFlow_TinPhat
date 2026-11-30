@@ -40,14 +40,6 @@ export const salesReturnService = {
     await apiClient.post(`/api/sales-returns/${id}/cancel`, {});
   },
 
-  /** Trả thêm tiền cho khách (phần chưa trả lúc trả hàng) */
-  addRefund(
-    id: number,
-    payload: { amount: number; paymentMethod: 'CASH' | 'VIETQR'; refundDate?: string; notes?: string | null }
-  ): Promise<SalesReturnResult> {
-    return apiClient.post<SalesReturnResult>(`/api/sales-returns/${id}/refunds`, payload);
-  },
-
   async updateNotes(id: number, notes: string | null): Promise<void> {
     await apiClient.patch(`/api/sales-returns/${id}/notes`, { notes });
   },

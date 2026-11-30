@@ -13,6 +13,17 @@ export function buildPurchaseReceiptHtml(detail: PurchaseDetail): string {
   const totalGoods = detail.totalGoodsAmount ?? items.reduce((sum, it) => sum + (it.totalPrice || 0), 0);
   const orderDiscount = detail.discountAmount ?? 0;
   const payable = detail.totalAmount ?? Math.max(0, totalGoods - orderDiscount);
+  // Phiếu đã hoàn thành: in thêm đã trả, trả hàng nhập trừ công nợ, còn cần trả — khớp khung tổng tiền trên màn hình
+  // (Còn cần trả = Tổng cộng − Đã trả − Trả hàng nhập trừ công nợ). Phiếu tạm / đã hủy chỉ in Tổng cộng.
+  const completed = detail.status === 'COMPLETED';
+  const paid = detail.paidAmount ?? 0;
+  const returnOffset = completed ? detail.returnOffsetAmount ?? 0 : 0;
+  const returnCodes = (detail.returns ?? [])
+    // Chỉ các phiếu trả thực sự trừ vào công nợ phiếu này (NCC trả tiền mặt thì không ghi)
+    .filter((r) => r.status === 'COMPLETED' && (r.offsetAmount ?? 0) > 0)
+    .map((r) => r.returnCode)
+    .join(', ');
+  const remaining = detail.debtAmount ?? Math.max(0, payable - paid - returnOffset);
 
   const rows = items
     .map((it, idx) => {
@@ -85,7 +96,18 @@ export function buildPurchaseReceiptHtml(detail: PurchaseDetail): string {
     <tr><td>Tổng số lượng hàng:</td><td class="r">${qtyFmt(totalQty)}</td></tr>
     <tr><td>Tổng tiền hàng:</td><td class="r">${money(totalGoods)}</td></tr>
     <tr><td>Chiết khấu hóa đơn:</td><td class="r">${money(orderDiscount)}</td></tr>
-    <tr><td>Tiền cần trả NCC:</td><td class="r">${money(payable)}</td></tr>
+    <tr><td><b>Tổng cộng:</b></td><td class="r"><b>${money(payable)}</b></td></tr>
+    ${
+      completed
+        ? `<tr><td>Tiền đã trả NCC:</td><td class="r">${money(paid)}</td></tr>
+    ${
+      returnOffset > 0
+        ? `<tr><td>Trả hàng nhập trừ công nợ${returnCodes ? ` (${escapeHtml(returnCodes)})` : ''}:</td><td class="r">${money(-returnOffset)}</td></tr>`
+        : ''
+    }
+    <tr><td><b>Còn cần trả NCC:</b></td><td class="r"><b>${money(remaining)}</b></td></tr>`
+        : ''
+    }
   </table>
 
   <div class="note">Ghi chú: ${escapeHtml(detail.notes)}</div>

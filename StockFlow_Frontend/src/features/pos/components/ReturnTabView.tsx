@@ -88,7 +88,8 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
   const discountTooLow = discount < minDiscount;
   const fee = Math.min(totalGoods - discount, tab.returnFee ?? 0);
   const mustRefund = totalGoods - discount - fee;
-  const refund = Math.min(tab.paid ?? mustRefund, mustRefund);
+  // Mặc định không trả tiền mặt (phần cần trả trừ vào công nợ khách); khách lẻ không có công nợ nên mặc định trả đủ
+  const refund = Math.min(tab.paid ?? (walkIn ? mustRefund : 0), mustRefund);
   const toDebt = mustRefund - refund;
 
   // Hỏi xác nhận trước khi tạo phiếu trả hàng (cộng lại tồn kho, trả tiền / trừ công nợ khách)
