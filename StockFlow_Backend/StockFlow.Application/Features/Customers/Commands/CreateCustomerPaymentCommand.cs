@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Customers.DTOs;
+using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Customers.Commands;
@@ -95,6 +96,8 @@ public class CreateCustomerPaymentCommandHandler
         var orders = orderIds.Count == 0
             ? new List<TrxOrder>()
             : await _context.TrxOrders.Where(o => orderIds.Contains(o.OrderId)).ToListAsync(cancellationToken);
+        // Hàng khách trả đã trừ vào công nợ được trừ khỏi "còn cần thu" của hóa đơn gốc (InvoiceReturnOffset)
+        var returnOffsets = await InvoiceReturnOffset.LoadAsync(_context, orderIds, cancellationToken);
 
         foreach (var alloc in allocations)
         {
@@ -106,7 +109,7 @@ public class CreateCustomerPaymentCommandHandler
                     $"Hóa đơn #{alloc.OrderId} không thuộc khách hàng này hoặc chưa hoàn thành.");
             }
 
-            var remaining = Math.Max(0, order.OutstandingAmount ?? 0);
+            var remaining = InvoiceReturnOffset.Effective(order.OutstandingAmount, order.OrderId, returnOffsets);
             if (alloc.Amount > remaining)
             {
                 return Result.Failure<CustomerPaymentResultDto>(
@@ -124,12 +127,14 @@ public class CreateCustomerPaymentCommandHandler
                             (o.OutstandingAmount ?? 0) > 0)
                 .OrderBy(o => o.OrderDate).ThenBy(o => o.OrderId)
                 .ToListAsync(cancellationToken);
+            foreach (var kv in await InvoiceReturnOffset.LoadAsync(_context, openOrders.Select(o => o.OrderId).ToList(), cancellationToken))
+                returnOffsets[kv.Key] = kv.Value;
 
             foreach (var open in openOrders)
             {
                 if (leftover <= 0) break;
                 var already = allocations.Where(a => a.OrderId == open.OrderId).Sum(a => a.Amount);
-                var room = Math.Max(0, (open.OutstandingAmount ?? 0) - already);
+                var room = Math.Max(0, InvoiceReturnOffset.Effective(open.OutstandingAmount, open.OrderId, returnOffsets) - already);
                 if (room <= 0) continue;
                 var take = Math.Min(room, leftover);
                 var idx = allocations.FindIndex(a => a.OrderId == open.OrderId);
@@ -197,7 +202,8 @@ public class CreateCustomerPaymentCommandHandler
 
                 order.PaidAmount = (order.PaidAmount ?? 0) + alloc.Amount;
                 order.OutstandingAmount = Math.Max(0, (order.OutstandingAmount ?? 0) - alloc.Amount);
-                order.PaymentStatus = order.OutstandingAmount > 0 ? "PARTIAL" : "PAID";
+                // Đã thu đủ phần còn cần thu (sau khi trừ hàng trả vào công nợ) thì coi như đã thanh toán
+                order.PaymentStatus = InvoiceReturnOffset.Effective(order.OutstandingAmount, order.OrderId, returnOffsets) > 0 ? "PARTIAL" : "PAID";
                 order.UpdatedAt = VietnamTime.Now;
                 order.UpdatedBy = userId;
             }

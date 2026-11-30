@@ -98,7 +98,10 @@ public class PosOrderSummaryDto
     public string WarehouseName { get; set; } = string.Empty;
     public string PaymentMethod { get; set; } = string.Empty;
     public bool HasReturn { get; set; }
+    /// <summary>Mã phiếu trả mới nhất (chưa hủy)</summary>
     public string? ReturnCode { get; set; }
+    /// <summary>Mọi mã phiếu trả chưa hủy của hóa đơn, cũ trước (trả hàng nhiều lần thì hiện đủ)</summary>
+    public List<string> ReturnCodes { get; set; } = new();
     /// <summary>Nhân viên tạo hóa đơn</summary>
     public string CreatedByName { get; set; } = string.Empty;
     public string? Notes { get; set; }
