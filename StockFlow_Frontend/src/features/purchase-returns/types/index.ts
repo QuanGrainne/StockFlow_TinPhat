@@ -65,13 +65,6 @@ export interface PurchaseReturnPayment {
   amount: number;
 }
 
-export interface CreateSupplierRefundPayload {
-  amount: number;
-  paymentMethod?: string;
-  paymentDate?: string;
-  notes?: string | null;
-}
-
 export interface SavePurchaseReturnPayload {
   partnerId: number;
   warehouseId?: number;

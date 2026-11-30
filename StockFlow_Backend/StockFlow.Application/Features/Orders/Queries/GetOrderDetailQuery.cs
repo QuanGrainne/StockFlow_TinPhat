@@ -306,6 +306,7 @@ public class GetOrderDetailQueryHandler : IRequestHandler<GetOrderDetailQuery, R
             Reason = rr.Reason ?? "Khách yêu cầu đổi trả",
             CreatedByName = rr.CreatedByNavigation?.FullName ?? "Nhân viên",
             TotalAmount = rr.TotalAmount,
+            RefundAmount = rr.RefundAmount,
             Items = rr.DtlReturnRequestItems.Select(rri => new OrderReturnItemDto
             {
                 ProductId = rri.ProductId,

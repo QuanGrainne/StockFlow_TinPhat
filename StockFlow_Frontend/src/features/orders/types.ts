@@ -100,6 +100,8 @@ export interface OrderReturnRequest {
   createdByName: string;
   /** Tổng cộng của phiếu trả (Cần trả khách) */
   totalAmount?: number;
+  /** Đã trả tiền khách; phần còn lại trừ vào công nợ */
+  refundAmount?: number;
   items: OrderReturnItem[];
 }
 

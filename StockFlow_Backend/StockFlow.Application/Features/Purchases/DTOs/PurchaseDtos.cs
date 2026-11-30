@@ -102,7 +102,9 @@ public record PurchaseReturnSummaryDto(
     decimal TotalAmount,
     string Status,
     // STOCK | DEFECT (trả hàng lỗi)
-    string ReturnType = "STOCK"
+    string ReturnType = "STOCK",
+    // Phần tiền của phiếu trả đã trừ vào công nợ phiếu nhập này (ReturnOffsetCalculator)
+    decimal OffsetAmount = 0
 );
 
 /// <summary>Lịch sử thanh toán của phiếu nhập (trả lúc nhập + các phiếu chi PC phân bổ vào phiếu).</summary>

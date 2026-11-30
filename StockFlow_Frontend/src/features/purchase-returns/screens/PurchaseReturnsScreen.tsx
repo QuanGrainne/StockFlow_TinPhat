@@ -11,7 +11,6 @@ import { message } from 'antd';
 import { StarFilled, StarOutlined } from '@ant-design/icons';
 import {
   AlertTriangle,
-  Banknote,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -25,9 +24,7 @@ import {
   Search,
   Star,
   Trash2,
-  X,
 } from 'lucide-react';
-import { NumberInput } from '@/components/inputs/NumberInput';
 import * as XLSX from 'xlsx';
 import { PurchaseFilterSidebar } from '@/features/purchases';
 import type { PurchaseFilterState } from '@/features/purchases/types';
@@ -120,10 +117,6 @@ export default function PurchaseReturnsScreen() {
   const [cancelling, setCancelling] = useState<PurchaseReturnListRecord | null>(null);
   const [detailTab, setDetailTab] = useState<'info' | 'payments'>('info');
   // Nhà cung cấp trả tiền cho phiếu trả (phiếu thu PT...)
-  const [refundTarget, setRefundTarget] = useState<PurchaseReturnDetail | null>(null);
-  const [refundAmount, setRefundAmount] = useState(0);
-  const [refundMethod, setRefundMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
-  const [refundNotes, setRefundNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -310,42 +303,6 @@ export default function PurchaseReturnsScreen() {
     }
   }
 
-  function openRefund(detail: PurchaseReturnDetail) {
-    setRefundTarget(detail);
-    setRefundAmount(remainingOf(detail));
-    setRefundMethod('CASH');
-    setRefundNotes('');
-  }
-
-  async function confirmRefund() {
-    if (!refundTarget) return;
-    const remaining = remainingOf(refundTarget);
-    if (refundAmount <= 0) {
-      message.warning('Vui lòng nhập số tiền nhà cung cấp trả');
-      return;
-    }
-    if (refundAmount > remaining) {
-      message.warning(`Số tiền không được vượt quá ${money.format(remaining)}`);
-      return;
-    }
-    try {
-      setSubmitting(true);
-      const updated = await purchaseReturnService.createRefund(refundTarget.purchaseReturnId, {
-        amount: refundAmount,
-        paymentMethod: refundMethod,
-        notes: refundNotes.trim() || null,
-      });
-      message.success(`Đã ghi nhận nhà cung cấp trả ${money.format(refundAmount)} cho phiếu ${updated.returnCode}`);
-      setDetails((prev) => ({ ...prev, [updated.purchaseReturnId]: updated }));
-      setRefundTarget(null);
-      setDetailTab('payments');
-      setReloadTick((t) => t + 1);
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : 'Lỗi khi ghi nhận tiền nhà cung cấp trả');
-    } finally {
-      setSubmitting(false);
-    }
-  }
 
   /** Xuất file Excel 1 phiếu trả hàng nhập: thông tin phiếu + danh sách hàng + tổng tiền */
   function exportReturnDetail(d: PurchaseReturnDetail) {
@@ -838,17 +795,6 @@ export default function PurchaseReturnsScreen() {
                                         </button>
                                       </div>
                                       <div className="flex items-center gap-2">
-                                        {r.status === 'COMPLETED' && remainingOf(detail) > 0 && (
-                                          <button
-                                            type="button"
-                                            onClick={() => openRefund(detail)}
-                                            className="flex items-center gap-1.5 px-4 py-1.5 text-xs bg-[#0070f4] hover:bg-[#005ac3] text-white rounded-[8px] font-semibold cursor-pointer"
-                                            title="Ghi nhận nhà cung cấp trả tiền cho phiếu trả hàng"
-                                          >
-                                            <Banknote size={14} />
-                                            <span>Thanh toán</span>
-                                          </button>
-                                        )}
                                         {isDraft && (
                                           <button
                                             type="button"
@@ -943,104 +889,6 @@ export default function PurchaseReturnsScreen() {
           </footer>
         </div>
       </div>
-
-      {/* Nhà cung cấp trả tiền (phiếu thu) */}
-      {refundTarget && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
-          <div className="bg-white rounded-[8px] shadow-lg max-w-md w-full border border-slate-200">
-            <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
-              <h3 className="text-[15px] font-bold text-[#15171a]">Nhà cung cấp trả tiền</h3>
-              <button
-                type="button"
-                onClick={() => setRefundTarget(null)}
-                className="text-[#677484] hover:text-[#15171a] cursor-pointer"
-                title="Đóng"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            <div className="px-5 py-4 space-y-3 text-[13px]">
-              <div className="flex justify-between">
-                <span className="text-[#677484]">Phiếu trả hàng</span>
-                <span className="font-mono font-semibold text-[#0070f4]">{refundTarget.returnCode}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#677484]">Nhà cung cấp</span>
-                <span className="font-medium">{refundTarget.partnerName}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#677484]">Tổng cộng</span>
-                <span>{money.format(refundTarget.totalAmount)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#677484]">NCC đã trả</span>
-                <span>{money.format(refundTarget.refundAmount)}</span>
-              </div>
-              {(refundTarget.offsetAmount ?? 0) > 0 && (
-                <div className="flex justify-between">
-                  <span className="text-[#677484]">Trừ vào công nợ phiếu nhập</span>
-                  <span>{money.format(refundTarget.offsetAmount ?? 0)}</span>
-                </div>
-              )}
-              <div className="flex justify-between font-semibold">
-                <span>NCC cần trả</span>
-                <span className="text-rose-600">{money.format(remainingOf(refundTarget))}</span>
-              </div>
-              <div className="flex items-center justify-between gap-3 pt-1">
-                <span>Tiền nhà cung cấp trả</span>
-                <NumberInput value={refundAmount} onChange={(v) => setRefundAmount(Math.max(0, v))} className="w-44" />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span>Phương thức</span>
-                <div className="inline-flex rounded-[6px] border border-slate-300 overflow-hidden text-[12px]">
-                  {([
-                    ['CASH', 'Tiền mặt'],
-                    ['BANK_TRANSFER', 'Chuyển khoản'],
-                  ] as const).map(([key, label]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setRefundMethod(key)}
-                      className={`px-2.5 h-7 cursor-pointer ${
-                        refundMethod === key ? 'bg-[#0070f4] text-white' : 'bg-white hover:bg-[#eff6ff]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <textarea
-                value={refundNotes}
-                onChange={(e) => setRefundNotes(e.target.value)}
-                placeholder="Ghi chú"
-                rows={2}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none"
-              />
-              <p className="text-[11px] text-[#677484]">
-                Hệ thống lập phiếu thu (PT...) và cộng lại công nợ phải trả NCC tương ứng số tiền NCC đã trả.
-              </p>
-            </div>
-            <div className="px-5 py-3 border-t border-slate-100 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRefundTarget(null)}
-                className="px-3.5 py-1.5 rounded-[8px] border border-slate-300 hover:bg-[#f7f8f9] font-medium cursor-pointer"
-              >
-                Bỏ qua
-              </button>
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={confirmRefund}
-                className="px-4 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white font-semibold cursor-pointer disabled:opacity-50"
-              >
-                Tạo phiếu thu
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Xác nhận hủy phiếu trả */}
       {cancelling && (

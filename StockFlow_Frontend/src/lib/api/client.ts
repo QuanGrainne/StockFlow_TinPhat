@@ -146,7 +146,18 @@ async function handleResponse<T>(res: Response, retryFn?: () => Promise<T>): Pro
     }
 
     const error = await res.json().catch(() => ({ message: res.statusText }));
-    const msg = error?.message || error?.title || `HTTP error ${res.status}`;
+    // Lỗi kiểm tra dữ liệu (FluentValidation / ProblemDetails): { message: "Dữ liệu không hợp lệ.", errors: { field: [..] } }
+    // → hiện đúng lý do của từng ô thay vì câu chung chung
+    const fieldErrors: string[] =
+      error?.errors && typeof error.errors === 'object'
+        ? Object.values(error.errors as Record<string, unknown>)
+            .flatMap((v) => (Array.isArray(v) ? v : [v]))
+            .filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+        : [];
+    const msg =
+      fieldErrors.length > 0
+        ? Array.from(new Set(fieldErrors)).join(' ')
+        : error?.message || error?.title || `HTTP error ${res.status}`;
     const customErr = new Error(msg) as ApiClientError;
     customErr.status = res.status;
     customErr.response = error;
