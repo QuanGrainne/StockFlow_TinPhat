@@ -32,6 +32,21 @@ public static class SalesReturnOps
         return Math.Min(invoiceDiscount, allocated);
     }
 
+    /// <summary>
+    /// Tiền mặt được hoàn tối đa khi trả hàng theo hóa đơn = Khách đã trả cho hóa đơn − tiền đã hoàn ở các phiếu trả
+    /// khác (còn hiệu lực) của hóa đơn đó. Khách chưa trả tiền hóa đơn thì không hoàn tiền mặt: phần cần trả khách
+    /// chỉ trừ vào công nợ (tránh hoàn tiền cho hàng khách chưa thanh toán làm nợ khách tăng ảo).
+    /// </summary>
+    public static async Task<decimal> MaxCashRefundAsync(
+        IStockFlowDbContext context, TrxOrder invoice, int? excludeReturnId, CancellationToken ct)
+    {
+        var refundedByOthers = await context.TrxReturnRequests.AsNoTracking()
+            .Where(r => r.SalesOrderId == invoice.OrderId && r.Status == Completed
+                        && (!excludeReturnId.HasValue || r.ReturnRequestId != excludeReturnId.Value))
+            .SumAsync(r => (decimal?)r.RefundAmount, ct) ?? 0;
+        return Math.Max(0, (invoice.PaidAmount ?? 0) - refundedByOthers);
+    }
+
     /// <summary>Tổng tiền hàng của hóa đơn: SubTotal đã lưu, hóa đơn cũ chưa có thì cộng lại từ các dòng</summary>
     public static decimal InvoiceSubTotal(TrxOrder order) =>
         order.SubTotal > 0

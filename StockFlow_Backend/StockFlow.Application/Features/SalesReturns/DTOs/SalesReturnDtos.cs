@@ -96,7 +96,9 @@ public record SalesReturnSourceDto(
     /// <summary>Tổng tiền hàng của hóa đơn (trước giảm giá hóa đơn) — cơ sở phân bổ giảm giá cho hàng trả</summary>
     decimal InvoiceSubTotal = 0,
     /// <summary>Giảm giá tổng hóa đơn</summary>
-    decimal InvoiceDiscount = 0);
+    decimal InvoiceDiscount = 0,
+    /// <summary>Tiền mặt được hoàn tối đa (khách đã trả cho hóa đơn − đã hoàn ở các phiếu trả trước)</summary>
+    decimal MaxRefund = 0);
 
 public class SalesReturnLineRequest
 {

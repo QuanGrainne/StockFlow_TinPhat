@@ -88,8 +88,11 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
   const discountTooLow = discount < minDiscount;
   const fee = Math.min(totalGoods - discount, tab.returnFee ?? 0);
   const mustRefund = totalGoods - discount - fee;
+  // Trả theo hóa đơn: chỉ hoàn tiền mặt trong phạm vi khách đã trả cho hóa đơn (máy chủ cũng chặn), phần còn lại trừ công nợ.
+  // Tab cũ (lưu trước khi có returnMaxRefund) hoặc trả nhanh: không giới hạn thêm.
+  const maxRefund = isQuick || tab.returnMaxRefund === undefined ? mustRefund : Math.min(mustRefund, tab.returnMaxRefund);
   // Mặc định không trả tiền mặt (phần cần trả trừ vào công nợ khách); khách lẻ không có công nợ nên mặc định trả đủ
-  const refund = Math.min(tab.paid ?? (walkIn ? mustRefund : 0), mustRefund);
+  const refund = Math.min(tab.paid ?? (walkIn ? mustRefund : 0), maxRefund);
   const toDebt = mustRefund - refund;
 
   // Hỏi xác nhận trước khi tạo phiếu trả hàng (cộng lại tồn kho, trả tiền / trừ công nợ khách)
@@ -389,9 +392,20 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
           <div className="flex items-center justify-between font-bold">
             <span>Tiền trả khách</span>
             <div className="w-36">
-              <MoneyInput value={refund} onChange={(v) => onChange({ paid: v })} className="text-[18px] font-semibold" />
+              <MoneyInput
+                value={refund}
+                onChange={(v) => onChange({ paid: Math.min(v, maxRefund) })}
+                className="text-[18px] font-semibold"
+              />
             </div>
           </div>
+          {!isQuick && !walkIn && maxRefund < mustRefund && (
+            <div className="text-[12px] text-[#677484] text-right -mt-1">
+              {maxRefund <= 0
+                ? 'Khách chưa trả tiền hóa đơn này: không hoàn tiền mặt, số cần trả trừ vào công nợ.'
+                : `Khách đã trả ${fmt(maxRefund)} cho hóa đơn này: hoàn tối đa ${fmt(maxRefund)}, phần còn lại trừ vào công nợ.`}
+            </div>
+          )}
           <div className="flex items-center gap-5 pt-1 text-[14px]">
             {PAY_METHODS.map((m) => (
               <label key={m.value} className="flex items-center gap-2 cursor-pointer">
