@@ -72,7 +72,7 @@ export function PartnerLink({
   );
 }
 
-export type DocumentKind = 'purchase' | 'purchase-order' | 'purchase-return' | 'transfer' | 'stocktake';
+export type DocumentKind = 'purchase' | 'purchase-order' | 'purchase-return' | 'transfer' | 'stocktake' | 'sales-return';
 
 const DOC_PATH: Record<DocumentKind, string> = {
   purchase: '/purchases',
@@ -80,6 +80,7 @@ const DOC_PATH: Record<DocumentKind, string> = {
   'purchase-return': '/purchase-returns',
   transfer: '/transfers',
   stocktake: '/stocktakes',
+  'sales-return': '/sales-returns',
 };
 
 /** Loại tham chiếu của popup xem nhanh chứng từ (giống bấm mã trên Thẻ kho) */
@@ -89,6 +90,7 @@ const DOC_REF_TYPE: Record<DocumentKind, string> = {
   'purchase-return': 'PURCHASE_RETURN',
   transfer: 'TRANSFER',
   stocktake: 'STOCKTAKE',
+  'sales-return': 'SALES_RETURN',
 };
 
 /**
@@ -103,6 +105,7 @@ export function DocumentCodeLink({
   date,
   warehouseId,
   className = '',
+  children,
 }: {
   kind: DocumentKind;
   code: string;
@@ -111,6 +114,8 @@ export function DocumentCodeLink({
   date?: string | null;
   warehouseId?: number | null;
   className?: string;
+  /** Chữ hiển thị thay cho mã (VD phiếu chi TTTH00017 mở phiếu trả TH00017) */
+  children?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const canPreview = kind === 'purchase-order' || !!id;
@@ -132,7 +137,7 @@ export function DocumentCodeLink({
         className={`${BASE} ${className}`}
         title={`Xem phiếu ${code}`}
       >
-        {code}
+        {children ?? code}
       </Link>
       {open && (
         // Popup render qua portal nhưng sự kiện React vẫn nổi lên dòng bảng → chặn để không đóng/mở dòng

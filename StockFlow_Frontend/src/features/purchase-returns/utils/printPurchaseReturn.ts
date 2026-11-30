@@ -95,7 +95,7 @@ export function buildPurchaseReturnHtml(detail: PurchaseReturnDetail): string {
     <tr><td>Giảm giá:</td><td class="r">${printMoney(discount)}</td></tr>
     <tr><td>Tổng cộng:</td><td class="r">${printMoney(total)}</td></tr>
     <tr><td>Tiền NCC đã trả:</td><td class="r">${printMoney(refunded)}</td></tr>
-    ${offset > 0 ? `<tr><td>Trừ vào công nợ phiếu nhập:</td><td class="r">${printMoney(offset)}</td></tr>` : ''}
+    ${offset > 0 ? `<tr><td>Trừ vào công nợ ${escapeHtml(detail.grCode ?? 'phiếu nhập')}:</td><td class="r">${printMoney(offset)}</td></tr>` : ''}
     <tr class="strong"><td>NCC cần trả:</td><td class="r">${printMoney(remaining)}</td></tr>
   </table>
 

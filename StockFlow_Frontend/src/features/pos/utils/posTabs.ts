@@ -75,6 +75,8 @@ export interface PosTab {
   /** Trả hàng theo hóa đơn: tổng tiền hàng và giảm giá tổng của hóa đơn gốc (phân bổ giảm giá) */
   returnInvoiceSubTotal?: number;
   returnInvoiceDiscount?: number;
+  /** Trả hàng theo hóa đơn: tiền mặt được hoàn tối đa (khách đã trả cho hóa đơn − đã hoàn trước đó) */
+  returnMaxRefund?: number;
   /** Người dùng đã tự sửa Giảm giá (không còn lấy theo phân bổ) */
   returnDiscountEdited?: boolean;
   /** Hóa đơn: khách trả thừa và còn nợ cũ → true = tính phần thừa vào công nợ (trừ nợ cũ) thay vì trả lại tiền */

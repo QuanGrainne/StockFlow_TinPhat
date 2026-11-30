@@ -18,6 +18,7 @@ import { exportCustomerBookingsToXLSX, exportCustomerLedgerToXLSX, exportCustome
 import { BOOKING_STATUS } from '@/features/sales-bookings/utils/salesBookingUtils';
 import type { SalesBookingStatus } from '@/features/sales-bookings/types';
 import { documentLinkHref, toLinkDate } from '@/lib/navigation/documentLink';
+import { DocumentCodeLink } from '@/components/links/EntityLinks';
 
 /** Một dòng tab "Lịch sử bán/trả hàng": hóa đơn hoặc phiếu trả hàng */
 type SalesHistoryRow =
@@ -331,19 +332,13 @@ export default function CustomerExpandedRow({
                                 return (
                                   <tr key={row.key} className="hover:bg-[#f7f8f9]">
                                     <td className="py-2.5 px-3 font-medium">
-                                      <a
-                                        href={documentLinkHref('/sales-returns', {
-                                          code: r.returnCode,
-                                          id: r.returnId,
-                                          date: toLinkDate(r.returnDate),
-                                        })}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-[#0070f4] hover:underline"
-                                        title={`Mở phiếu trả hàng ${r.returnCode}${r.invoiceCode ? ` (hóa đơn ${r.invoiceCode})` : ''}`}
-                                      >
-                                        {r.returnCode}
-                                      </a>
+                                      {/* Bấm mã: xem nhanh phiếu trả (nút "Mở phiếu" mở màn Trả hàng); Ctrl + click mở tab mới */}
+                                      <DocumentCodeLink
+                                        kind="sales-return"
+                                        code={r.returnCode}
+                                        id={r.returnId}
+                                        date={toLinkDate(r.returnDate)}
+                                      />
                                     </td>
                                     <td className="py-2.5 px-3 whitespace-nowrap">{fmtDateTime(r.returnDate ?? undefined)}</td>
                                     <td className="py-2.5 px-3">{r.createdByName || '—'}</td>
@@ -513,7 +508,16 @@ export default function CustomerExpandedRow({
                             pagedLedger.map((l, i) => (
                               <tr key={`${l.type}-${l.code}-${i}`} className="hover:bg-[#f7f8f9]">
                                 <td className="py-2.5 px-3 font-medium">
-                                  {l.type === 'DEBT_REFUND' ? (
+                                  {(l.type === 'RETURN' || l.type === 'REFUND') && l.referenceId ? (
+                                    // Trả hàng / trả tiền khách theo phiếu trả: xem nhanh phiếu trả TH... (nút "Mở phiếu" mở màn Trả hàng)
+                                    <DocumentCodeLink
+                                      kind="sales-return"
+                                      code={l.type === 'REFUND' ? l.code.replace(/^TT/, '') : l.code}
+                                      id={l.referenceId}
+                                    >
+                                      {l.code}
+                                    </DocumentCodeLink>
+                                  ) : l.type === 'DEBT_REFUND' ? (
                                     // Phiếu chi trả khách độc lập (PC...): mở phiếu chi (xem / hủy)
                                     <button
                                       type="button"

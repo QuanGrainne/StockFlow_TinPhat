@@ -421,20 +421,20 @@ export default function OrdersScreen({}: OrdersScreenProps = {}) {
                           <td className="py-2.5 px-3 whitespace-nowrap">{formatDateTime(r.orderDate)}</td>
                           {/* Chỉ chặn bấm trên chính mã trả hàng; bấm chỗ trống trong ô vẫn mở / đóng chi tiết hóa đơn */}
                           <td className="py-2.5 px-3 font-mono text-[12px] whitespace-nowrap">
-                            {r.returnCode ? (
+                            {/* Trả hàng nhiều lần: hiện đủ mọi mã, mỗi mã một dòng */}
+                            {(r.returnCodes?.length ? r.returnCodes : r.returnCode ? [r.returnCode] : []).map((code) => (
                               <a
-                                href={documentLinkHref('/sales-returns', { code: r.returnCode })}
+                                key={code}
+                                href={documentLinkHref('/sales-returns', { code })}
                                 onClick={(e) => e.stopPropagation()}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[#0070f4] hover:underline"
-                                title={`Mở phiếu trả hàng ${r.returnCode}`}
+                                className="block text-[#0070f4] hover:underline"
+                                title={`Mở phiếu trả hàng ${code}`}
                               >
-                                {r.returnCode}
+                                {code}
                               </a>
-                            ) : (
-                              ''
-                            )}
+                            ))}
                           </td>
                           <td className="py-2.5 px-3 font-mono text-[12px] whitespace-nowrap">
                             {walkIn ? (

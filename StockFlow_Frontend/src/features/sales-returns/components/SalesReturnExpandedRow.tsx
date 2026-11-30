@@ -3,11 +3,12 @@
 // Chi tiết phiếu Trả hàng dạng dòng mở rộng — bố cục như chi tiết Đặt hàng / Hóa đơn:
 //   khách hàng + mã phiếu + trạng thái, lưới thông tin (người tạo, ngày trả, mã hóa đơn, chi nhánh, phương thức),
 //   bảng hàng trả, ghi chú + tổng tiền. Thao tác: Hủy, Xuất file | Lưu, In, Đóng.
+// Trả nốt tiền cho khách (phần đang trừ vào công nợ) làm ở màn Khách hàng → "Trả tiền khách", không làm ở đây.
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { message } from 'antd';
-import { ExternalLink, FileDown, HandCoins, Loader2, Printer, Save, Trash2 } from 'lucide-react';
+import { ExternalLink, FileDown, Loader2, Printer, Save, Trash2 } from 'lucide-react';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { invoiceLinkHref } from '@/features/orders';
 import { formatDateTimeVN } from '@/lib/utils/date';
@@ -48,8 +49,6 @@ export default function SalesReturnExpandedRow({ returnId, colSpan, onClose, onC
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<'info' | 'payments'>('info');
-  /** Form trả thêm tiền cho khách */
-  const [refundForm, setRefundForm] = useState<{ amount: number; method: 'CASH' | 'VIETQR'; notes: string } | null>(null);
   const loading = result.key !== key;
 
   useEffect(() => {
@@ -89,25 +88,6 @@ export default function SalesReturnExpandedRow({ returnId, colSpan, onClose, onC
       message.error(err instanceof Error ? err.message : 'Không lưu được phiếu trả hàng.');
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleRefund = async () => {
-    if (!r || !refundForm) return;
-    setBusy(true);
-    try {
-      const res = await salesReturnService.addRefund(r.returnId, {
-        amount: refundForm.amount,
-        paymentMethod: refundForm.method,
-        notes: refundForm.notes.trim() || null,
-      });
-      message.success(`Đã trả khách ${formatVnd(refundForm.amount)} cho phiếu ${res.returnCode}`);
-      setRefundForm(null);
-      reload();
-    } catch (err) {
-      message.error(err instanceof Error ? err.message : 'Không trả được tiền cho khách.');
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -164,8 +144,6 @@ export default function SalesReturnExpandedRow({ returnId, colSpan, onClose, onC
   const st = RETURN_STATUS[r.status] ?? { label: r.status, cls: 'bg-slate-50 text-slate-600 border-slate-200' };
   const totalQty = r.items.reduce((s, i) => s + i.quantity, 0);
   const refunds = r.refunds ?? [];
-  /** Phần chưa trả tiền cho khách (đang trừ vào công nợ) */
-  const remainingRefund = Math.max(0, r.totalAmount - r.refundAmount);
   const tabs: { key: 'info' | 'payments'; label: string }[] = [
     { key: 'info', label: 'Thông tin' },
     ...(refunds.length > 0 ? [{ key: 'payments' as const, label: 'Lịch sử thanh toán' }] : []),
@@ -372,19 +350,6 @@ export default function SalesReturnExpandedRow({ returnId, colSpan, onClose, onC
           </button>
         </div>
         <div className="flex items-center gap-2">
-          {/* Lúc trả hàng chưa trả đủ tiền cho khách → trả nốt phần còn lại */}
-          {!cancelled && remainingRefund > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setRefundForm({ amount: remainingRefund, method: 'CASH', notes: '' });
-              }}
-              className={outlineBtnCls}
-              title={`Còn ${formatVnd(remainingRefund)} chưa trả cho khách`}
-            >
-              <HandCoins size={14} /> Trả tiền khách
-            </button>
-          )}
           <button type="button" disabled={cancelled || saving} onClick={() => void handleSave()} className={primaryBtnCls}>
             {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Lưu
           </button>
@@ -396,78 +361,6 @@ export default function SalesReturnExpandedRow({ returnId, colSpan, onClose, onC
           </button>
         </div>
       </div>
-
-      {refundForm && (
-        <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-white rounded-xl shadow-2xl">
-            <div className="px-5 pt-4 pb-2 text-[16px] font-bold">Trả tiền khách</div>
-            <div className="px-5 pb-4 space-y-3">
-              <div className="text-[#677484]">
-                Phiếu <strong className="text-[#15171a]">{r.returnCode}</strong> — cần trả khách {formatVnd(r.totalAmount)}, đã trả{' '}
-                {formatVnd(r.refundAmount)}, còn <strong className="text-[#fb2c36]">{formatVnd(remainingRefund)}</strong>.
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span>Số tiền trả</span>
-                <input
-                  inputMode="numeric"
-                  autoFocus
-                  value={refundForm.amount ? refundForm.amount.toLocaleString('vi-VN') : '0'}
-                  onChange={(e) =>
-                    setRefundForm({ ...refundForm, amount: Math.min(remainingRefund, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })
-                  }
-                  onFocus={(e) => e.target.select()}
-                  className="w-44 h-9 px-2.5 text-right rounded-[8px] border border-slate-300 font-semibold focus:outline-none focus:border-[#0070f4]"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span>Phương thức</span>
-                <div className="inline-flex rounded-[6px] border border-slate-300 overflow-hidden text-[12px]">
-                  {(
-                    [
-                      ['CASH', 'Tiền mặt'],
-                      ['VIETQR', 'Chuyển khoản'],
-                    ] as const
-                  ).map(([k, label]) => (
-                    <button
-                      key={k}
-                      type="button"
-                      onClick={() => setRefundForm({ ...refundForm, method: k })}
-                      className={`px-3 h-7 cursor-pointer ${refundForm.method === k ? 'bg-[#0070f4] text-white' : 'bg-white hover:bg-[#eff6ff]'}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <textarea
-                rows={2}
-                value={refundForm.notes}
-                onChange={(e) => setRefundForm({ ...refundForm, notes: e.target.value })}
-                placeholder="Ghi chú..."
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 resize-none text-[13px] focus:outline-none focus:border-[#0070f4]"
-              />
-              {refundForm.amount < remainingRefund && refundForm.amount > 0 && (
-                <div className="text-[12px] text-[#677484]">
-                  Còn {formatVnd(remainingRefund - refundForm.amount)} tiếp tục trừ vào công nợ khách.
-                </div>
-              )}
-            </div>
-            <div className="flex justify-end gap-2 px-5 py-3 border-t border-slate-200">
-              <button type="button" disabled={busy} onClick={() => setRefundForm(null)} className={outlineBtnCls}>
-                Bỏ qua
-              </button>
-              <button
-                type="button"
-                disabled={busy || refundForm.amount <= 0}
-                onClick={() => void handleRefund()}
-                className={primaryBtnCls}
-              >
-                {busy && <Loader2 size={14} className="animate-spin" />} Trả tiền
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {confirmCancel && (
         <div className="fixed inset-0 z-[100] bg-black/50 flex items-center justify-center p-4">

@@ -2,6 +2,7 @@
 // Chi tiết 1 hóa đơn (mở rộng ngay dưới dòng trong màn Hóa đơn):
 // - Tab "Thông tin": khách, mã, trạng thái, người tạo/bán, ngày bán, kênh bán, bảng giá, dòng hàng, ghi chú, tổng kết.
 // - Tab "Lịch sử thanh toán": các phiếu thu của hóa đơn.
+// - Tab "Lịch sử trả hàng" (khi có phiếu trả): mọi phiếu trả của hóa đơn, bấm mã mở phiếu ở tab mới.
 // - Thao tác: Hủy, Sao chép (mở sang màn Bán hàng), Xuất file, Lưu, In.
 // Giao diện cùng chuẩn dòng mở rộng của Nhà cung cấp / Khách hàng.
 
@@ -12,6 +13,7 @@ import { useRouter } from 'next/navigation';
 import { message } from 'antd';
 import { Copy, FileDown, Loader2, Printer, Save, Trash2, Undo2, X } from 'lucide-react';
 import { PartnerLink, ProductCodeLink } from '@/components/links/EntityLinks';
+import { documentLinkHref } from '@/lib/navigation/documentLink';
 
 import type { OrderDetail } from '../types';
 import { orderService } from '../services/orderService';
@@ -134,7 +136,7 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   onOpenPos,
 }) => {
   const router = useRouter();
-  const [activeTab, setActiveTab] = useState<'INFO' | 'PAYMENTS'>('INFO');
+  const [activeTab, setActiveTab] = useState<'INFO' | 'PAYMENTS' | 'RETURNS'>('INFO');
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
@@ -296,9 +298,11 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
     ? { label: 'Hoàn thành', cls: 'bg-[#e6f8ec] text-[#16a34a] border-[#bbf7d0]' }
     : { label: 'Phiếu tạm', cls: 'bg-[#e6f1fe] text-[#0070f4] border-[#0070f4]/25' };
 
-  const tabs: { key: 'INFO' | 'PAYMENTS'; label: string }[] = [
+  const tabs: { key: 'INFO' | 'PAYMENTS' | 'RETURNS'; label: string }[] = [
     { key: 'INFO', label: 'Thông tin' },
     { key: 'PAYMENTS', label: 'Lịch sử thanh toán' },
+    // Chỉ hiện khi hóa đơn có phiếu trả hàng
+    ...((order.returnRequests?.length ?? 0) > 0 ? [{ key: 'RETURNS' as const, label: 'Lịch sử trả hàng' }] : []),
   ];
 
   const fieldLabel = 'text-[12px] text-[#677484] mb-1';
@@ -472,6 +476,13 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                     </div>
                   </div>
                 )}
+                {/* Hàng khách trả được trừ vào công nợ: Còn nợ bên dưới đã trừ phần này (khớp Nợ hiện tại của khách) */}
+                {(order.returnDebtOffset ?? 0) > 0 && (
+                  <div className="flex justify-between">
+                    <dt className="text-[#677484]">Trả hàng trừ công nợ</dt>
+                    <dd className="font-mono">{money.format(order.returnDebtOffset ?? 0)}</dd>
+                  </div>
+                )}
                 {order.outstandingAmount > 0 && (
                   <div className="flex justify-between font-semibold text-[#fb2c36]">
                     <dt>Còn nợ</dt>
@@ -588,6 +599,60 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                     );
                   })
                 )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'RETURNS' && (
+        <div className="px-5 py-4">
+          <div className="rounded-[8px] border border-slate-200 overflow-hidden">
+            <table className="w-full text-left border-collapse">
+              <thead className="bg-[#f7f8f9] border-b border-slate-200 text-[12px] font-semibold text-[#677484]">
+                <tr>
+                  <th className="py-2 px-3 w-40">Mã trả hàng</th>
+                  <th className="py-2 px-3 w-40">Thời gian</th>
+                  <th className="py-2 px-3">Người nhận trả</th>
+                  <th className="py-2 px-3 w-36 text-right">Tổng cộng</th>
+                  <th className="py-2 px-3 w-32">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-[13px]">
+                {[...(order.returnRequests ?? [])]
+                  .sort((a, b) => (b.requestDate ?? '').localeCompare(a.requestDate ?? '') || b.returnRequestId - a.returnRequestId)
+                  .map((rr) => {
+                    const cancelledReturn = rr.status === 'CANCELLED';
+                    return (
+                      <tr key={rr.returnRequestId} className="hover:bg-[#f7f8f9]">
+                        <td className="py-2.5 px-3">
+                          <a
+                            href={documentLinkHref('/sales-returns', { code: rr.returnCode, id: rr.returnRequestId })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="font-medium text-[#0070f4] hover:underline"
+                            title={`Mở phiếu trả hàng ${rr.returnCode}`}
+                          >
+                            {rr.returnCode}
+                          </a>
+                        </td>
+                        <td className="py-2.5 px-3 whitespace-nowrap">{formatDateTime(rr.requestDate)}</td>
+                        <td className="py-2.5 px-3">{rr.createdByName || '—'}</td>
+                        <td className={`py-2.5 px-3 text-right font-mono ${cancelledReturn ? 'line-through text-[#677484]' : ''}`}>
+                          {money.format(rr.totalAmount ?? 0)}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
+                              cancelledReturn ? 'bg-[#fef2f2] text-[#fb2c36] border-[#fecaca]' : 'bg-[#e6f8ec] text-[#16a34a] border-[#bbf7d0]'
+                            }`}
+                          >
+                            {cancelledReturn ? 'Đã hủy' : 'Đã trả'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
               </tbody>
             </table>
           </div>

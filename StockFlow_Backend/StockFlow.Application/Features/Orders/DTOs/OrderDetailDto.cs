@@ -51,7 +51,10 @@ public class OrderDetailDto
     public decimal VatAmount { get; set; }
     public decimal TotalAmount { get; set; }
     public decimal PaidAmount { get; set; }
+    /// <summary>Còn nợ của hóa đơn, đã trừ hàng khách trả được trừ vào công nợ (ReturnDebtOffset)</summary>
     public decimal OutstandingAmount { get; set; }
+    /// <summary>Hàng khách trả được trừ vào công nợ của hóa đơn này (Σ Cần trả khách − Đã trả khách của các phiếu trả hoàn thành)</summary>
+    public decimal ReturnDebtOffset { get; set; }
 
     // E. Lịch sử thanh toán
     public List<OrderPaymentTransactionDto> PaymentTransactions { get; set; } = new();
@@ -167,6 +170,10 @@ public class OrderReturnRequestDto
     public string Status { get; set; } = string.Empty;
     public string Reason { get; set; } = string.Empty;
     public string CreatedByName { get; set; } = string.Empty;
+    /// <summary>Tổng cộng của phiếu trả = Cần trả khách</summary>
+    public decimal TotalAmount { get; set; }
+    /// <summary>Đã trả tiền khách (phần còn lại của Cần trả khách được trừ vào công nợ)</summary>
+    public decimal RefundAmount { get; set; }
     public List<OrderReturnItemDto> Items { get; set; } = new();
 }
 

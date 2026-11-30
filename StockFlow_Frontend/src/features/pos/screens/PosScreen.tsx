@@ -520,6 +520,7 @@ export default function PosScreen() {
           returnWalkIn: src.isWalkIn,
           returnInvoiceSubTotal: src.invoiceSubTotal ?? 0,
           returnInvoiceDiscount: src.invoiceDiscount ?? 0,
+          returnMaxRefund: src.maxRefund ?? 0,
           returnDiscountEdited: false,
         };
         setTabs((prev) => [...prev.filter((x) => x.lines.length > 0 || x.bookingId || x.returnInvoiceId || x.returnQuick), t]);

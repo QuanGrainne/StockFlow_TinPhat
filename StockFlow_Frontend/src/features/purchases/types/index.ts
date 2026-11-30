@@ -149,6 +149,8 @@ export interface PurchaseReturnSummary {
   status: string;
   /** STOCK: trả hàng đã nhập kho; DEFECT: trả hàng lỗi (không trừ kho, không tính tiền) */
   returnType?: 'STOCK' | 'DEFECT';
+  /** Phần tiền của phiếu trả đã trừ vào công nợ phiếu nhập này */
+  offsetAmount?: number;
 }
 
 export interface PurchasePayment {

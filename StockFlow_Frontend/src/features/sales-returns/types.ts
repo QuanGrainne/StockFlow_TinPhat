@@ -110,6 +110,8 @@ export interface SalesReturnSource {
   invoiceSubTotal: number;
   /** Giảm giá tổng hóa đơn */
   invoiceDiscount: number;
+  /** Tiền mặt được hoàn tối đa = khách đã trả cho hóa đơn − đã hoàn ở các phiếu trả trước */
+  maxRefund?: number;
 }
 
 export interface CreateSalesReturnPayload {

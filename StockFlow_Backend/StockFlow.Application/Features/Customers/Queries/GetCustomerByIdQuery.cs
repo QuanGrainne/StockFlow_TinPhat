@@ -64,10 +64,14 @@ public class GetCustomerByIdQueryHandler : IRequestHandler<GetCustomerByIdQuery,
             .Select(o => new CustomerRecentOrderDto(
                 o.OrderId, o.OrderCode ?? "", o.OrderDate, o.Total, o.Status, o.Seller, o.Warehouse, o.Paid, 0))
             .ToList();
+        // Còn nợ của hóa đơn = còn nợ đã lưu − hàng khách trả đã trừ vào công nợ (khớp Nợ hiện tại; dùng cho hộp Thanh toán)
+        var returnOffsets = await InvoiceReturnOffset.LoadAsync(
+            _context, orders.Where(o => !o.IsBooking && o.Outstanding > 0).Select(o => o.OrderId).ToList(), cancellationToken);
         var recentOrders = orders
             .Where(o => !o.IsBooking)
             .Select(o => new CustomerRecentOrderDto(
-                o.OrderId, o.OrderCode ?? $"HD{o.OrderId:D6}", o.OrderDate, o.Total, o.Status, o.Seller, o.Warehouse, o.Paid, o.Outstanding))
+                o.OrderId, o.OrderCode ?? $"HD{o.OrderId:D6}", o.OrderDate, o.Total, o.Status, o.Seller, o.Warehouse, o.Paid,
+                InvoiceReturnOffset.Effective(o.Outstanding, o.OrderId, returnOffsets)))
             .ToList();
 
         // ── Lịch sử trả hàng (phiếu trả của khách, hiện chung tab Lịch sử bán/trả hàng) ──

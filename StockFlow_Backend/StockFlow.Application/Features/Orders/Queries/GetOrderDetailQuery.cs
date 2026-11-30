@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
+using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Orders.DTOs;
 using StockFlow.Application.Features.Orders.Helpers;
@@ -304,6 +305,8 @@ public class GetOrderDetailQueryHandler : IRequestHandler<GetOrderDetailQuery, R
             Status = rr.Status ?? "PENDING",
             Reason = rr.Reason ?? "Khách yêu cầu đổi trả",
             CreatedByName = rr.CreatedByNavigation?.FullName ?? "Nhân viên",
+            TotalAmount = rr.TotalAmount,
+            RefundAmount = rr.RefundAmount,
             Items = rr.DtlReturnRequestItems.Select(rri => new OrderReturnItemDto
             {
                 ProductId = rri.ProductId,
@@ -386,6 +389,10 @@ public class GetOrderDetailQueryHandler : IRequestHandler<GetOrderDetailQuery, R
         var bookingCode = order.BookingOrderId.HasValue
             ? await _context.TrxOrders.AsNoTracking().Where(o => o.OrderId == order.BookingOrderId.Value).Select(o => o.OrderCode).FirstOrDefaultAsync(cancellationToken)
             : null;
+        // Hàng khách trả đã trừ vào công nợ: "Còn nợ" của hóa đơn trừ phần này (khớp Nợ hiện tại của khách)
+        var returnDebtOffset = (await InvoiceReturnOffset.LoadAsync(_context, new[] { order.OrderId }, cancellationToken))
+            .GetValueOrDefault(order.OrderId);
+
         var dto = new OrderDetailDto
         {
             OrderId = order.OrderId,
@@ -427,7 +434,8 @@ public class GetOrderDetailQueryHandler : IRequestHandler<GetOrderDetailQuery, R
             VatAmount = 0,
             TotalAmount = order.TotalAmount ?? 0,
             PaidAmount = order.PaidAmount ?? 0,
-            OutstandingAmount = order.OutstandingAmount ?? 0,
+            OutstandingAmount = InvoiceReturnOffset.Effective(order.OutstandingAmount, returnDebtOffset),
+            ReturnDebtOffset = returnDebtOffset,
 
             PaymentTransactions = paymentTxsDto,
             ExcessDebtPayments = excessDebtPayments,

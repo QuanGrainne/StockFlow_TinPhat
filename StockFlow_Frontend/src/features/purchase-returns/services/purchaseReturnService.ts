@@ -3,7 +3,6 @@
 
 import { apiClient } from '@/lib/api/client';
 import type {
-  CreateSupplierRefundPayload,
   PurchaseReturnDetail,
   PurchaseReturnListRecord,
   PurchaseReturnType,
@@ -56,11 +55,6 @@ export const purchaseReturnService = {
 
   update(id: number | string, payload: SavePurchaseReturnPayload): Promise<PurchaseReturnDetail> {
     return apiClient.put<PurchaseReturnDetail>(`/api/PurchaseReturns/${id}`, payload);
-  },
-
-  /** Nhà cung cấp trả tiền cho phiếu trả hàng nhập (phiếu thu PT...) */
-  createRefund(id: number | string, payload: CreateSupplierRefundPayload): Promise<PurchaseReturnDetail> {
-    return apiClient.post<PurchaseReturnDetail>(`/api/PurchaseReturns/${id}/refunds`, payload);
   },
 
   cancel(id: number | string): Promise<{ success: boolean }> {

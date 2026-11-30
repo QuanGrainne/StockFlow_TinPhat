@@ -101,8 +101,16 @@ export async function printInvoice(order: OrderDetail): Promise<void> {
   const debtPaid = walkIn ? 0 : (order.excessDebtPayments ?? []).reduce((s, p) => s + p.amount, 0);
   const oldDebt = walkIn ? 0 : await loadOldDebt(order, debtPaid);
   const goodsTotal = order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
+  // Còn nợ của hóa đơn đã trừ hàng khách trả được trừ vào công nợ (returnDebtOffset) → in thêm dòng này để phép tính khớp
   const outstanding = order.outstandingAmount || 0;
-  // Khách đã trả = trả cho hóa đơn + phần trả thừa trừ vào nợ cũ; Tổng nợ = nợ cũ + còn nợ của hóa đơn − phần trả nợ cũ
+  const returnDebt = walkIn ? 0 : order.returnDebtOffset ?? 0;
+  const returnCodes = (order.returnRequests ?? [])
+    // Chỉ các phiếu trả có phần trừ vào công nợ (đã hoàn tiền mặt đủ thì không ghi)
+    .filter((r) => r.status === 'COMPLETED' && (r.totalAmount ?? 0) - (r.refundAmount ?? 0) > 0)
+    .map((r) => r.returnCode)
+    .join(', ');
+  // Khách đã trả = trả cho hóa đơn + phần trả thừa trừ vào nợ cũ;
+  // Tổng nợ = nợ cũ + còn nợ của hóa đơn (đã trừ hàng trả) − phần trả nợ cũ
   const customerPaid = (order.paidAmount || 0) + debtPaid;
   const totalDebt = oldDebt + outstanding - debtPaid;
 
@@ -137,6 +145,9 @@ export async function printInvoice(order: OrderDetail): Promise<void> {
     sumRow('Tổng cộng tiền hàng', goodsTotal, true),
     order.orderDiscountAmount > 0 ? sumRow('Chiết khấu hóa đơn', order.orderDiscountAmount) : '',
     customerPaid > 0 ? sumRow('Khách đã trả', customerPaid) : '',
+    returnDebt > 0
+      ? sumRow(`Trả hàng trừ công nợ${returnCodes ? ` (${escapeHtml(returnCodes)})` : ''}`, -returnDebt)
+      : '',
     walkIn ? sumRow('Còn phải thanh toán', outstanding, true) : sumRow('Nợ cũ', oldDebt),
     walkIn ? '' : sumRow('Tổng nợ', totalDebt, true),
     `<tr class="sum"><td colspan="8"><i>Tổng số tiền (Viết bằng chữ):</i> <b>${escapeHtml(
