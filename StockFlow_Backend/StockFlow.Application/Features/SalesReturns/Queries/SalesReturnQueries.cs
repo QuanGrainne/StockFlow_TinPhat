@@ -155,6 +155,7 @@ public class SalesReturnQueryHandler :
             o.PartnerId, o.Partner?.PartnerCode ?? "", o.Partner?.PartnerName ?? "", o.Partner?.Phone,
             o.Partner?.CurrentDebt ?? 0, isWalkIn,
             o.CreatedByNavigation?.FullName ?? o.CreatedByNavigation?.Username ?? "", items,
-            SalesReturnOps.InvoiceSubTotal(o), o.DiscountAmount));
+            SalesReturnOps.InvoiceSubTotal(o), o.DiscountAmount,
+            await SalesReturnOps.MaxCashRefundAsync(_context, o, null, ct)));
     }
 }

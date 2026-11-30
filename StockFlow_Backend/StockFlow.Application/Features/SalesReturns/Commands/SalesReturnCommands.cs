@@ -158,6 +158,15 @@ public class SalesReturnCommandHandler :
         var fee = Math.Min(totalGoods - discount, req.ReturnFee);
         var total = totalGoods - discount - fee;
         if (req.RefundAmount > total) return Fail($"Tiền trả khách ({req.RefundAmount:N0}) vượt quá số cần trả khách ({total:N0}).");
+        // Chỉ hoàn tiền mặt trong phạm vi khách đã trả cho hóa đơn; phần còn lại trừ vào công nợ
+        if (invoice != null && req.RefundAmount > 0)
+        {
+            var maxRefund = await SalesReturnOps.MaxCashRefundAsync(_context, invoice, null, ct);
+            if (req.RefundAmount > maxRefund)
+                return Fail(maxRefund <= 0
+                    ? $"Khách chưa trả tiền cho hóa đơn {invoice.OrderCode} nên không hoàn tiền mặt; số cần trả khách được trừ vào công nợ."
+                    : $"Khách mới trả {maxRefund:N0} cho hóa đơn {invoice.OrderCode}, chỉ được hoàn tối đa {maxRefund:N0}; phần còn lại trừ vào công nợ.");
+        }
         var isWalkIn = partner?.PartnerCode == CreatePosOrderCommandHandler.WalkInCustomerCode;
         if (isWalkIn && req.RefundAmount < total)
             return Fail("Khách lẻ không có công nợ — phải trả đủ tiền cho khách.");
@@ -324,6 +333,19 @@ public class SalesReturnCommandHandler :
         var remaining = ret.TotalAmount - ret.RefundAmount;
         if (remaining <= 0) return Fail($"Phiếu {ret.ReturnCode} đã trả đủ tiền cho khách.");
         if (req.Amount > remaining) return Fail($"Chỉ còn {remaining:N0} chưa trả cho khách.");
+        // Cùng quy tắc lúc tạo phiếu: tổng tiền hoàn của hóa đơn không vượt số khách đã trả cho hóa đơn
+        if (ret.SalesOrderId.HasValue)
+        {
+            var invoice = await _context.TrxOrders.AsNoTracking().FirstOrDefaultAsync(o => o.OrderId == ret.SalesOrderId.Value, ct);
+            if (invoice != null)
+            {
+                var maxMore = Math.Max(0, await SalesReturnOps.MaxCashRefundAsync(_context, invoice, ret.ReturnRequestId, ct) - ret.RefundAmount);
+                if (req.Amount > maxMore)
+                    return Fail(maxMore <= 0
+                        ? $"Khách chưa trả thêm tiền cho hóa đơn {invoice.OrderCode} nên không hoàn tiền mặt."
+                        : $"Chỉ được hoàn thêm tối đa {maxMore:N0} (theo số khách đã trả cho hóa đơn {invoice.OrderCode}).");
+            }
+        }
 
         var now = VietnamTime.Now;
         var date = req.RefundDate.HasValue ? VietnamTime.From(req.RefundDate) : now;
