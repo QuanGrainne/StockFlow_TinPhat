@@ -166,6 +166,8 @@ export interface CreatePurchasePayload {
   purchaseCode?: string | null;
   /** Nhập hàng theo phiếu đặt hàng nhập */
   purchaseOrderId?: number;
+  /** Phiên bản phiếu đặt lúc mở màn nhập hàng: phiếu đặt đã bị người khác xử lý sau đó thì máy chủ chặn */
+  purchaseOrderVersion?: number;
   externalPoNumber?: string | null;
   receivedDate?: string | null;
   status: 'DRAFT' | 'COMPLETED';

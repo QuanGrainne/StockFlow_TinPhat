@@ -18,7 +18,7 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 ///   "Nợ cần trả nhà cung cấp" có dòng "Nhà cung cấp trả tiền"; Nợ cần trả tăng đúng số tiền (về phía 0).
 /// </summary>
 public record CreateSupplierRefundReceiptCommand(int PartnerId, CreateSupplierRefundReceiptRequest Request)
-    : IRequest<Result<SupplierRefundReceiptResultDto>>;
+    : IRequest<Result<SupplierRefundReceiptResultDto>>, IRetryOnConcurrencyConflict;
 
 public class CreateSupplierRefundReceiptCommandHandler
     : IRequestHandler<CreateSupplierRefundReceiptCommand, Result<SupplierRefundReceiptResultDto>>
@@ -100,7 +100,7 @@ public class CreateSupplierRefundReceiptCommandHandler
 
             return Result.Success(new SupplierRefundReceiptResultDto(code, amount, partner.CurrentPayable ?? 0m));
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(ct);
             return Result.Failure<SupplierRefundReceiptResultDto>($"Lỗi khi tạo phiếu thu: {ex.InnerException?.Message ?? ex.Message}");

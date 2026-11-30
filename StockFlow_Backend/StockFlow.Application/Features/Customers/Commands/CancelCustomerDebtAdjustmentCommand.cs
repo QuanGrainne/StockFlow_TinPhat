@@ -9,7 +9,7 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// Xóa (hủy) phiếu điều chỉnh công nợ DC...: phiếu chuyển CANCELLED, bỏ khỏi sổ công nợ,
 /// công nợ hiện tại của khách trừ lại đúng chênh lệch của phiếu.
 /// </summary>
-public record CancelCustomerDebtAdjustmentCommand(int PartnerId, string Code) : IRequest<Result<bool>>;
+public record CancelCustomerDebtAdjustmentCommand(int PartnerId, string Code) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class CancelCustomerDebtAdjustmentCommandHandler : IRequestHandler<CancelCustomerDebtAdjustmentCommand, Result<bool>>
 {

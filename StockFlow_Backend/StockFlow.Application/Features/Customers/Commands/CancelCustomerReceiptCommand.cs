@@ -11,7 +11,7 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// Hủy phiếu thu: các dòng chuyển CANCELLED, hoàn lại số đã trả / còn nợ của hóa đơn được phân bổ
 /// và cộng lại tổng tiền phiếu vào nợ của khách.
 /// </summary>
-public record CancelCustomerReceiptCommand(int PartnerId, string Code) : IRequest<Result<bool>>;
+public record CancelCustomerReceiptCommand(int PartnerId, string Code) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class CancelCustomerReceiptCommandHandler : IRequestHandler<CancelCustomerReceiptCommand, Result<bool>>
 {
@@ -77,7 +77,7 @@ public class CancelCustomerReceiptCommandHandler : IRequestHandler<CancelCustome
             if (transaction != null) await transaction.CommitAsync(cancellationToken);
             return Result.Success(true);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(cancellationToken);
             return Result.Failure<bool>($"Lỗi khi hủy phiếu thu: {ex.Message}");

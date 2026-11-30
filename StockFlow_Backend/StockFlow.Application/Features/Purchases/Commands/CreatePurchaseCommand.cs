@@ -106,6 +106,13 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             {
                 return Result.Failure<PurchaseDetailDto>($"Phiếu đặt hàng nhập {purchaseOrder.PoCode} không ở trạng thái chờ nhập hàng.");
             }
+            // Hai nhân viên cùng mở 1 phiếu đặt và cùng bấm nhập hàng: chỉ người đầu tiên được. Người sau (kể cả lưu tạm)
+            // thấy phiên bản phiếu đặt đã đổi. Bấm đồng thời thật: người sau lỗi xung đột xmin → chạy lại → tới đây thì bị chặn.
+            if (req.PurchaseOrderVersion is uint openedVersion && openedVersion != purchaseOrder.Version)
+            {
+                return Result.Failure<PurchaseDetailDto>(
+                    $"Phiếu đặt hàng nhập {purchaseOrder.PoCode} vừa được người khác xử lý (nhập hàng hoặc sửa phiếu). Vui lòng tải lại phiếu đặt để xem tình trạng mới nhất.");
+            }
             if (purchaseOrder.PartnerId != partner.PartnerId || purchaseOrder.WarehouseId != warehouseId)
             {
                 return Result.Failure<PurchaseDetailDto>($"Nhà cung cấp và kho nhập phải trùng với phiếu đặt hàng nhập {purchaseOrder.PoCode}.");
@@ -147,12 +154,44 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
         }
         int currentUserId = _currentUserService.UserId.Value;
 
+        // Đánh dấu phiếu đặt đang được xử lý (đổi phiên bản xmin) để lần nhập hàng khác mở cùng lúc bị chặn
+        if (purchaseOrder != null)
+        {
+            purchaseOrder.UpdatedAt = VietnamTime.Now;
+            purchaseOrder.UpdatedBy = currentUserId;
+        }
+
         // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
         DateTime receivedDate = VietnamTime.From(req.ReceivedDate);
         string status = string.Equals(req.Status?.Trim(), "DRAFT", StringComparison.OrdinalIgnoreCase) ? "DRAFT" : "COMPLETED";
 
         // Thực hiện lưu trữ trong Database Transaction đảm bảo tính toàn vẹn tuyệt đối
         using var transaction = await _context.BeginTransactionAsync(cancellationToken);
+
+        if (purchaseOrder != null)
+        {
+            // Hai nhân viên cùng nhập hàng 1 phiếu đặt: khoá phiếu đặt tới hết transaction → người sau chờ người trước xong,
+            // rồi đọc lại phiên bản / trạng thái mới nhất và bị chặn bằng thông báo rõ ràng (không đụng lỗi trùng mã phiếu).
+            await _context.AcquireTransactionLockAsync($"purchase-order:{purchaseOrder.PoId}", cancellationToken);
+            var current = await _context.TrxPurchaseOrders.AsNoTracking()
+                .Where(p => p.PoId == purchaseOrder.PoId)
+                .Select(p => new { p.Version, p.Status })
+                .FirstAsync(cancellationToken);
+            if (req.PurchaseOrderVersion is uint openedVersion && openedVersion != current.Version)
+            {
+                return Result.Failure<PurchaseDetailDto>(
+                    $"Phiếu đặt hàng nhập {purchaseOrder.PoCode} vừa được người khác xử lý (nhập hàng hoặc sửa phiếu). Vui lòng tải lại phiếu đặt để xem tình trạng mới nhất.");
+            }
+            if (current.Status != PurchaseOrderHelper.Ordered && current.Status != PurchaseOrderHelper.Partial)
+            {
+                return Result.Failure<PurchaseDetailDto>($"Phiếu đặt hàng nhập {purchaseOrder.PoCode} không ở trạng thái chờ nhập hàng.");
+            }
+            // Mã tự sinh lấy lại sau khi đã khoá: người trước đã lưu xong nên không cấp trùng mã PN
+            if (string.IsNullOrWhiteSpace(req.PurchaseCode) || req.PurchaseCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase))
+            {
+                grCode = await GoodsReceiptHelper.GenerateNextGoodsReceiptCodeAsync(_context, cancellationToken);
+            }
+        }
 
         try
         {

@@ -41,7 +41,9 @@ public record ReceivePurchaseOrderRequest(
     decimal PaidAmount,
     string? PaymentMethod,
     string? Notes,
-    List<ReceivePurchaseOrderLine> Lines
+    List<ReceivePurchaseOrderLine> Lines,
+    // Phiên bản phiếu đặt lúc mở hộp thoại nhập hàng: phiếu đặt đã bị người khác xử lý sau đó thì chặn
+    uint? Version = null
 );
 
 /// <summary>Gộp các phiếu cùng NCC, cùng kho thành 1 phiếu mới; phiếu gốc chuyển Đã hủy.</summary>
@@ -115,5 +117,7 @@ public record PurchaseOrderDetailDto(
     string? MergedIntoCode = null,
     List<string>? MergedFromCodes = null,
     decimal PaidAmount = 0, // Đã trả NCC cho các phiếu nhập theo phiếu đặt (kể cả phiếu chi trả thêm sau)
-    DateOnly? ExpectedDate = null
+    DateOnly? ExpectedDate = null,
+    // Phiên bản phiếu đặt (xmin): màn nhập hàng theo phiếu đặt gửi lại để phát hiện người khác đã xử lý trước
+    uint Version = 0
 );

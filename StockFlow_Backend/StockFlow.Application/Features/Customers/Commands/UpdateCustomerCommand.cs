@@ -8,7 +8,7 @@ using StockFlow.Application.Features.Customers.Helpers;
 
 namespace StockFlow.Application.Features.Customers.Commands;
 
-public record UpdateCustomerCommand(int PartnerId, UpdateCustomerRequest Request) : IRequest<Result<CustomerDto>>;
+public record UpdateCustomerCommand(int PartnerId, UpdateCustomerRequest Request) : IRequest<Result<CustomerDto>>, IRetryOnConcurrencyConflict;
 
 public class UpdateCustomerCommandValidator : AbstractValidator<UpdateCustomerCommand>
 {
