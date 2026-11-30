@@ -10,7 +10,7 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 /// Sửa phiếu điều chỉnh công nợ NCC DC...: đổi "Giá trị nợ điều chỉnh" (nợ cần trả ngay sau phiếu), ngày, mô tả.
 /// Chênh lệch của phiếu = chênh lệch cũ + (giá trị mới − giá trị cũ); nợ cần trả hiện tại đổi đúng phần đó.
 /// </summary>
-public record UpdateSupplierDebtAdjustmentCommand(int PartnerId, string Code, AdjustSupplierDebtRequest Request) : IRequest<Result<bool>>;
+public record UpdateSupplierDebtAdjustmentCommand(int PartnerId, string Code, AdjustSupplierDebtRequest Request) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class UpdateSupplierDebtAdjustmentCommandHandler : IRequestHandler<UpdateSupplierDebtAdjustmentCommand, Result<bool>>
 {

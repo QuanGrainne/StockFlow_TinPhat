@@ -9,7 +9,7 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 /// Xóa (hủy) phiếu điều chỉnh công nợ NCC DC...: phiếu chuyển CANCELLED, bỏ khỏi sổ công nợ,
 /// nợ cần trả hiện tại trừ lại đúng chênh lệch của phiếu.
 /// </summary>
-public record CancelSupplierDebtAdjustmentCommand(int PartnerId, string Code) : IRequest<Result<bool>>;
+public record CancelSupplierDebtAdjustmentCommand(int PartnerId, string Code) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class CancelSupplierDebtAdjustmentCommandHandler : IRequestHandler<CancelSupplierDebtAdjustmentCommand, Result<bool>>
 {

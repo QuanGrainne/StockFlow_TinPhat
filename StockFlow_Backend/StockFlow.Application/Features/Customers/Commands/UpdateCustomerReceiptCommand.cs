@@ -9,7 +9,7 @@ namespace StockFlow.Application.Features.Customers.Commands;
 
 /// <summary>Sửa phiếu thu: thời gian, phương thức thanh toán, ghi chú. Phiếu đã hủy không sửa được.</summary>
 public record UpdateCustomerReceiptCommand(int PartnerId, string Code, UpdateCustomerReceiptRequest Request)
-    : IRequest<Result<bool>>;
+    : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class UpdateCustomerReceiptCommandHandler : IRequestHandler<UpdateCustomerReceiptCommand, Result<bool>>
 {

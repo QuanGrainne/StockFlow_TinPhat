@@ -30,7 +30,7 @@ public record AdjustCustomerDebtResultDto(string Code, decimal OldDebt, decimal 
 /// để sổ công nợ có dòng "Điều chỉnh" (cột Giá trị = chênh lệch, Dư nợ = giá trị nhập).
 /// Dùng cho nợ đầu kỳ, sai lệch so với thực tế, khoản phát sinh ngoài hóa đơn (VD đã trả tiền khách ngoài hệ thống → về 0).
 /// </summary>
-public record AdjustCustomerDebtCommand(int PartnerId, AdjustCustomerDebtRequest Request) : IRequest<Result<AdjustCustomerDebtResultDto>>;
+public record AdjustCustomerDebtCommand(int PartnerId, AdjustCustomerDebtRequest Request) : IRequest<Result<AdjustCustomerDebtResultDto>>, IRetryOnConcurrencyConflict;
 
 public class AdjustCustomerDebtCommandValidator : AbstractValidator<AdjustCustomerDebtCommand>
 {

@@ -11,7 +11,7 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 /// Nợ cần trả NCC đúng số tiền của phiếu (NCC lại nợ cửa hàng như trước khi thu). Phiếu thu theo phiếu trả hàng
 /// nhập không hủy ở đây (gắn với phiếu trả).
 /// </summary>
-public record CancelSupplierRefundReceiptCommand(int PartnerId, string Code) : IRequest<Result<bool>>;
+public record CancelSupplierRefundReceiptCommand(int PartnerId, string Code) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
 public class CancelSupplierRefundReceiptCommandHandler : IRequestHandler<CancelSupplierRefundReceiptCommand, Result<bool>>
 {
@@ -51,7 +51,7 @@ public class CancelSupplierRefundReceiptCommandHandler : IRequestHandler<CancelS
             if (transaction != null) await transaction.CommitAsync(ct);
             return Result.Success(true);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException) // xung đột công nợ: để ConcurrencyRetryBehavior chạy lại
         {
             if (transaction != null) await transaction.RollbackAsync(ct);
             return Result.Failure<bool>($"Lỗi khi hủy phiếu thu: {ex.InnerException?.Message ?? ex.Message}");

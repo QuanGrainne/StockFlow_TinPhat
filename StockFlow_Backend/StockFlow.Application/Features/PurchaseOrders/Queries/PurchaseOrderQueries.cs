@@ -196,6 +196,7 @@ public class PurchaseOrderQueryHandler :
             po.MergedIntoPo?.PoCode,
             po.MergedFromPos.OrderBy(m => m.PoId).Select(m => m.PoCode ?? "").ToList(),
             paidAmount,
-            po.ExpectedDate));
+            po.ExpectedDate,
+            po.Version));
     }
 }

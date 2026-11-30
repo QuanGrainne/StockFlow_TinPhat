@@ -43,6 +43,10 @@ public class ReceivePurchaseOrderCommandHandler : IRequestHandler<ReceivePurchas
             return Result.Failure<PurchaseOrderDetailDto>("Bạn không có quyền nhập hàng vào kho của phiếu đặt này.");
         if (po.Status != PurchaseOrderHelper.Ordered && po.Status != PurchaseOrderHelper.Partial)
             return Result.Failure<PurchaseOrderDetailDto>($"Phiếu đặt hàng nhập {po.PoCode} không ở trạng thái chờ nhập hàng.");
+        // Hai nhân viên cùng mở phiếu đặt và cùng bấm nhập hàng: người sau bị chặn (CreatePurchaseCommand kiểm lại trong transaction)
+        if (req.Version is uint openedVersion && openedVersion != po.Version)
+            return Result.Failure<PurchaseOrderDetailDto>(
+                $"Phiếu đặt hàng nhập {po.PoCode} vừa được người khác xử lý (nhập hàng hoặc sửa phiếu). Vui lòng tải lại phiếu đặt để xem tình trạng mới nhất.");
 
         if (req.Lines == null || req.Lines.Count == 0)
             return Result.Failure<PurchaseOrderDetailDto>("Vui lòng nhập số lượng nhận của ít nhất 1 mặt hàng.");
@@ -80,7 +84,8 @@ public class ReceivePurchaseOrderCommandHandler : IRequestHandler<ReceivePurchas
             Notes: string.IsNullOrWhiteSpace(req.Notes) ? $"Nhập hàng theo phiếu đặt {po.PoCode}" : req.Notes.Trim(),
             Items: items,
             DiscountAmount: receivedBefore ? 0 : po.DiscountAmount,
-            PurchaseOrderId: po.PoId)), ct);
+            PurchaseOrderId: po.PoId,
+            PurchaseOrderVersion: req.Version)), ct);
         if (!created.IsSuccess)
             return Result.Failure<PurchaseOrderDetailDto>(created.Error ?? "Không tạo được phiếu nhập hàng.");
 
