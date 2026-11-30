@@ -401,6 +401,28 @@ public static class PurchaseReturnLogic
         return dto with { OffsetAmount = alloc.OffsetByReturn.GetValueOrDefault(dto.PurchaseReturnId) };
     }
 
+    /// <summary>
+    /// Các phiếu trả hàng nhập đã hoàn thành của NCC mà NCC còn nợ tiền (cũ nhất trước), kèm số còn nợ
+    /// (cùng công thức <see cref="RemainingAsync"/>). Dùng để phân bổ phiếu thu PT lập ở màn Nhà cung cấp.
+    /// Thực thể trả về được theo dõi để handler cộng RefundAmount.
+    /// </summary>
+    public static async Task<List<(TrxPurchaseReturn Return, decimal Remaining)>> OpenReturnsAsync(
+        IStockFlowDbContext context, int partnerId, CancellationToken ct)
+    {
+        var returns = await context.TrxPurchaseReturns
+            .Where(r => r.PartnerId == partnerId && r.Status == Completed
+                        && (r.ReturnType == null || r.ReturnType != TypeDefect))
+            .OrderBy(r => r.ReturnDate).ThenBy(r => r.PurchaseReturnId)
+            .ToListAsync(ct);
+        var grIds = returns.Where(r => r.GrId.HasValue).Select(r => r.GrId!.Value);
+        var alloc = await ReturnOffsetCalculator.ComputeForReceiptsAsync(context, grIds, ct);
+        return returns
+            .Select(r => (r, Math.Max(0, (r.TotalAmount ?? 0) - (r.RefundAmount ?? 0)
+                                         - alloc.OffsetByReturn.GetValueOrDefault(r.PurchaseReturnId))))
+            .Where(x => x.Item2 > 0)
+            .ToList();
+    }
+
     /// <summary>NCC còn phải trả mình cho phiếu trả = Tổng cộng − NCC đã trả − phần đã bù trừ vào phiếu nhập.</summary>
     public static async Task<decimal> RemainingAsync(IStockFlowDbContext context, TrxPurchaseReturn r, CancellationToken ct)
     {

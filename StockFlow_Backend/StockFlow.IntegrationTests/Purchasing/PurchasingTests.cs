@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Features.PurchaseOrders.DTOs;
 using StockFlow.Application.Features.PurchaseReturns.DTOs;
 using StockFlow.Application.Features.Purchases.DTOs;
+using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Domain.Entities;
 using StockFlow.IntegrationTests.Infrastructure;
 using StockFlow.IntegrationTests.Inventory;
@@ -360,6 +361,40 @@ public sealed class PurchasingTests : InventoryTestBase
         check.Equal("CANCELLED", "CANCELLED", (await ReturnAsync(ret))?.Status);
         check.Equal("Tồn +10 (về như trước trả)", stock, await StockAsync(K001, Ids.PTest));
         check.Equal("Công nợ NCC khôi phục", payable, await PayableAsync());
+        check.Assert();
+    }
+
+    [Fact(DisplayName = "INT-PRT-32-10 | Supplier receipt from the supplier screen settles the return")]
+    public async Task INT_PRT_32_10_SupplierScreenReceiptSettlesReturn()
+    {
+        // Phiếu nhập đã trả đủ → trả 10 cái (120.000) thì NCC nợ cửa hàng 120.000; thu tiền ở màn Nhà cung cấp
+        var t = await ArrangeTAsync();
+        var paid = await PostAsync(t, "/api/purchases", Purchase(K001, "COMPLETED", (Ids.PTest, 50m, 12_000m)) with { PaidAmount = 600_000m });
+        Assert.True(paid.IsSuccess, $"Arrange: phiếu nhập đã thanh toán {paid.StatusCode} {paid.Body}");
+        var gr = await QueryAsync(db => db.TrxGoodsReceipts.OrderByDescending(g => g.GrId).Select(g => g.GrId).FirstAsync());
+        var ret = await ArrangeReturnAsync(t, gr, 10m);
+        var payable = await PayableAsync();
+        Assert.True(payable <= -120_000m, $"Arrange: NCC phải nợ cửa hàng ≥ 120.000, đang {payable}");
+
+        var res = await PostAsync(t, $"/api/suppliers/{Ids.Ncc01}/refunds", new CreateSupplierRefundReceiptRequest(120_000m, null, "CASH", null));
+
+        var check = new Checks(Output);
+        check.Success(res);
+        var code = res.IsSuccess ? res.Node?["voucherCode"]?.GetValue<string>() ?? res.Node?["code"]?.GetValue<string>() : null;
+        var lines = await QueryAsync(db => db.TrxFinancialTransactions
+            .Where(f => f.TxType == "SUPPLIER_REFUND" && f.PartnerId == Ids.Ncc01 && f.Status == "COMPLETED").ToListAsync());
+        Actual("Giao dịch SUPPLIER_REFUND", lines.Select(r => new { r.TxCode, r.Amount, r.ReferenceType, r.ReferenceId }));
+        check.True("Phiếu thu gắn phiếu trả 120.000",
+            lines.Any(l => l.ReferenceType == "PURCHASE_RETURN" && l.ReferenceId == ret && l.Amount == 120_000m), $"{lines.Count} dòng");
+        check.Equal("Phiếu trả: NCC đã trả", 120_000m, (await ReturnAsync(ret))?.RefundAmount);
+        check.Equal("Công nợ NCC +120.000", payable + 120_000m, await PayableAsync());
+
+        // Hủy phiếu thu ở màn NCC → phiếu trả lại còn nợ 120.000
+        var ptCode = lines.FirstOrDefault(l => l.ReferenceId == ret)?.TxCode ?? code ?? "";
+        var cancel = await PostAsync(t, $"/api/suppliers/{Ids.Ncc01}/refunds/{ptCode}/cancel", new { });
+        check.Success(cancel);
+        check.Equal("Sau hủy: NCC đã trả", 0m, (await ReturnAsync(ret))?.RefundAmount);
+        check.Equal("Sau hủy: công nợ NCC như trước", payable, await PayableAsync());
         check.Assert();
     }
 }

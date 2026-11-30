@@ -90,10 +90,14 @@ public static class SupplierDebtLedger
                                           "Trả hàng nhà cung cấp", r.PurchaseReturnId,
                                           -((r.TotalAmount ?? 0) - refundAtReturn.GetValueOrDefault(r.PurchaseReturnId)),
                                           0, r.PurchaseReturnId));
+        // 1 phiếu thu PT có thể chia vào nhiều phiếu trả (nhiều dòng cùng mã) → gộp thành 1 dòng sổ
         var refundRows = refunds
             .Where(t => !string.IsNullOrEmpty(t.TxCode))
-            .Select(t => new DebtMovement(t.PartnerId, t.TxCode!, t.TransactionDate, "SUPPLIER_REFUND", "Nhà cung cấp trả tiền",
-                                          t.ReferenceId, t.Amount ?? 0, 1, t.TxId));
+            .GroupBy(t => (t.PartnerId, Code: t.TxCode!))
+            .Select(g => new DebtMovement(g.Key.PartnerId, g.Key.Code, g.Min(t => t.TransactionDate), "SUPPLIER_REFUND",
+                                          "Nhà cung cấp trả tiền",
+                                          g.Count() == 1 ? g.First().ReferenceId : null,
+                                          g.Sum(t => t.Amount ?? 0), 1, g.Min(t => t.TxId)));
 
         // Phiếu điều chỉnh công nợ NCC (DC...): amount = nợ sau − nợ trước
         var adjustRows = (await txQuery
