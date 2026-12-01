@@ -1123,7 +1123,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         code: existing?.code || (u.isBase ? parentCode || '' : ''),
         barcode: existing?.barcode || '',
         costPrice: Math.round(cost * u.conversionRate),
-        salePrice: existing ? existing.salePrice : Math.round(price * u.conversionRate),
+        // Đơn vị cơ bản: giá bán = Giá bán của hàng (bảng giá chung, cũng là giá màn Bán hàng dùng), không lấy số chụp cũ
+        // trong variants_json. Đơn vị quy đổi giữ giá đã thiết lập riêng (Thiết lập giá cũng ghi vào đây).
+        salePrice: u.isBase ? Math.round(price) : existing ? existing.salePrice : Math.round(price * u.conversionRate),
         stock: u.isBase ? stock : Math.floor(stock / u.conversionRate),
       });
     });
@@ -1518,12 +1520,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormVariants(variants);
     const baseU = units.find((u) => u.isBase);
     if (baseU) setFormUom(baseU.name);
+    // Giá dòng đơn vị cơ bản = Giá bán của hàng
+    const basePrice = variants.find((v) => v.conversionRate === 1)?.salePrice;
+    if (basePrice !== undefined) setFormStandardPrice(Math.round(basePrice));
     if (savedToDb && editingItem) {
       // Đã lưu DB: cập nhật mốc so sánh của form và dòng trong danh sách để không phải lưu thêm lượt nữa
+      const standardPrice = basePrice !== undefined ? Math.round(basePrice) : editingItem.standardPrice;
       setEditInitialSnapshot((prev: Record<string, unknown> | null) =>
-        prev ? { ...prev, units, attributes: attrs, variants, uom: baseU?.name ?? prev.uom } : prev
+        prev ? { ...prev, units, attributes: attrs, variants, uom: baseU?.name ?? prev.uom, standardPrice } : prev
       );
-      const patch = { units, attributes: attrs, variants, uom: baseU?.name ?? editingItem.uom };
+      const patch = { units, attributes: attrs, variants, uom: baseU?.name ?? editingItem.uom, standardPrice };
       setEditingItem({ ...editingItem, ...patch });
       setGoods((prev) => prev.map((g) => (g.id === editingItem.id ? { ...g, ...patch } : g)));
     }
@@ -1549,8 +1555,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const ownRows = split.ownRows.map((r) =>
       r.code.trim() ? r : { ...r, code: r.conversionRate === 1 ? editingItem.code : nextCode() }
     );
+    // Giá dòng đơn vị cơ bản là Giá bán của hàng: sửa trong bảng thì lưu luôn (backend đồng bộ bảng giá chung)
+    const basePrice = ownRows.find((r) => r.conversionRate === 1)?.salePrice;
+    const priceChanged = basePrice !== undefined && Math.round(basePrice) !== Math.round(editingItem.standardPrice || 0);
     await productService.updateProduct(id, {
       ...(extra?.name ? { name: extra.name } : {}),
+      ...(priceChanged ? { standardPrice: Math.round(basePrice) } : {}),
       variantsJson: buildVariantsJson({
         units,
         attributes: split.ownAttributes,
@@ -4011,7 +4021,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                             </td>
                                             <td className="py-2.5 px-3 text-slate-500">{`1 ${unitName} = ${rhs}`}</td>
                                             <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                                              {(v ? v.salePrice : m.standardPrice || 0).toLocaleString('vi-VN')} đ
+                                              {/* Đơn vị cơ bản: Giá bán của hàng (bảng giá chung, giá màn Bán hàng dùng), không lấy số chụp trong variants_json;
+                                                  đơn vị quy đổi: giá đã thiết lập riêng, chưa có thì giá bán × quy đổi (giống màn Bán hàng) */}
+                                              {(rate === 1 || !v
+                                                ? m.standardPrice || 0
+                                                : v.salePrice > 0
+                                                  ? v.salePrice
+                                                  : Math.round((m.standardPrice || 0) * rate)
+                                              ).toLocaleString('vi-VN')} đ
                                             </td>
                                             <td className="py-2.5 px-3 text-right font-mono text-slate-600">
                                               {/* Giá vốn theo đơn vị = giá vốn hiện tại của hàng tại kho đang xem × quy đổi (không dùng số chụp trong variants_json) */}
@@ -5495,8 +5512,15 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 value={formatNumberWithCommas(v.salePrice)}
                                 onChange={(e) => {
                                   const raw = e.target.value.replace(/\D/g, '');
+                                  // Dòng đơn vị cơ bản của chính hàng = Giá bán của hàng: bấm Xong thì ô Giá bán đổi theo và
+                                  // lưu luôn giá bán (bảng giá chung, màn Bán hàng cùng nhận giá mới); Bỏ qua thì giữ giá cũ
                                   handleUpdateVariantRow(v.id, 'salePrice', raw === '' ? 0 : Number(raw));
                                 }}
+                                title={
+                                  isOwnRow && v.conversionRate === 1
+                                    ? 'Giá bán của hàng hóa (Bảng giá chung). Sửa ở đây là sửa giá bán của hàng.'
+                                    : undefined
+                                }
                                 className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono font-bold text-blue-700"
                               />
                             </td>
