@@ -28,6 +28,14 @@ export interface Supplier {
   branchReceiptsCount?: number;
 }
 
+/** NCC đã từng giao mặt hàng (từ phiếu nhập hoàn thành) */
+export interface SupplierProductLink {
+  partnerId: number;
+  productId: number;
+  receiptCount: number;
+  lastReceivedDate: string | null;
+}
+
 export interface SupplierRecentReceipt {
   receiptId: number;
   receiptNumber: string;

@@ -72,16 +72,27 @@ const TONE: Record<DocView['statusTone'], string> = {
   slate: 'bg-slate-100 text-slate-600',
 };
 
-const ITEM_COLS = { code: { key: 'code', label: 'Mã hàng', align: 'left' }, name: { key: 'name', label: 'Tên hàng', align: 'left' } } as const;
+// ĐVT đặt ngay sau tên hàng ở mọi loại chứng từ (nhận xét Hội đồng: số lượng phải kèm đơn vị tính)
+const ITEM_COLS = {
+  code: { key: 'code', label: 'Mã hàng', align: 'left' },
+  name: { key: 'name', label: 'Tên hàng', align: 'left' },
+  unit: { key: 'unit', label: 'ĐVT', align: 'left' },
+} as const;
 
 /** Tải chứng từ theo loại tham chiếu của dòng thẻ kho và quy về 1 dạng hiển thị chung */
 async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
   const type = ref.referenceType.toUpperCase();
 
   if (type === 'GOODS_RECEIPT') {
+    // Cùng các trường với chi tiết phiếu ở màn Nhập hàng (PurchasesScreen): trước đây popup thiếu ĐVT, SL giao/lỗi,
+    // điện thoại NCC, hình thức thanh toán, mã đặt hàng nhập, trả hàng nhập, cần trả NCC → nhìn như 2 phiếu khác nhau.
     const d = await purchaseService.getPurchaseById(ref.documentId);
     const goods = d.totalGoodsAmount ?? d.items.reduce((s, i) => s + i.totalPrice, 0);
     const status = { DRAFT: ['Phiếu tạm', 'amber'], COMPLETED: ['Đã nhập hàng', 'green'], CANCELLED: ['Đã hủy', 'red'] }[d.status] ?? [d.status, 'slate'];
+    const isCompleted = d.status === 'COMPLETED';
+    const isCancelled = d.status === 'CANCELLED';
+    const poCode = d.externalPoNumber?.trim();
+    const returnOffset = d.returnOffsetAmount ?? 0;
     return {
       title: 'Phiếu nhập hàng',
       code: d.grCode,
@@ -90,35 +101,58 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
       branch: d.warehouseName,
       info: [
         { label: 'Người nhập', value: d.receivedByName },
-        { label: 'Ngày nhập', value: dateTime(d.receivedDate) },
+        { label: 'Thời gian nhập', value: dateTime(d.receivedDate) },
+        { label: 'Kho nhập', value: d.warehouseName },
         {
-          label: 'Tên NCC',
+          label: 'Nhà cung cấp',
           value: d.partnerCode ? `${d.partnerName} (${d.partnerCode})` : d.partnerName,
           highlight: true,
           href: d.partnerCode ? documentLinkHref('/suppliers', { code: d.partnerCode, id: d.partnerId }) : undefined,
         },
+        { label: 'Điện thoại', value: d.partnerPhone ?? '' },
+        {
+          label: 'Hình thức',
+          value: d.paymentMethod ? (d.paymentMethod === 'CASH' ? 'Tiền mặt' : 'Chuyển khoản') : '',
+        },
+        {
+          label: 'Mã đặt hàng',
+          value: poCode ?? '',
+          highlight: Boolean(poCode),
+          href: poCode && /^PDN\d+$/.test(poCode) ? documentLinkHref('/purchase-orders', { code: poCode, id: d.purchaseOrderId ?? null }) : undefined,
+        },
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
-        { key: 'qty', label: 'Số lượng', align: 'right' },
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
+        { key: 'delivered', label: 'SL giao', align: 'right' },
+        { key: 'defect', label: 'SL lỗi', align: 'right' },
+        { key: 'qty', label: 'SL nhập kho', align: 'right' },
         { key: 'unitPrice', label: 'Đơn giá', align: 'right' },
         { key: 'discount', label: 'Giảm giá', align: 'right' },
         { key: 'price', label: 'Giá nhập', align: 'right' },
         { key: 'total', label: 'Thành tiền', align: 'right' },
       ],
       rows: d.items.map((i) => {
-        const disc = i.unitPrice * ((i.discountPercent || 0) / 100);
+        // Giảm giá / giá nhập làm tròn đồng như PurchasesScreen (lineDiscountPerUnit / lineImportPrice)
+        const disc = Math.round(i.unitPrice * (Math.min(Math.max(i.discountPercent || 0, 0), 100) / 100));
+        const defect = i.defectQuantity ?? 0;
         return {
-          code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.quantity), unitPrice: money(i.unitPrice),
-          discount: disc > 0 ? money(disc) : '', price: money(i.unitPrice - disc), total: money(i.totalPrice),
+          code: i.productCode, productId: i.productId, name: i.productName, unit: i.unit || 'Cái',
+          delivered: qtyFmt(i.quantity + defect), defect: qtyFmt(defect), qty: qtyFmt(i.quantity),
+          unitPrice: money(i.unitPrice), discount: money(disc), price: money(i.unitPrice - disc), total: money(i.totalPrice),
         };
       }),
       totals: [
         { label: 'Số lượng mặt hàng', value: String(d.items.length) },
-        { label: `Tổng tiền hàng (${qtyFmt(d.items.reduce((s, i) => s + i.quantity, 0))})`, value: money(goods) },
+        { label: 'Tổng tiền hàng', value: money(goods) },
         { label: 'Giảm giá', value: money(d.discountAmount ?? 0) },
         { label: 'Tổng cộng', value: money(d.totalAmount), strong: true },
         { label: 'Tiền đã trả NCC', value: money(d.paidAmount) },
+        ...(!isCancelled && returnOffset > 0 ? [{ label: 'Trả hàng nhập (trừ công nợ)', value: money(returnOffset) }] : []),
+        { label: 'Cần trả NCC', value: money(isCancelled ? 0 : d.debtAmount), strong: true },
+        // Khớp cột "Giá trị" của dòng phiếu này ở sổ Nợ cần trả nhà cung cấp
+        ...(isCompleted
+          ? [{ label: 'Ghi vào công nợ NCC lúc nhập', value: money(d.totalAmount - (d.paidAtReceiptAmount ?? 0)) }]
+          : []),
       ],
       notes: d.notes,
       openHref: documentLinkHref('/purchases', {
@@ -150,14 +184,14 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
           : []),
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'qty', label: 'Số lượng', align: 'right' },
         { key: 'importPrice', label: 'Giá nhập', align: 'right' },
         { key: 'returnPrice', label: 'Giá trả lại', align: 'right' },
         { key: 'total', label: 'Thành tiền', align: 'right' },
       ],
       rows: d.items.map((i) => ({
-        code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.quantity),
+        code: i.productCode, productId: i.productId, name: i.productName, unit: i.unit, qty: qtyFmt(i.quantity),
         importPrice: money(i.importPrice), returnPrice: money(i.returnPrice), total: money(i.totalPrice),
       })),
       totals: [
@@ -192,14 +226,14 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
         { label: 'Ngày nhận', value: dateTime(d.receivedDate) },
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'qty', label: 'SL chuyển', align: 'right' },
         { key: 'received', label: 'SL nhận', align: 'right' },
         { key: 'price', label: 'Giá chuyển', align: 'right' },
         { key: 'total', label: 'Thành tiền', align: 'right' },
       ],
       rows: d.items.map((i) => ({
-        code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.transferQuantity),
+        code: i.productCode, productId: i.productId, name: i.productName, unit: i.unitName, qty: qtyFmt(i.transferQuantity),
         received: qtyFmt(i.receivedQuantity ?? null), price: money(i.transferPrice), total: money(i.lineTotal),
       })),
       totals: [
@@ -233,13 +267,13 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
         { label: 'Ngày xuất hủy', value: dateTime(s.disposalDate) },
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'qty', label: 'SL hủy', align: 'right' },
         { key: 'cost', label: 'Giá vốn', align: 'right' },
         { key: 'value', label: 'Giá trị hủy', align: 'right' },
       ],
       rows: d.items.map((i) => ({
-        code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.quantity),
+        code: i.productCode, productId: i.productId, name: i.productName, unit: i.unit, qty: qtyFmt(i.quantity),
         cost: formatCost(i.unitCost), value: money(i.value),
       })),
       totals: [
@@ -270,14 +304,14 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
         { label: 'Ngày cân bằng', value: dateTime(s.balancedDate) },
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'system', label: 'Tồn kho', align: 'right' },
         { key: 'actual', label: 'Thực tế', align: 'right' },
         { key: 'diff', label: 'SL lệch', align: 'right' },
         { key: 'diffValue', label: 'Giá trị lệch', align: 'right' },
       ],
       rows: d.items.map((i) => ({
-        code: i.productCode, productId: i.productId, name: i.productName, system: qtyFmt(i.systemQty), actual: qtyFmt(i.actualQty),
+        code: i.productCode, productId: i.productId, name: i.productName, unit: i.unit, system: qtyFmt(i.systemQty), actual: qtyFmt(i.actualQty),
         diff: qtyFmt(i.discrepancy), diffValue: money(i.discrepancyValue),
       })),
       totals: [
@@ -317,7 +351,7 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
         },
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'qty', label: 'Số lượng', align: 'right' },
         { key: 'unitPrice', label: 'Đơn giá', align: 'right' },
         { key: 'discount', label: 'Giảm giá', align: 'right' },
@@ -325,7 +359,7 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
         { key: 'total', label: 'Thành tiền', align: 'right' },
       ],
       rows: d.items.map((i) => ({
-        code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.quantity), unitPrice: money(i.originalPrice),
+        code: i.productCode, productId: i.productId, name: i.productName, unit: i.unitName, qty: qtyFmt(i.quantity), unitPrice: money(i.originalPrice),
         discount: i.discountAmount > 0 ? money(i.discountAmount) : '', price: money(i.unitPrice), total: money(i.lineTotal),
       })),
       totals: [
@@ -370,14 +404,14 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
           : { label: 'Hóa đơn', value: 'Trả nhanh' },
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'qty', label: 'SL trả', align: 'right' },
         { key: 'salePrice', label: 'Giá bán', align: 'right' },
         { key: 'returnPrice', label: 'Giá nhập lại', align: 'right' },
         { key: 'total', label: 'Thành tiền', align: 'right' },
       ],
       rows: d.items.map((i) => ({
-        code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.quantity),
+        code: i.productCode, productId: i.productId, name: i.productName, unit: i.unit, qty: qtyFmt(i.quantity),
         salePrice: money(i.salePrice), returnPrice: money(i.returnPrice), total: money(i.lineTotal),
       })),
       totals: [
@@ -421,7 +455,7 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
         ...(d.mergedIntoCode ? [{ label: 'Đã gộp vào', value: d.mergedIntoCode, highlight: true }] : []),
       ],
       columns: [
-        ITEM_COLS.code, ITEM_COLS.name,
+        ITEM_COLS.code, ITEM_COLS.name, ITEM_COLS.unit,
         { key: 'qty', label: 'SL đặt', align: 'right' },
         { key: 'received', label: 'Đã nhập', align: 'right' },
         { key: 'unitPrice', label: 'Đơn giá', align: 'right' },
@@ -431,7 +465,7 @@ async function loadDocument(ref: StockCardDocumentRef): Promise<DocView> {
       rows: d.items.map((i) => {
         const disc = i.unitPrice * ((i.discountPercent || 0) / 100);
         return {
-          code: i.productCode, productId: i.productId, name: i.productName, qty: qtyFmt(i.orderedQty),
+          code: i.productCode, productId: i.productId, name: i.productName, unit: i.unit, qty: qtyFmt(i.orderedQty),
           received: qtyFmt(i.receivedQty), unitPrice: money(i.unitPrice), discount: disc > 0 ? money(disc) : '',
           total: money(i.lineTotal),
         };

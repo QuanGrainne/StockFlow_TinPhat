@@ -1,10 +1,17 @@
 using Microsoft.EntityFrameworkCore;
+using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.PurchaseOrders.DTOs;
 using StockFlow.Application.Features.Purchases.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.PurchaseOrders.Helpers;
+
+/// <summary>1 dòng phiếu nhập cần đối chiếu với phiếu đặt: SL giao = SL nhập kho + SL lỗi; giá null = không kiểm giá.</summary>
+public record ReceiptLineCheck(int ProductId, decimal AcceptedQty, decimal DefectQty, decimal? UnitPrice = null, decimal? DiscountPercent = null)
+{
+    public decimal DeliveredQty => AcceptedQty + DefectQty;
+}
 
 public static class PurchaseOrderHelper
 {
@@ -41,6 +48,9 @@ public static class PurchaseOrderHelper
         if (items == null || items.Count == 0) return "Phiếu đặt hàng nhập phải có ít nhất 1 mặt hàng.";
         if (items.Any(i => i.Quantity <= 0)) return "Số lượng đặt phải lớn hơn 0.";
         if (items.Any(i => i.UnitPrice < 0)) return "Đơn giá không được âm.";
+        // Tổng tiền lớn: trước đây vượt cột numeric(18,2) → lỗi 500; nay báo rõ giới hạn
+        if (!MoneyLimits.TotalIsWithin(items.Select(i => (i.Quantity, i.UnitPrice))))
+            return MoneyLimits.TotalTooLargeMessage("phiếu đặt hàng nhập");
         if (items.GroupBy(i => i.ProductId).Any(g => g.Count() > 1)) return "Một mặt hàng chỉ được xuất hiện 1 dòng trong phiếu.";
         return null;
     }
@@ -118,6 +128,85 @@ public static class PurchaseOrderHelper
             .GroupBy(i => i.ProductId)
             .Select(g => new { g.Key, Qty = g.Sum(i => i.OrderedQty) })
             .ToDictionaryAsync(x => x.Key, x => x.Qty, ct);
+    }
+
+    /// <summary>
+    /// Kiểm tra dòng phiếu nhập theo phiếu đặt. Phiếu nhập theo phiếu đặt không được tự đổi nội dung đặt hàng:
+    /// - Chỉ nhập mặt hàng có trong phiếu đặt.
+    /// - Đơn giá / % giảm giá dòng phải đúng như phiếu đặt.
+    /// - SL còn phải nhập = SL đặt − SL đã nhập kho ở các phiếu nhập hoàn thành khác.
+    ///   + SL nhập kho không vượt SL còn phải nhập (tổng nhập kho không vượt SL đặt).
+    ///   + SL giao (SL nhập kho + SL lỗi) không vượt SL còn phải nhập. Riêng khi sửa / hoàn thành phiếu đã có:
+    ///     được giữ SL giao cũ (sau đó NCC đã giao bù hàng lỗi ở phiếu khác làm SL còn phải nhập giảm), chỉ chặn tăng thêm.
+    /// Muốn thêm hàng / đổi giá / nhận nhiều hơn thì sửa phiếu đặt trước.
+    /// <paramref name="currentLines"/>: các dòng đang lưu của phiếu nhập đang sửa / hoàn thành (null khi tạo mới) —
+    /// mặt hàng hoặc giá đã có sẵn trên phiếu (dữ liệu cũ trước khi có ràng buộc này) vẫn được giữ.
+    /// Dòng có <c>UnitPrice</c> null thì bỏ qua kiểm giá (dùng khi hoàn thành phiếu tạm đã kiểm lúc lưu).
+    /// Trả về thông báo lỗi hoặc null nếu hợp lệ.
+    /// </summary>
+    public static async Task<string?> ValidateReceiptLinesAsync(
+        IStockFlowDbContext context,
+        int poId,
+        string? poCode,
+        IReadOnlyCollection<ReceiptLineCheck> lines,
+        int? excludeGrId,
+        IReadOnlyCollection<DtlGoodsReceiptItem>? currentLines,
+        CancellationToken ct)
+    {
+        var orderItems = await context.DtlPurchaseOrderItems.AsNoTracking()
+            .Include(i => i.Product)
+            .Where(i => i.PoId == poId)
+            .ToListAsync(ct);
+        var orderByProduct = orderItems.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => g.First());
+        var orderedQty = orderItems.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => g.Sum(i => i.OrderedQty));
+
+        // SL đã nhập kho theo phiếu đặt ở các phiếu nhập hoàn thành khác (không tính phiếu đang sửa)
+        var receivedLines = await context.DtlGoodsReceiptItems.AsNoTracking()
+            .Where(i => i.Gr.PurchaseOrderId == poId && i.Gr.Status == "COMPLETED"
+                        && (!excludeGrId.HasValue || i.GrId != excludeGrId.Value))
+            .ToListAsync(ct);
+        var received = receivedLines.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => g.Sum(PurchaseStockOps.Quantity));
+
+        var keptProducts = currentLines?.Select(l => l.ProductId).ToHashSet() ?? new HashSet<int>();
+        var code = string.IsNullOrWhiteSpace(poCode) ? $"#{poId}" : poCode;
+
+        foreach (var group in lines.GroupBy(l => l.ProductId))
+        {
+            if (!orderByProduct.TryGetValue(group.Key, out var orderLine))
+            {
+                if (keptProducts.Contains(group.Key)) continue; // dòng cũ ngoài phiếu đặt: giữ nguyên
+                return $"Mặt hàng ID #{group.Key} không có trong phiếu đặt hàng nhập {code}. Muốn nhập thêm hàng, vui lòng sửa phiếu đặt trước.";
+            }
+            var productCode = orderLine.Product?.ProductCode ?? $"ID #{group.Key}";
+
+            foreach (var line in group.Where(l => l.UnitPrice.HasValue))
+            {
+                var priceMatchesOrder = Math.Abs(line.UnitPrice!.Value - orderLine.UnitPrice) <= 0.01m
+                    && Math.Abs((line.DiscountPercent ?? 0) - orderLine.DiscountPercent) <= 0.01m;
+                var priceMatchesCurrent = currentLines != null && currentLines.Any(c => c.ProductId == group.Key
+                    && Math.Abs((c.UnitPrice ?? 0) - line.UnitPrice.Value) <= 0.01m
+                    && Math.Abs((c.DiscountPercent ?? 0) - (line.DiscountPercent ?? 0)) <= 0.01m);
+                if (!priceMatchesOrder && !priceMatchesCurrent)
+                {
+                    return $"Đơn giá / giảm giá của {productCode} phải theo phiếu đặt hàng nhập {code}. Muốn đổi giá, vui lòng sửa phiếu đặt trước.";
+                }
+            }
+
+            var accepted = group.Sum(l => l.AcceptedQty);
+            var delivered = group.Sum(l => l.DeliveredQty);
+            var remaining = Math.Max(0, orderedQty[group.Key] - received.GetValueOrDefault(group.Key));
+            if (accepted > remaining)
+            {
+                return $"SL nhập kho của {productCode} ({accepted:0.##}) vượt SL còn phải nhập theo phiếu đặt {code} ({remaining:0.##}). Muốn nhận thêm, vui lòng sửa phiếu đặt trước.";
+            }
+            var oldDelivered = currentLines?.Where(c => c.ProductId == group.Key)
+                .Sum(c => PurchaseStockOps.Quantity(c) + (c.DefectiveQty ?? 0)) ?? 0;
+            if (delivered > remaining && delivered > oldDelivered)
+            {
+                return $"SL giao của {productCode} ({delivered:0.##}) vượt SL còn phải nhập theo phiếu đặt {code} ({remaining:0.##}). Muốn nhận thêm, vui lòng sửa phiếu đặt trước.";
+            }
+        }
+        return null;
     }
 
     public static void ReplaceItems(IStockFlowDbContext context, TrxPurchaseOrder po, List<PurchaseOrderItemRequest> items)

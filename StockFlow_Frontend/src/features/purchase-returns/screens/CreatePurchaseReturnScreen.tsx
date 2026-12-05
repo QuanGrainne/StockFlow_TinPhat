@@ -117,6 +117,9 @@ export default function CreatePurchaseReturnScreen() {
   const [refundAmount, setRefundAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [notes, setNotes] = useState('');
+  // Trả hàng lỗi bắt buộc ghi chú: tô đỏ ô ghi chú khi bấm lưu mà còn trống
+  const [notesError, setNotesError] = useState(false);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -409,6 +412,14 @@ export default function CreatePurchaseReturnScreen() {
     }
     if (!effectiveWarehouseId) {
       showToast('Vui lòng chọn kho làm việc', 'warning');
+      return false;
+    }
+    // Trả hàng lỗi: bắt buộc ghi chú lý do / tình trạng lỗi (máy chủ cũng kiểm)
+    if (isDefect && !notes.trim()) {
+      setNotesError(true);
+      setIsSidebarCollapsed(false);
+      showToast('Vui lòng ghi chú lý do / tình trạng hàng lỗi trước khi lưu', 'warning');
+      setTimeout(() => notesRef.current?.focus(), 0);
       return false;
     }
     return true;
@@ -975,13 +986,28 @@ export default function CreatePurchaseReturnScreen() {
               </>
               )}
 
+              {isDefect && (
+                <label htmlFor="defect-notes" className="block -mb-2 text-[12px] font-semibold text-[#15171a]">
+                  Lý do / tình trạng lỗi <span className="text-[#fb2c36]">*</span>
+                </label>
+              )}
               <textarea
+                id="defect-notes"
+                ref={notesRef}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú"
+                onChange={(e) => {
+                  setNotes(e.target.value);
+                  if (e.target.value.trim()) setNotesError(false);
+                }}
+                placeholder={isDefect ? 'Bắt buộc: VD móp méo 2 cuộn, sai quy cách, hỏng khi vận chuyển...' : 'Ghi chú'}
                 rows={3}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
+                className={`w-full p-2.5 rounded-[8px] border placeholder-[#677484] focus:outline-none resize-none bg-white ${
+                  notesError ? 'border-[#fb2c36] focus:border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
+                }`}
               />
+              {notesError && (
+                <div className="-mt-2 text-[11px] text-[#fb2c36]">Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi.</div>
+              )}
             </div>
 
             <div className="p-4 grid grid-cols-2 gap-3">

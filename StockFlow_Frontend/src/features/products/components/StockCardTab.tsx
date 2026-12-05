@@ -20,6 +20,8 @@ interface StockCardTabProps {
   productId?: number;
   productCode: string;
   productName: string;
+  /** ĐVT cơ bản của hàng: thẻ kho ghi SL theo đơn vị này → hiện cạnh số lượng (VD "+5 Ống", tồn "120 Ống") */
+  unitName?: string;
   /** Các chi nhánh người dùng được xem */
   warehouses: StockCardWarehouseOption[];
   /** Chi nhánh mở mặc định (chi nhánh đang làm việc) */
@@ -53,10 +55,12 @@ export function StockCardTab({
   productId,
   productCode,
   productName,
+  unitName,
   warehouses,
   defaultWarehouseId,
   canViewCost,
 }: StockCardTabProps) {
+  const unit = unitName?.trim() || 'Cái';
   const [warehouseId, setWarehouseId] = useState<number | undefined>(
     defaultWarehouseId ?? warehouses[0]?.warehouseId
   );
@@ -93,7 +97,7 @@ export function StockCardTab({
   const warehouseName = warehouses.find((w) => w.warehouseId === warehouseId)?.name ?? '';
 
   const handleExport = () => {
-    const header = ['Chứng từ', 'Thời gian', 'Loại giao dịch', 'Giá GD', ...(canViewCost ? ['Giá vốn'] : []), 'Số lượng', 'Tồn cuối', 'Đối tác'];
+    const header = ['Chứng từ', 'Thời gian', 'Loại giao dịch', 'Giá GD', ...(canViewCost ? ['Giá vốn'] : []), 'Số lượng', 'Tồn cuối', 'ĐVT', 'Đối tác'];
     const body = rows.map((r) => [
       r.documentCode,
       fmtDateTime(r.transactionDate),
@@ -102,17 +106,18 @@ export function StockCardTab({
       ...(canViewCost ? [r.unitCost ?? ''] : []),
       r.quantity,
       r.endingBalance,
+      unit,
       r.partnerName ?? '',
     ]);
     const aoa = [
       [`THẺ KHO – ${productCode} – ${productName}`],
-      [`Chi nhánh: ${warehouseName}`],
+      [`Chi nhánh: ${warehouseName} – Đơn vị tính: ${unit}`],
       [],
       header,
       ...body,
     ];
     const ws = XLSX.utils.aoa_to_sheet(aoa);
-    ws['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 22 }, { wch: 14 }, ...(canViewCost ? [{ wch: 14 }] : []), { wch: 10 }, { wch: 10 }, { wch: 28 }];
+    ws['!cols'] = [{ wch: 14 }, { wch: 18 }, { wch: 22 }, { wch: 14 }, ...(canViewCost ? [{ wch: 14 }] : []), { wch: 10 }, { wch: 10 }, { wch: 10 }, { wch: 28 }];
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'The kho');
     XLSX.writeFile(wb, `TheKho_${productCode}_${warehouseName.replace(/\s+/g, '')}.xlsx`);
@@ -133,7 +138,8 @@ export function StockCardTab({
       {/* Chọn chi nhánh */}
       <div className="px-4 py-2.5 border-b border-slate-200 flex items-center justify-between gap-3">
         <div className="text-xs text-slate-500">
-          Lịch sử biến động số lượng và giá vốn, giao dịch mới nhất ở trên cùng.
+          Lịch sử biến động số lượng và giá vốn, giao dịch mới nhất ở trên cùng. Số lượng tính theo đơn vị cơ bản:{' '}
+          <b className="text-slate-700">{unit}</b>.
         </div>
         <label className="flex items-center gap-1.5 text-xs text-slate-600 shrink-0">
           <Warehouse size={13} className="text-slate-500" />
@@ -168,8 +174,8 @@ export function StockCardTab({
                 </span>
               </th>
               {canViewCost && <th className="py-2.5 px-3 text-right">Giá vốn</th>}
-              <th className="py-2.5 px-3 text-right">Số lượng</th>
-              <th className="py-2.5 px-3 text-right">Tồn cuối</th>
+              <th className="py-2.5 px-3 text-right" title={`Số lượng tăng (+) / giảm (−) theo đơn vị ${unit}`}>Số lượng</th>
+              <th className="py-2.5 px-3 text-right" title={`Tồn sau giao dịch, đơn vị ${unit}`}>Tồn cuối</th>
               <th className="py-2.5 px-3">Đối tác</th>
             </tr>
           </thead>
@@ -217,14 +223,15 @@ export function StockCardTab({
                   <td className="py-2.5 px-3 text-right text-slate-800">{fmtNumber(r.transactionPrice)}</td>
                   {canViewCost && <td className="py-2.5 px-3 text-right text-slate-800">{formatCost(r.unitCost)}</td>}
                   <td
-                    className={`py-2.5 px-3 text-right font-medium ${
+                    className={`py-2.5 px-3 text-right font-medium whitespace-nowrap ${
                       r.quantity > 0 ? 'text-emerald-600' : r.quantity < 0 ? 'text-rose-600' : 'text-slate-800'
                     }`}
                   >
-                    {fmtQty(r.quantity)}
+                    {fmtQty(r.quantity)} <span className="font-normal">{unit}</span>
                   </td>
-                  <td className="py-2.5 px-3 text-right font-semibold text-slate-900">
-                    {r.endingBalance.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}
+                  <td className="py-2.5 px-3 text-right font-semibold text-slate-900 whitespace-nowrap">
+                    {r.endingBalance.toLocaleString('vi-VN', { maximumFractionDigits: 2 })}{' '}
+                    <span className="font-normal text-slate-600">{unit}</span>
                   </td>
                   <td className="py-2.5 px-3 text-slate-700">{r.partnerName ?? ''}</td>
                 </tr>

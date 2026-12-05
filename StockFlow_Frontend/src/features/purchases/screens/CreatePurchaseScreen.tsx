@@ -41,6 +41,7 @@ import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddS
 import { AddFromCategoryPopover } from '@/features/purchases/components/AddFromCategoryPopover';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { formatCost } from '@/lib/utils/cost';
+import { documentAmountError } from '@/lib/utils/money';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import * as XLSX from 'xlsx';
@@ -74,8 +75,18 @@ export interface CreatePurchaseItemRow {
   lineTotal: number;
   notes?: string;
   lotNumber?: string;
-  /** SL lỗi khi nhận hàng (chỉ phiếu nhập): không vào tồn kho, không tính tiền — cột Số lượng là SL đạt */
+  /**
+   * Phiếu nhập: quantity = SL nhập kho (vào tồn, tính tiền), defectQuantity = SL lỗi (trả lại NCC,
+   * không vào tồn, không tính tiền). SL giao (NCC giao tới) = SL nhập kho + SL lỗi.
+   */
   defectQuantity?: number;
+  /** Nhập theo phiếu đặt: SL còn phải nhập (SL đặt − SL đã nhập kho ở các lần nhập khác); SL nhập kho không được vượt số này */
+  remainingQty?: number;
+  /**
+   * SL giao tối đa: tạo mới = remainingQty; sửa phiếu đã có = max(remainingQty, SL giao cũ)
+   * (sau đó NCC giao bù hàng lỗi ở phiếu khác làm SL còn phải nhập giảm, phiếu cũ vẫn giữ được SL giao của nó).
+   */
+  maxDeliveredQty?: number;
   /**
    * Chọn đơn vị khi nhập liệu (VD nhập theo thùng): units = đơn vị của hàng, rate = hệ số đơn vị đang chọn.
    * Trên màn hình SL / đơn giá / giảm giá / tồn / giá vốn / giá bán theo đơn vị đang chọn;
@@ -150,8 +161,16 @@ const toBasePrice = (row: CreatePurchaseItemRow, price: number) => Math.round((p
 
 const COPY_CODE_PREFIX = 'Copy_';
 
-/** Dòng phiếu từ dòng phiếu đặt hàng nhập (bổ sung tồn / giá vốn / ảnh từ danh mục) */
-function buildRowFromOrderItem(it: PurchaseOrderItem, quantity: number, prod?: BackendProduct): CreatePurchaseItemRow {
+/**
+ * Dòng phiếu từ dòng phiếu đặt hàng nhập (bổ sung tồn / giá vốn / ảnh từ danh mục).
+ * remainingQty: chỉ truyền khi nhập theo phiếu đặt (giới hạn SL giao).
+ */
+function buildRowFromOrderItem(
+  it: PurchaseOrderItem,
+  quantity: number,
+  prod?: BackendProduct,
+  remainingQty?: number
+): CreatePurchaseItemRow {
   const percent = it.discountPercent || 0;
   return recalcRow({
     productId: it.productId,
@@ -164,13 +183,18 @@ function buildRowFromOrderItem(it: PurchaseOrderItem, quantity: number, prod?: B
     imageUrl: prod?.imageUrl ?? null,
     categoryName: prod?.categoryName,
     quantity,
-    unitPrice: Math.round(it.unitPrice),
+    // Nhập theo phiếu đặt: giữ đúng đơn giá đặt (máy chủ đối chiếu với phiếu đặt); sửa phiếu đặt thì làm tròn về đồng như cũ
+    unitPrice: remainingQty !== undefined ? it.unitPrice : Math.round(it.unitPrice),
     discountType: 'PERCENT',
     discountValue: percent,
     discountPercent: percent,
     lineTotal: 0,
+    remainingQty,
+    maxDeliveredQty: remainingQty,
   });
 }
+
+const formatQty = (n: number) => (n || 0).toLocaleString('vi-VN');
 
 interface CreatePurchaseScreenProps {
   /** receipt = phiếu nhập hàng (mặc định); order = phiếu đặt hàng nhập (không nhập kho, không thanh toán) */
@@ -275,8 +299,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [orderOriginalStatus, setOrderOriginalStatus] = useState<'DRAFT' | 'ORDERED' | null>(null);
   // Phiếu nhập theo phiếu đặt hàng nhập
   const [linkedPo, setLinkedPo] = useState<{ id: number; code: string; orderDate?: string | null; version?: number } | null>(null);
-  // Nhập theo phiếu đặt: SL còn phải nhập từng mặt hàng (SL đặt − SL đạt đã nhập) → cảnh báo nhập vượt
-  const [poRemaining, setPoRemaining] = useState<Map<number, number> | null>(null);
+  // Phiếu nhập theo phiếu đặt (tạo mới ?po= hoặc sửa phiếu nhập có liên kết): mã phiếu đặt.
+  // Khi có: không thêm/xoá hàng, không sửa đơn giá / giảm giá; SL giao ≤ SL còn phải nhập.
+  // Muốn đổi thì quay về sửa phiếu đặt rồi nhập lại.
+  const [lockedPoCode, setLockedPoCode] = useState<string | null>(null);
+  const isPoLocked = !isOrder && lockedPoCode !== null;
   // Kho cố định theo phiếu nguồn (sửa phiếu đặt / nhập theo phiếu đặt), không theo kho làm việc
   const [fixedWarehouse, setFixedWarehouse] = useState<{ id: number; name: string } | null>(null);
 
@@ -298,8 +325,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       ...(columns.stock ? ([['90px', 90]] as [string, number][]) : []),
       ...(columns.costPrice ? ([['100px', 100]] as [string, number][]) : []),
       ...(columns.salePrice ? ([['100px', 100]] as [string, number][]) : []),
-      ['90px', 90], // Số lượng (phiếu đặt) / SL thực nhận (phiếu nhập)
-      ...(isOrder ? [] : ([['80px', 80]] as [string, number][])), // SL lỗi
+      ...(isPoLocked ? ([['90px', 90]] as [string, number][]) : []), // Còn phải nhập (nhập theo phiếu đặt)
+      ['90px', 90], // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
+      ...(isOrder ? [] : ([['80px', 80], ['90px', 90]] as [string, number][])), // SL lỗi, SL nhập kho
       ['110px', 110], // Đơn giá
       ['90px', 90], // Giảm giá
       ['140px', 140], // Thành tiền (đủ cho 999.999.999.999; số dài hơn thu nhỏ chữ)
@@ -308,7 +336,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       gridTemplate: cols.map((c) => c[0]).join(' '),
       tableMinWidth: cols.reduce((sum, c) => sum + c[1], 24),
     };
-  }, [columns, isOrder]);
+  }, [columns, isOrder, isPoLocked]);
 
   // ─── Search & Suggestions State ─────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState('');
@@ -326,8 +354,6 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     isOpen: boolean;
     title: string;
     message: string;
-    /** Cảnh báo cần người dùng xác nhận (vd nhập vượt SL còn lại của phiếu đặt) */
-    warnings?: string[];
     onConfirm: () => void;
   } | null>(null);
 
@@ -351,14 +377,60 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     loadSuppliers();
   }, []);
 
-  // Filtered suppliers for searchable select
+  // ─── NCC – mặt hàng NCC đã từng giao (phiếu nhập hoàn thành) → tránh chọn nhầm NCC ───
+  // partnerId → tập productId. NCC mới / hàng mới chưa có lịch sử: chỉ xếp sau, không chặn chọn.
+  const [supplierProducts, setSupplierProducts] = useState<Map<number, Set<number>>>(new Map());
+  useEffect(() => {
+    supplierService
+      .getProductLinks()
+      .then((links) => {
+        const m = new Map<number, Set<number>>();
+        links.forEach((l) => {
+          const set = m.get(l.partnerId) ?? new Set<number>();
+          set.add(l.productId);
+          m.set(l.partnerId, set);
+        });
+        setSupplierProducts(m);
+      })
+      .catch(() => undefined); // thiếu dữ liệu gợi ý thì danh sách NCC giữ thứ tự cũ
+  }, []);
+
+  /** Số mặt hàng (khác nhau) trong phiếu mà NCC đã từng giao */
+  const suppliedCountOf = (supplierId: string | number): number => {
+    const set = supplierProducts.get(Number(supplierId));
+    if (!set) return 0;
+    return new Set(items.filter((it) => set.has(it.productId)).map((it) => it.productId)).size;
+  };
+  const distinctItemCount = new Set(items.map((it) => it.productId)).size;
+
+  // Filtered suppliers for searchable select: NCC đã giao nhiều mặt hàng trong phiếu nhất lên đầu
   const filteredSuppliers = useMemo(() => {
     const kw = supplierSearchKeyword.trim().toLowerCase();
-    if (!kw) return suppliers.slice(0, 15);
-    return suppliers.filter(
-      (s) => s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw)
-    ).slice(0, 15);
-  }, [suppliers, supplierSearchKeyword]);
+    const matched = kw
+      ? suppliers.filter((s) => s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw))
+      : suppliers;
+    if (items.length === 0 || supplierProducts.size === 0) return matched.slice(0, 15);
+    const count = (s: Supplier) => {
+      const set = supplierProducts.get(Number(s.id));
+      return set ? new Set(items.filter((it) => set.has(it.productId)).map((it) => it.productId)).size : 0;
+    };
+    return [...matched].sort((a, b) => count(b) - count(a)).slice(0, 15);
+  }, [suppliers, supplierSearchKeyword, items, supplierProducts]);
+
+  /** Hàng trong phiếu mà NCC đang chọn chưa từng giao (để cảnh báo chọn nhầm NCC) */
+  const notSuppliedBySelected = useMemo(() => {
+    if (!selectedSupplier || items.length === 0) return [];
+    const set = supplierProducts.get(Number(selectedSupplier.id));
+    return items.filter((it) => !set?.has(it.productId));
+  }, [selectedSupplier, items, supplierProducts]);
+
+  // Ô tìm hàng: đã chọn NCC thì hàng NCC đó từng giao lên đầu
+  const sortedSearchResults = useMemo(() => {
+    const set = selectedSupplier ? supplierProducts.get(Number(selectedSupplier.id)) : undefined;
+    if (!set) return searchResults;
+    return [...searchResults].sort((a, b) => Number(set.has(b.productId)) - Number(set.has(a.productId)));
+  }, [searchResults, selectedSupplier, supplierProducts]);
+  const selectedSupplierProducts = selectedSupplier ? supplierProducts.get(Number(selectedSupplier.id)) : undefined;
 
   // Click outside supplier dropdown
   useEffect(() => {
@@ -428,8 +500,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
             } catch {
               // thiếu thông tin phụ thì vẫn hiển thị phiếu
             }
-            setItems(
-              detail.items.map((it) => {
+            let rows: CreatePurchaseItemRow[] = detail.items.map((it) => {
                 const lineTotal = it.quantity * it.unitPrice * (1 - (it.discountPercent || 0) / 100);
                 const prod = productMap.get(it.productId);
                 // Phiếu chỉ lưu % giảm của dòng → quy về giảm giá VND trên 1 SP (như lúc nhập, VD 10.000)
@@ -456,8 +527,48 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                   lineTotal,
                   lotNumber: it.lotNumber || undefined,
                 };
-              })
-            );
+              });
+
+            // Sửa phiếu nhập theo phiếu đặt: dòng hàng theo phiếu đặt (kể cả mặt hàng lần này chưa giao, SL 0),
+            // khoá thêm hàng / giá, giới hạn SL giao theo SL còn phải nhập (không tính SL của chính phiếu này)
+            if (!isCopy && detail.purchaseOrderId) {
+              const poCodeFallback = detail.externalPoNumber || `#${detail.purchaseOrderId}`;
+              try {
+                const po = await purchaseOrderService.getPurchaseOrder(detail.purchaseOrderId);
+                const ownAccepted = new Map<number, number>();
+                if (detail.status === 'COMPLETED') {
+                  detail.items.forEach((it) =>
+                    ownAccepted.set(it.productId, (ownAccepted.get(it.productId) ?? 0) + it.quantity)
+                  );
+                }
+                const existing = new Map(rows.map((r) => [r.productId, r]));
+                // Đơn giá đúng như đã lưu (không làm tròn) để máy chủ đối chiếu được với phiếu đặt
+                const exactPrice = new Map(detail.items.map((it) => [it.productId, it.unitPrice]));
+                const orderedIds = new Set<number>();
+                const poRows: CreatePurchaseItemRow[] = [];
+                for (const it of po.items) {
+                  if (it.orderedQty <= 0) continue;
+                  orderedIds.add(it.productId);
+                  const left = Math.max(0, it.orderedQty - it.receivedQty + (ownAccepted.get(it.productId) ?? 0));
+                  const row = existing.get(it.productId);
+                  if (row) {
+                    poRows.push({
+                      ...row,
+                      unitPrice: exactPrice.get(it.productId) ?? row.unitPrice,
+                      remainingQty: left,
+                      maxDeliveredQty: Math.max(left, row.quantity + (row.defectQuantity ?? 0)),
+                    });
+                  }
+                  else if (left > 0) poRows.push(buildRowFromOrderItem(it, 0, productMap.get(it.productId), left));
+                }
+                // Dòng cũ ngoài phiếu đặt (dữ liệu trước khi khoá) giữ nguyên để không mất dữ liệu
+                rows = [...poRows, ...rows.filter((r) => !orderedIds.has(r.productId))];
+                setLockedPoCode(po.poCode || poCodeFallback);
+              } catch {
+                setLockedPoCode(poCodeFallback);
+              }
+            }
+            setItems(rows);
           }
         }
       } catch (err) {
@@ -501,16 +612,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
             router.replace(backTo);
             return;
           }
+          // SL giao mặc định = SL còn phải nhập; mặt hàng lần này chưa về thì người dùng sửa SL giao về 0
           const remaining = po.items.filter((it) => it.orderedQty > it.receivedQty);
-          setItems(remaining.map((it) => buildRowFromOrderItem(it, it.orderedQty - it.receivedQty, productMap.get(it.productId))));
-          setLinkedPo({ id: po.poId, code: po.poCode, orderDate: po.orderDate, version: po.version });
-          setPoRemaining(
-            new Map(
-              po.items
-                .filter((it) => it.orderedQty > 0)
-                .map((it) => [it.productId, Math.max(0, it.orderedQty - it.receivedQty)] as [number, number])
-            )
+          setItems(
+            remaining.map((it) => {
+              const left = it.orderedQty - it.receivedQty;
+              return buildRowFromOrderItem(it, left, productMap.get(it.productId), left);
+            })
           );
+          setLinkedPo({ id: po.poId, code: po.poCode, orderDate: po.orderDate, version: po.version });
+          setLockedPoCode(po.poCode);
           setFixedWarehouse({ id: po.warehouseId, name: po.warehouseName });
           setExternalPoNumber(po.poCode);
           // Giảm giá phiếu đặt chỉ áp vào lần nhập đầu tiên
@@ -701,30 +812,49 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     );
   };
 
-  // Phiếu nhập: người dùng nhập SL thực nhận + SL lỗi; SL đạt (quantity) = nhận − lỗi
-  // (chỉ SL đạt vào kho và tính tiền). SL đạt = 0 khi cả dòng là hàng lỗi.
-  // SL nhận được về 0 khi đang gõ (xoá ô để gõ lại); SL nhận phải > 0 mới lưu được (kiểm ở executeSave).
-  const handleUpdateReceived = (productId: number, received: number) => {
+  // Phiếu nhập: người dùng nhập SL giao (NCC giao tới, gồm cả hàng lỗi) + SL lỗi;
+  // SL nhập kho (quantity) = SL giao − SL lỗi, chỉ phần này vào tồn kho và tính tiền.
+  // SL giao được về 0 khi đang gõ (xoá ô để gõ lại); kiểm SL > 0 khi lưu (warnZeroReceived).
+  // Nhập theo phiếu đặt: SL giao không vượt SL còn phải nhập (muốn nhận thêm thì sửa phiếu đặt trước).
+  const handleUpdateDelivered = (productId: number, value: number) => {
+    const row = items.find((it) => it.productId === productId);
+    if (!row) return;
+    let delivered = Math.max(0, value);
+    const maxDelivered = row.maxDeliveredQty ?? row.remainingQty;
+    if (maxDelivered !== undefined && delivered > maxDelivered) {
+      delivered = maxDelivered;
+      showToast(
+        `${row.productCode}: phiếu đặt ${lockedPoCode} chỉ còn phải nhập ${formatQty(maxDelivered)} ${row.unitName}. Muốn nhận thêm, vui lòng sửa phiếu đặt trước.`,
+        'warning'
+      );
+    }
+    // SL giao giảm xuống dưới SL lỗi → SL lỗi giảm theo (cả dòng là hàng lỗi)
+    const defect = Math.min(row.defectQuantity ?? 0, delivered);
     setItems((prev) =>
-      prev.map((it) => {
-        if (it.productId !== productId) return it;
-        const total = Math.max(0, received);
-        const defect = Math.min(it.defectQuantity ?? 0, total);
-        return recalcRow({ ...it, quantity: total - defect, defectQuantity: defect });
-      })
+      prev.map((it) =>
+        it.productId === productId ? recalcRow({ ...it, quantity: delivered - defect, defectQuantity: defect }) : it
+      )
     );
   };
 
-  // SL lỗi: không âm. Giữ nguyên SL nhận, SL đạt giảm tương ứng; nếu SL lỗi lớn hơn SL nhận
-  // (VD nhận 0 rồi gõ lỗi 10 = hỏng hết) thì SL nhận tăng theo SL lỗi, SL đạt = 0.
-  const handleUpdateDefect = (productId: number, qty: number) => {
+  // SL lỗi: không âm và không lớn hơn SL giao (trước đây gõ SL lỗi lớn hơn thì SL nhận tự tăng theo → nhận vượt phiếu đặt).
+  // SL giao giữ nguyên, SL nhập kho giảm tương ứng.
+  const handleUpdateDefect = (productId: number, value: number) => {
+    const row = items.find((it) => it.productId === productId);
+    if (!row) return;
+    const delivered = row.quantity + (row.defectQuantity ?? 0);
+    let defect = Math.max(0, value);
+    if (defect > delivered) {
+      defect = delivered;
+      showToast(
+        `SL lỗi của ${row.productCode} không được lớn hơn SL giao (${formatQty(delivered)} ${row.unitName}). Nhập SL giao trước.`,
+        'warning'
+      );
+    }
     setItems((prev) =>
-      prev.map((it) => {
-        if (it.productId !== productId) return it;
-        const defect = Math.max(0, qty);
-        const received = Math.max(it.quantity + (it.defectQuantity ?? 0), defect);
-        return recalcRow({ ...it, quantity: received - defect, defectQuantity: defect });
-      })
+      prev.map((it) =>
+        it.productId === productId ? recalcRow({ ...it, quantity: delivered - defect, defectQuantity: defect }) : it
+      )
     );
   };
 
@@ -748,9 +878,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   // ─── Financial Calculations ─────────────────────────────────────────────────
+  // Phiếu nhập: tổng SL nhập kho (không gồm hàng lỗi); phiếu đặt: tổng SL đặt
   const totalQuantity = useMemo(() => {
     return items.reduce((sum, it) => sum + it.quantity, 0);
   }, [items]);
+  const totalDefect = useMemo(() => items.reduce((sum, it) => sum + (it.defectQuantity ?? 0), 0), [items]);
 
   const totalGoods = useMemo(() => {
     return items.reduce((sum, it) => sum + it.lineTotal, 0);
@@ -883,6 +1015,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       setIsSidebarCollapsed(false);
       return;
     }
+    const orderAmountError = documentAmountError(totalGoods, 'phiếu đặt hàng nhập');
+    if (orderAmountError) {
+      showToast(orderAmountError, 'error');
+      return;
+    }
     if (expectedDate && purchaseDateTime && expectedDate < purchaseDateTime.slice(0, 10)) {
       showToast('Ngày giao dự kiến không được trước ngày đặt hàng', 'warning');
       setIsSidebarCollapsed(false);
@@ -925,11 +1062,45 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   // ─── Submit Actions (Save Draft / Complete) ──────────────────────────────────
-  /** Dòng có SL nhận (đạt + lỗi) = 0 → báo lỗi, trả về true nếu có */
+  const deliveredOf = (it: CreatePurchaseItemRow) => it.quantity + (it.defectQuantity ?? 0);
+
+  /**
+   * Kiểm SL giao trước khi lưu, trả về true nếu có lỗi (đã báo).
+   * - Nhập tự do: mọi dòng SL giao > 0.
+   * - Nhập theo phiếu đặt: dòng SL giao = 0 là lần này chưa giao (bỏ qua khi lưu), nhưng phải có ít nhất 1 dòng > 0;
+   *   SL giao không vượt SL còn phải nhập.
+   */
   const warnZeroReceived = (): boolean => {
-    const zero = items.find((it) => it.quantity + (it.defectQuantity ?? 0) <= 0);
+    if (isPoLocked) {
+      if (!items.some((it) => deliveredOf(it) > 0)) {
+        showToast('Vui lòng nhập SL giao cho ít nhất 1 mặt hàng', 'warning');
+        return true;
+      }
+      // SL nhập kho ≤ còn phải nhập; SL giao ≤ giới hạn của dòng (sửa phiếu cũ được giữ SL giao cũ)
+      const overAccepted = items.find((it) => it.remainingQty !== undefined && it.quantity > it.remainingQty);
+      if (overAccepted) {
+        showToast(
+          `SL nhập kho của ${overAccepted.productCode} vượt SL còn phải nhập theo phiếu đặt ${lockedPoCode} (${formatQty(overAccepted.remainingQty ?? 0)}). Muốn nhận thêm, vui lòng sửa phiếu đặt trước.`,
+          'error'
+        );
+        return true;
+      }
+      const overDelivered = items.find((it) => {
+        const max = it.maxDeliveredQty ?? it.remainingQty;
+        return max !== undefined && deliveredOf(it) > max;
+      });
+      if (overDelivered) {
+        showToast(
+          `SL giao của ${overDelivered.productCode} vượt SL còn phải nhập theo phiếu đặt ${lockedPoCode} (${formatQty(overDelivered.maxDeliveredQty ?? overDelivered.remainingQty ?? 0)}). Muốn nhận thêm, vui lòng sửa phiếu đặt trước.`,
+          'error'
+        );
+        return true;
+      }
+      return false;
+    }
+    const zero = items.find((it) => deliveredOf(it) <= 0);
     if (!zero) return false;
-    showToast(`SL nhận của ${zero.productCode} phải lớn hơn 0 (hàng hỏng hết thì nhập SL lỗi bằng SL nhận)`, 'warning');
+    showToast(`SL giao của ${zero.productCode} phải lớn hơn 0 (hàng hỏng hết thì nhập SL lỗi bằng SL giao)`, 'warning');
     return true;
   };
 
@@ -961,11 +1132,19 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
     if (warnZeroReceived()) return;
 
+    // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (giới hạn trùng backend MoneyLimits)
+    const receiptAmountError = documentAmountError(totalGoods, 'phiếu nhập hàng');
+    if (receiptAmountError) {
+      showToast(receiptAmountError, 'error');
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       const receivedDate = purchaseDateTime ? new Date(purchaseDateTime).toISOString() : new Date().toISOString();
-      // Quy về đơn vị cơ bản (dòng chọn đơn vị quy đổi: SL × hệ số, đơn giá ÷ hệ số)
-      const lineItems = items.map((i) => ({
+      // Quy về đơn vị cơ bản (dòng chọn đơn vị quy đổi: SL × hệ số, đơn giá ÷ hệ số).
+      // Nhập theo phiếu đặt: bỏ dòng SL giao = 0 (mặt hàng lần này chưa giao)
+      const lineItems = items.filter((i) => !isPoLocked || deliveredOf(i) > 0).map((i) => ({
         productId: i.productId,
         quantity: toBaseQty(i, i.quantity),
         unitPrice: toBasePrice(i, i.unitPrice),
@@ -1060,30 +1239,14 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       return;
     }
 
+    // Nhập theo phiếu đặt: SL giao vượt SL còn phải nhập bị chặn hẳn ở warnZeroReceived (không còn "Vẫn nhập hàng")
     if (warnZeroReceived()) return;
-
-    // Nhập theo phiếu đặt: cảnh báo dòng nhận (đạt + lỗi) vượt SL còn phải nhập, hoặc hàng ngoài phiếu đặt
-    const overReceipt: string[] = [];
-    if (poRemaining) {
-      for (const it of items) {
-        const received = it.quantity + (it.defectQuantity ?? 0);
-        const remaining = poRemaining.get(it.productId);
-        if (remaining === undefined) {
-          overReceipt.push(`${it.productCode}: nhận ${received.toLocaleString('vi-VN')} nhưng không có trong phiếu đặt`);
-        } else if (received > remaining) {
-          overReceipt.push(
-            `${it.productCode}: nhận ${received.toLocaleString('vi-VN')}, phiếu đặt còn ${remaining.toLocaleString('vi-VN')} (vượt ${(received - remaining).toLocaleString('vi-VN')})`
-          );
-        }
-      }
-    }
 
     setConfirmModal({
       isOpen: true,
-      title: overReceipt.length > 0 ? 'Nhập vượt số lượng phiếu đặt' : 'Xác nhận hoàn thành nhập kho',
+      title: 'Xác nhận hoàn thành nhập kho',
       message:
         `Bạn có chắc chắn muốn hoàn thành phiếu nhập hàng từ nhà cung cấp "${selectedSupplier.name}"? Tồn kho tại kho "${fixedWarehouse?.name || activeWarehouse?.name || 'Kho làm việc'}" sẽ được cập nhật ngay lập tức.`,
-      warnings: overReceipt.length > 0 ? overReceipt : undefined,
       onConfirm: () => {
         setConfirmModal(null);
         executeSave('COMPLETED');
@@ -1116,24 +1279,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-[8px] shadow-[rgba(169,180,203,0.32)_0px_8px_20px_0px] max-w-md w-full p-5 flex flex-col gap-4 border border-slate-200 animate-in fade-in zoom-in-95">
             <div className="flex items-start gap-3">
-              {confirmModal.warnings ? (
-                <div className="p-2 rounded-full bg-amber-100 text-amber-600 shrink-0">
-                  <AlertTriangle size={20} />
-                </div>
-              ) : (
-                <div className="p-2 rounded-full bg-emerald-100 text-emerald-600 shrink-0">
-                  <CheckCircle2 size={20} />
-                </div>
-              )}
+              <div className="p-2 rounded-full bg-emerald-100 text-emerald-600 shrink-0">
+                <CheckCircle2 size={20} />
+              </div>
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-[#15171a]">{confirmModal.title}</h3>
-                {confirmModal.warnings && (
-                  <ul className="mt-2 p-2.5 rounded-[8px] border border-amber-200 bg-amber-50 text-xs text-amber-800 space-y-1 list-disc pl-6">
-                    {confirmModal.warnings.map((w) => (
-                      <li key={w}>{w}</li>
-                    ))}
-                  </ul>
-                )}
                 <p className="text-xs text-[#677484] mt-1 leading-relaxed">{confirmModal.message}</p>
               </div>
             </div>
@@ -1148,11 +1298,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               <button
                 type="button"
                 onClick={confirmModal.onConfirm}
-                className={`px-4 py-1.5 rounded-[8px] text-white font-semibold shadow-xs transition cursor-pointer ${
-                  confirmModal.warnings ? 'bg-amber-600 hover:bg-amber-700' : 'bg-[#00b63e] hover:bg-[#009e35]'
-                }`}
+                className="px-4 py-1.5 rounded-[8px] text-white font-semibold shadow-xs transition cursor-pointer bg-[#00b63e] hover:bg-[#009e35]"
               >
-                {confirmModal.warnings ? 'Vẫn nhập hàng' : 'Đồng ý hoàn thành'}
+                Đồng ý hoàn thành
               </button>
             </div>
           </div>
@@ -1190,17 +1338,22 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               onFocus={() => {
                 if (searchQuery.trim()) setShowSearchDropdown(true);
               }}
-              placeholder="Tìm hàng hóa theo mã hoặc tên"
-              className="w-full h-8 pl-8 pr-10 rounded-full bg-[#f7f8f9] border border-slate-300 text-[13px] text-[#15171a] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] focus:bg-white transition"
+              // Nhập theo phiếu đặt: hàng hóa theo phiếu đặt, không thêm hàng tại đây
+              disabled={isPoLocked}
+              title={isPoLocked ? `Hàng hóa theo phiếu đặt ${lockedPoCode}. Muốn thêm hàng, vui lòng sửa phiếu đặt trước.` : undefined}
+              placeholder={isPoLocked ? 'Nhập theo phiếu đặt: không thêm hàng hóa ngoài phiếu đặt' : 'Tìm hàng hóa theo mã hoặc tên'}
+              className="w-full h-8 pl-8 pr-10 rounded-full bg-[#f7f8f9] border border-slate-300 text-[13px] text-[#15171a] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] focus:bg-white transition disabled:cursor-not-allowed disabled:opacity-70"
             />
-            {/* Bên trong ô tìm kiếm: Thêm hàng hóa từ nhóm hàng */}
-            <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
-              <AddFromCategoryPopover
-                warehouseId={activeWarehouse?.warehouseId}
-                onAddProducts={handleAddProductsFromCategories}
-                onError={(msg) => showToast(msg, 'error')}
-              />
-            </div>
+            {/* Bên trong ô tìm kiếm: Thêm hàng hóa từ nhóm hàng (ẩn khi nhập theo phiếu đặt) */}
+            {!isPoLocked && (
+              <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                <AddFromCategoryPopover
+                  warehouseId={activeWarehouse?.warehouseId}
+                  onAddProducts={handleAddProductsFromCategories}
+                  onError={(msg) => showToast(msg, 'error')}
+                />
+              </div>
+            )}
 
             {/* Product Suggestions Dropdown */}
             {showSearchDropdown && (
@@ -1212,7 +1365,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                     Không tìm thấy hàng hóa nào phù hợp với từ khóa &quot;{searchQuery}&quot;
                   </div>
                 ) : (
-                  searchResults.map((prod) => (
+                  sortedSearchResults.map((prod) => (
                     <div
                       key={prod.productId}
                       onClick={() => handleSelectProduct(prod)}
@@ -1231,6 +1384,14 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                           <span className="text-[10px] px-1.5 py-0.2 rounded-[4px] bg-[#f7f8f9] text-[#677484]">
                             {prod.uom || 'Cái'}
                           </span>
+                          {selectedSupplierProducts?.has(prod.productId) && (
+                            <span
+                              className="text-[10px] px-1.5 py-0.2 rounded-[4px] bg-[#e6f8ec] text-[#16a34a] font-semibold whitespace-nowrap"
+                              title={`${selectedSupplier?.name} đã từng giao hàng này`}
+                            >
+                              NCC đã giao
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-3 text-[11px] text-[#677484]">
                           <span>
@@ -1366,6 +1527,17 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       <div className="flex-1 flex overflow-hidden relative">
         {/* LEFT COLUMN: Products Table or Empty Excel State */}
         <div className="flex-1 flex flex-col bg-white/65 overflow-hidden">
+          {/* Nhập theo phiếu đặt: nói rõ phần nào bị khoá và muốn đổi thì làm ở đâu */}
+          {isPoLocked && (
+            <div className="shrink-0 mx-3 mt-2 px-3 py-2 rounded-[8px] border border-[#bfdbfe] bg-[#eff6ff] text-[12px] text-[#1e3a8a] flex items-start gap-2">
+              <Info size={15} className="shrink-0 mt-0.5 text-[#0071BA]" />
+              <span>
+                Nhập hàng theo phiếu đặt <b>{lockedPoCode}</b>: hàng hóa, đơn giá và giảm giá lấy theo phiếu đặt, không sửa ở
+                đây. Mặt hàng lần này chưa giao thì để <b>SL giao = 0</b>. Cần thêm hàng, đổi giá hoặc nhận nhiều hơn số còn
+                phải nhập: quay lại <b>sửa phiếu đặt</b> rồi nhập hàng lại.
+              </span>
+            </div>
+          )}
           {/* Bảng hàng hóa: cột Ảnh / Tồn kho / Giá vốn / Giá bán bật-tắt bằng nút con mắt */}
           <div className="flex-1 overflow-auto">
             <div style={{ minWidth: tableMinWidth }}>
@@ -1383,16 +1555,29 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 {columns.stock && <div className="text-right pr-2">Tồn kho</div>}
                 {columns.costPrice && <div className="text-right pr-2">Giá vốn</div>}
                 {columns.salePrice && <div className="text-right pr-2">Giá bán</div>}
+                {isPoLocked && (
+                  <div
+                    className="text-right pr-2"
+                    title="SL đặt − SL đã nhập kho ở các lần nhập trước. SL giao không được vượt số này"
+                  >
+                    Còn phải nhập
+                  </div>
+                )}
                 <div
                   className="text-right pr-2"
-                  title={isOrder ? undefined : 'SL thực nhận = SL đạt + SL lỗi. Chỉ SL đạt vào tồn kho và tính tiền trả NCC'}
+                  title={isOrder ? 'Số lượng đặt mua của nhà cung cấp' : 'Số lượng nhà cung cấp giao tới, gồm cả hàng lỗi'}
                 >
-                  {isOrder ? 'Số lượng' : 'SL nhận'}
+                  {isOrder ? 'SL đặt' : 'SL giao'}
                 </div>
                 {!isOrder && (
-                  <div className="text-right pr-2" title="SL lỗi: chỉ ghi nhận trên phiếu, không vào tồn kho, không tính tiền">
-                    SL lỗi
-                  </div>
+                  <>
+                    <div className="text-right pr-2" title="Hàng lỗi trả lại NCC: không vào tồn kho, không tính tiền">
+                      SL lỗi
+                    </div>
+                    <div className="text-right pr-2" title="SL nhập kho = SL giao − SL lỗi: cộng vào tồn kho và tính tiền trả NCC">
+                      SL nhập kho
+                    </div>
+                  </>
                 )}
                 <div className="text-right pr-2">Đơn giá</div>
                 <div className="text-right pr-2">Giảm giá</div>
@@ -1442,16 +1627,18 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                         className="grid items-start px-3 py-2.5 text-[13px] transition hover:bg-[#f7f8f9] border-b border-slate-100"
                         style={{ gridTemplateColumns: gridTemplate }}
                       >
-                        {/* Xóa dòng */}
+                        {/* Xóa dòng (nhập theo phiếu đặt: không xoá, mặt hàng chưa giao thì để SL giao = 0) */}
                         <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveItem(row.productId)}
-                            className="p-1 rounded-[4px] text-[#15171a] hover:text-[#fb2c36] hover:bg-[#fef2f2] transition cursor-pointer"
-                            title="Xóa hàng hóa khỏi phiếu"
-                          >
-                            <Trash2 size={16} />
-                          </button>
+                          {!isPoLocked && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(row.productId)}
+                              className="p-1 rounded-[4px] text-[#15171a] hover:text-[#fb2c36] hover:bg-[#fef2f2] transition cursor-pointer"
+                              title="Xóa hàng hóa khỏi phiếu"
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          )}
                         </div>
 
                         {/* STT */}
@@ -1542,7 +1729,14 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                           </div>
                         )}
 
-                        {/* Số lượng (phiếu đặt) / SL thực nhận = SL đạt + SL lỗi (phiếu nhập) */}
+                        {/* Còn phải nhập (nhập theo phiếu đặt) */}
+                        {isPoLocked && (
+                          <div className="text-right pr-2 pt-1.5 text-[#677484] tabular-nums">
+                            {row.remainingQty !== undefined ? formatQty(row.remainingQty) : '—'}
+                          </div>
+                        )}
+
+                        {/* SL đặt (phiếu đặt) / SL giao = SL nhập kho + SL lỗi (phiếu nhập) */}
                         <div className="px-1">
                           {isOrder ? (
                             <NumberInput
@@ -1551,59 +1745,78 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                               className="w-full"
                             />
                           ) : (
-                            <>
-                              <NumberInput
-                                value={row.quantity + (row.defectQuantity ?? 0)}
-                                onChange={(v) => handleUpdateReceived(row.productId, v)}
-                                className="w-full"
-                              />
-                              {(row.defectQuantity ?? 0) > 0 && (
-                                <div
-                                  className="text-right text-[11px] text-[#677484] mt-0.5 pr-1"
-                                  title="SL đạt = SL nhận − SL lỗi: vào tồn kho và tính tiền trả NCC"
-                                >
-                                  Đạt: <b className="text-[#15171a]">{row.quantity.toLocaleString('vi-VN')}</b>
-                                </div>
-                              )}
-                            </>
+                            <NumberInput
+                              value={deliveredOf(row)}
+                              onChange={(v) => handleUpdateDelivered(row.productId, v)}
+                              title="Số lượng nhà cung cấp giao tới, gồm cả hàng lỗi"
+                              className="w-full"
+                            />
                           )}
                         </div>
 
-                        {/* SL lỗi (chỉ phiếu nhập) */}
+                        {/* SL lỗi + SL nhập kho (chỉ phiếu nhập) */}
                         {!isOrder && (
-                          <div className="px-1">
-                            <NumberInput
-                              value={row.defectQuantity ?? 0}
-                              onChange={(v) => handleUpdateDefect(row.productId, v)}
-                              title="SL lỗi: không vào tồn kho, không tính tiền trả NCC"
-                              className={`w-full ${(row.defectQuantity ?? 0) > 0 ? "!border-[#fb2c36] text-[#fb2c36] font-semibold" : ""}`}
-                            />
-                          </div>
+                          <>
+                            <div className="px-1">
+                              <NumberInput
+                                value={row.defectQuantity ?? 0}
+                                onChange={(v) => handleUpdateDefect(row.productId, v)}
+                                title="Hàng lỗi trả lại NCC: không vào tồn kho, không tính tiền. Không lớn hơn SL giao"
+                                className={`w-full ${(row.defectQuantity ?? 0) > 0 ? "!border-[#fb2c36] text-[#fb2c36] font-semibold" : ""}`}
+                              />
+                            </div>
+                            <div
+                              className="text-right pr-2 pt-1.5 font-semibold text-[#15171a] tabular-nums"
+                              title="SL nhập kho = SL giao − SL lỗi: cộng vào tồn kho và tính tiền trả NCC"
+                            >
+                              {formatQty(row.quantity)}
+                            </div>
+                          </>
                         )}
 
-                        {/* Đơn giá: đỏ khi cao hơn giá bán */}
+                        {/* Đơn giá: đỏ khi cao hơn giá bán; nhập theo phiếu đặt thì chỉ xem (giá theo phiếu đặt) */}
                         <div className="px-1">
-                          <NumberInput
-                            value={row.unitPrice}
-                            onChange={(v) => handleUpdatePrice(row.productId, v)}
-                            title={
-                              priceAboveSale
-                                ? `Đơn giá nhập cao hơn giá bán (${row.salePrice.toLocaleString('vi-VN')})`
-                                : undefined
-                            }
-                            className={`w-full ${priceAboveSale ? 'text-[#fb2c36] font-semibold' : 'text-[#15171a]'}`}
-                          />
+                          {isPoLocked ? (
+                            <div
+                              className={`h-8 px-2.5 flex items-center justify-end rounded-[8px] border border-slate-200 bg-[#f7f8f9] tabular-nums ${priceAboveSale ? 'text-[#fb2c36] font-semibold' : 'text-[#15171a]'}`}
+                              title={`Đơn giá theo phiếu đặt ${lockedPoCode}. Muốn đổi giá, vui lòng sửa phiếu đặt trước.`}
+                            >
+                              {formatVnd(row.unitPrice)}
+                            </div>
+                          ) : (
+                            <NumberInput
+                              value={row.unitPrice}
+                              onChange={(v) => handleUpdatePrice(row.productId, v)}
+                              title={
+                                priceAboveSale
+                                  ? `Đơn giá nhập cao hơn giá bán (${row.salePrice.toLocaleString('vi-VN')})`
+                                  : undefined
+                              }
+                              className={`w-full ${priceAboveSale ? 'text-[#fb2c36] font-semibold' : 'text-[#15171a]'}`}
+                            />
+                          )}
                         </div>
 
-                        {/* Giảm giá: bấm mở popover [VND | %] */}
+                        {/* Giảm giá: bấm mở popover [VND | %]; nhập theo phiếu đặt thì chỉ xem */}
                         <div className="px-1">
-                          <DiscountInput
-                            value={row.discountValue}
-                            type={row.discountType}
-                            base={row.unitPrice}
-                            percentHint="/ đơn vị"
-                            onChange={(value, type) => handleUpdateDiscount(row.productId, value, type)}
-                          />
+                          {isPoLocked ? (
+                            <div
+                              className="h-8 px-2.5 flex items-center justify-end rounded-[8px] border border-slate-200 bg-[#f7f8f9] text-[#15171a] tabular-nums"
+                              title={`Giảm giá theo phiếu đặt ${lockedPoCode}`}
+                            >
+                              {row.discountType === 'PERCENT' && row.discountValue > 0
+                                ? `${row.discountValue.toLocaleString('vi-VN')}%`
+                                : formatVnd(discountPerUnit(row))}
+                            </div>
+                          ) : (
+                            <DiscountInput
+                              value={row.discountValue}
+                              type={row.discountType}
+                              base={row.unitPrice}
+                              percentHint="/ đơn vị"
+                              onChange={(value, type) => handleUpdateDiscount(row.productId, value, type)}
+                            />
+                          )}
                         </div>
 
                         {/* Thành tiền */}
@@ -1634,11 +1847,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                   Số mặt hàng: <strong className="text-[#15171a]">{items.length}</strong>
                 </span>
                 <span>
-                  {isOrder ? 'Tổng số lượng đặt' : 'Tổng số lượng nhập'}:{' '}
+                  {isOrder ? 'Tổng SL đặt' : 'Tổng SL nhập kho'}:{' '}
                   <strong className="text-[#0070f4] text-sm font-bold">
                     {totalQuantity.toLocaleString('vi-VN')}
                   </strong>
                 </span>
+                {!isOrder && totalDefect > 0 && (
+                  <span>
+                    Tổng SL lỗi: <strong className="text-[#fb2c36]">{formatQty(totalDefect)}</strong>
+                  </span>
+                )}
               </div>
               <div className="text-right">
                 <span className="text-xs text-[#677484] mr-2">Tổng tiền hàng:</span>
@@ -1706,7 +1924,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                       {selectedSupplier.name}
                       <span className="ml-1.5 font-normal text-[#677484]">{selectedSupplier.code}</span>
                     </span>
-                    {!linkedPo && (
+                    {!linkedPo && !isPoLocked && (
                       <button
                         type="button"
                         onClick={() => setSelectedSupplier(null)}
@@ -1741,6 +1959,21 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                   </div>
                 )}
 
+                {/* NCC đang chọn chưa từng giao một số hàng trong phiếu → nhắc kiểm tra (không chặn: có thể là NCC / hàng mới) */}
+                {selectedSupplier && !linkedPo && notSuppliedBySelected.length > 0 && supplierProducts.size > 0 && (
+                  <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-700 leading-snug">
+                    <AlertTriangle size={13} className="shrink-0 mt-0.5" />
+                    <span>
+                      {supplierProducts.has(Number(selectedSupplier.id))
+                        ? `${selectedSupplier.name} chưa từng giao ${notSuppliedBySelected.length}/${distinctItemCount} mặt hàng: ${notSuppliedBySelected
+                            .slice(0, 3)
+                            .map((it) => it.productCode)
+                            .join(', ')}${notSuppliedBySelected.length > 3 ? '...' : ''}. Kiểm tra lại nhà cung cấp.`
+                        : `${selectedSupplier.name} chưa có lịch sử nhập hàng. Kiểm tra lại nhà cung cấp nếu không phải NCC mới.`}
+                    </span>
+                  </div>
+                )}
+
                 {showSupplierDropdown && !selectedSupplier && (
                   <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-[8px] border border-slate-200 shadow-lg py-1 z-40 max-h-56 overflow-y-auto">
                     {filteredSuppliers.length === 0 ? (
@@ -1757,9 +1990,17 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                           className="px-3 py-1.5 cursor-pointer hover:bg-[#eff6ff]"
                         >
                           <div className="text-[13px] text-[#15171a]">{s.name}</div>
-                          <div className="text-[11px] text-[#677484]">
-                            {s.code}
-                            {s.phone ? ` • ${s.phone}` : ''}
+                          <div className="text-[11px] text-[#677484] flex items-center gap-1.5 flex-wrap">
+                            <span>
+                              {s.code}
+                              {s.phone ? ` • ${s.phone}` : ''}
+                            </span>
+                            {/* Gợi ý tránh chọn nhầm NCC: NCC đã từng giao bao nhiêu mặt hàng trong phiếu */}
+                            {distinctItemCount > 0 && suppliedCountOf(s.id) > 0 && (
+                              <span className="px-1.5 rounded-[4px] bg-[#e6f8ec] text-[#16a34a] font-semibold">
+                                Đã cung cấp {suppliedCountOf(s.id)}/{distinctItemCount} mặt hàng
+                              </span>
+                            )}
                           </div>
                         </div>
                       ))
@@ -1824,18 +2065,25 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               {/* Giảm giá */}
               <div className="flex items-center justify-between gap-3">
                 <span>Giảm giá</span>
-                <DiscountInput
-                  value={orderDiscountValue}
-                  type={orderDiscountType}
-                  base={totalGoods}
-                  percentHint="tổng tiền hàng"
-                  className="w-44"
-                  popoverClassName="w-[300px]"
-                  onChange={(value, type) => {
-                    setOrderDiscountValue(value);
-                    setOrderDiscountType(type);
-                  }}
-                />
+                {isPoLocked ? (
+                  // Nhập theo phiếu đặt: giảm giá phiếu lấy theo phiếu đặt (chỉ áp vào lần nhập đầu tiên)
+                  <span className="w-44 text-right" title={`Giảm giá theo phiếu đặt ${lockedPoCode}`}>
+                    {Math.round(orderDiscount).toLocaleString('vi-VN')}
+                  </span>
+                ) : (
+                  <DiscountInput
+                    value={orderDiscountValue}
+                    type={orderDiscountType}
+                    base={totalGoods}
+                    percentHint="tổng tiền hàng"
+                    className="w-44"
+                    popoverClassName="w-[300px]"
+                    onChange={(value, type) => {
+                      setOrderDiscountValue(value);
+                      setOrderDiscountType(type);
+                    }}
+                  />
+                )}
               </div>
 
               {/* Cần trả nhà cung cấp */}

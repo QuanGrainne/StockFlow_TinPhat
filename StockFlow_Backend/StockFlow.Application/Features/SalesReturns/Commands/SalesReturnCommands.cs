@@ -38,14 +38,22 @@ public class CreateSalesReturnCommandValidator : AbstractValidator<CreateSalesRe
             .WithMessage("Vui lòng chọn chi nhánh nhận hàng trả.");
         RuleFor(x => x.Request.Items).Must(items => items.All(i => i.ProductId > 0)).When(x => x.Request.InvoiceId == 0)
             .WithMessage("Hàng hóa trả không hợp lệ.");
-        RuleFor(x => x.Request.DiscountAmount).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.");
-        RuleFor(x => x.Request.ReturnFee).GreaterThanOrEqualTo(0).WithMessage("Phí trả hàng không được âm.");
-        RuleFor(x => x.Request.RefundAmount).GreaterThanOrEqualTo(0).WithMessage("Tiền trả khách không được âm.");
+        RuleFor(x => x.Request.DiscountAmount).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.")
+            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Giảm giá vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+        RuleFor(x => x.Request.ReturnFee).GreaterThanOrEqualTo(0).WithMessage("Phí trả hàng không được âm.")
+            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Phí trả hàng vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+        RuleFor(x => x.Request.RefundAmount).GreaterThanOrEqualTo(0).WithMessage("Tiền trả khách không được âm.")
+            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Tiền trả khách vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+        // Trả nhanh (không theo hóa đơn) không bị SL hóa đơn giới hạn → chặn số vô lý / tràn cột
+        RuleFor(x => x.Request)
+            .Must(r => r.Items == null || MoneyLimits.TotalIsWithin(r.Items.Select(i => (i.Quantity, i.ReturnPrice))))
+            .WithMessage(MoneyLimits.TotalTooLargeMessage("phiếu trả hàng"));
         RuleFor(x => x.Request.PaymentMethod).Must(m => m is "CASH" or "VIETQR")
             .WithMessage("Phương thức trả tiền chỉ gồm Tiền mặt hoặc Chuyển khoản.");
         RuleForEach(x => x.Request.Items).ChildRules(i =>
         {
-            i.RuleFor(l => l.Quantity).GreaterThanOrEqualTo(0).WithMessage("Số lượng trả không được âm.");
+            i.RuleFor(l => l.Quantity).GreaterThanOrEqualTo(0).WithMessage("Số lượng trả không được âm.")
+                .LessThanOrEqualTo(QuantityLimits.MaxLineQuantity).WithMessage($"Số lượng trả: {QuantityLimits.TooLargeMessage}");
             i.RuleFor(l => l.ReturnPrice).GreaterThanOrEqualTo(0).WithMessage("Giá nhập lại không được âm.");
         });
     }

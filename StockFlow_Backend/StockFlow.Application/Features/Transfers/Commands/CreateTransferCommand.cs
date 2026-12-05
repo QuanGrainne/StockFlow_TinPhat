@@ -67,6 +67,10 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
             {
                 return Result.Failure<TransferDetailDto>("Số lượng chuyển của các mặt hàng phải lớn hơn 0.");
             }
+            if (it.Quantity > QuantityLimits.MaxLineQuantity)
+            {
+                return Result.Failure<TransferDetailDto>($"Số lượng chuyển: {QuantityLimits.TooLargeMessage}");
+            }
             if (it.TransferPrice < 0)
             {
                 return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");

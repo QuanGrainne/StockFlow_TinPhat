@@ -69,7 +69,7 @@ export async function parseSuppliersFromExcel(file: File): Promise<ParseSupplier
       payload: {
         code: cell(rec, codeCol) || undefined,
         name,
-        phone: cell(rec, phoneCol).replace(/\D/g, '') || undefined,
+        phone: cell(rec, phoneCol).replace(/[^\d+]/g, '') || undefined, // giữ dấu + của số +84…
         email: cell(rec, emailCol) || undefined,
         address: cell(rec, addressCol) || undefined,
       },

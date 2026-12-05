@@ -21,6 +21,7 @@ export function buildPurchaseReturnHtml(detail: PurchaseReturnDetail): string {
         <td class="c">${idx + 1}</td>
         <td>${escapeHtml(it.productCode)}</td>
         <td>${escapeHtml(name)}</td>
+        <td class="c">${escapeHtml(it.unit || '')}</td>
         <td class="r">${printQty(it.quantity)}</td>
         <td class="r">${printMoney(it.importPrice)}</td>
         <td class="r">${printMoney(it.returnPrice)}</td>
@@ -77,6 +78,7 @@ export function buildPurchaseReturnHtml(detail: PurchaseReturnDetail): string {
         <th style="width:36px">STT</th>
         <th style="width:90px">Mã hàng</th>
         <th>Tên hàng</th>
+        <th style="width:56px">ĐVT</th>
         <th style="width:56px">SL</th>
         <th style="width:84px">Giá nhập</th>
         <th style="width:84px">Giá trả lại</th>

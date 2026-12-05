@@ -90,6 +90,11 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                     return Result.Failure<PurchaseDetailDto>($"Đơn giá nhập của sản phẩm ID #{item.ProductId} không được âm.");
                 }
             }
+            // Tổng tiền lớn: báo rõ giới hạn (cột tiền numeric(18,2))
+            if (!MoneyLimits.TotalIsWithin(req.Items.Select(i => (i.Quantity, i.UnitPrice))))
+            {
+                return Result.Failure<PurchaseDetailDto>(MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"));
+            }
 
             var partner = await _context.MstBusinessPartners
                 .FirstOrDefaultAsync(p => p.PartnerId == req.PartnerId, cancellationToken);
@@ -117,9 +122,26 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>("Một số sản phẩm trong danh sách không tồn tại trong danh mục.");
             }
 
+            // Phiếu nhập theo phiếu đặt: không thêm hàng / đổi giá / nhận vượt SL còn phải nhập (sửa phiếu đặt trước)
+            if (receipt.PurchaseOrderId.HasValue)
+            {
+                var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
+                    _context, receipt.PurchaseOrderId.Value, receipt.ExternalPoNumber,
+                    req.Items.Select(i => new ReceiptLineCheck(i.ProductId, i.Quantity, i.DefectQuantity, i.UnitPrice, i.DiscountPercent)).ToList(),
+                    excludeGrId: receipt.GrId, currentLines: receipt.DtlGoodsReceiptItems.ToList(), cancellationToken);
+                if (poLineError != null)
+                {
+                    return Result.Failure<PurchaseDetailDto>(poLineError);
+                }
+            }
+
             // Cập nhật thông tin phiếu
             receipt.PartnerId = partner.PartnerId;
-            receipt.ExternalPoNumber = req.ExternalPoNumber?.Trim();
+            // Phiếu nhập theo phiếu đặt: luôn giữ mã phiếu đặt (không cho sửa / xoá liên kết)
+            if (!receipt.PurchaseOrderId.HasValue)
+            {
+                receipt.ExternalPoNumber = req.ExternalPoNumber?.Trim();
+            }
             receipt.ReceivedDate = req.ReceivedDate.HasValue ? VietnamTime.From(req.ReceivedDate) : receipt.ReceivedDate;
             receipt.Notes = req.Notes?.Trim();
 

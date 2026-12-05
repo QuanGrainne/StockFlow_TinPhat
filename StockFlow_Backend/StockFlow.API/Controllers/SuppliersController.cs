@@ -47,6 +47,20 @@ public class SuppliersController : ControllerBase
     }
 
     /// <summary>
+    /// Các cặp NCC – mặt hàng NCC đã từng giao (từ phiếu nhập hoàn thành): màn Nhập hàng / Đặt hàng nhập
+    /// dùng để xếp NCC phù hợp với hàng trong phiếu lên đầu và ưu tiên hàng của NCC đang chọn khi tìm hàng.
+    /// </summary>
+    [HttpGet("product-links")]
+    [ProducesResponseType(typeof(List<SupplierProductLinkDto>), StatusCodes.Status200OK)]
+    [RequirePermission("PARTNER_READ")]
+    [RequireFeature("feat-suppliers", "feat-purchase", "feat-purchase-orders", "feat-purchase-returns")]
+    public async Task<IActionResult> GetSupplierProductLinks()
+    {
+        var result = await _mediator.Send(new GetSupplierProductLinksQuery());
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
+    }
+
+    /// <summary>
     /// Lấy danh sách các Chi nhánh / Kho nhập hàng khả dụng trong hệ thống.
     /// </summary>
     [HttpGet("warehouses")]
