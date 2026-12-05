@@ -34,6 +34,7 @@ export function buildPurchaseReceiptHtml(detail: PurchaseDetail): string {
         <td class="c">${idx + 1}</td>
         <td>${escapeHtml(it.productCode)}</td>
         <td>${escapeHtml(name)}</td>
+        <td class="c">${escapeHtml(it.unit || '')}</td>
         <td class="r">${money(it.unitPrice)}</td>
         <td class="r">${qtyFmt(it.quantity)}</td>
         <td class="r">${money(unitDiscount)}</td>
@@ -83,8 +84,9 @@ export function buildPurchaseReceiptHtml(detail: PurchaseDetail): string {
         <th style="width:36px">STT</th>
         <th style="width:90px">Mã hàng</th>
         <th>Tên hàng</th>
+        <th style="width:56px">ĐVT</th>
         <th style="width:80px">Đơn giá</th>
-        <th style="width:70px">Số lượng</th>
+        <th style="width:70px">SL nhập kho</th>
         <th style="width:80px">Chiết khấu</th>
         <th style="width:90px">Thành tiền</th>
       </tr>

@@ -23,10 +23,11 @@ public class UpdateSupplierCommandValidator : AbstractValidator<UpdateSupplierCo
                 .EmailAddress().WithMessage("Địa chỉ email không đúng định dạng.");
         });
 
+        // Sửa NCC: nếu nhập số điện thoại thì phải đúng định dạng VN (NCC cũ chưa có SĐT vẫn sửa được)
         When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), () =>
         {
             RuleFor(x => x.Request.Phone)
-                .MaximumLength(11).WithMessage("Số điện thoại tối đa 11 ký tự.");
+                .Must(PhoneRules.IsValid).WithMessage(PhoneRules.InvalidMessage);
         });
     }
 }

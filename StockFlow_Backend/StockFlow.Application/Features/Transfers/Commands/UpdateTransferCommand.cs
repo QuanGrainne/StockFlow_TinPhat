@@ -77,6 +77,12 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
         }
         transfer.Notes = req.Notes?.Trim();
 
+        // Số lượng chuyển quá lớn (vô lý / tràn cột) → chặn trước khi xóa dòng cũ
+        if (req.Items.Any(i => i.Quantity > QuantityLimits.MaxLineQuantity))
+        {
+            return Result.Failure<TransferDetailDto>($"Số lượng chuyển: {QuantityLimits.TooLargeMessage}");
+        }
+
         // Xóa các mặt hàng cũ và thêm lại
         _context.DtlStockTransferItems.RemoveRange(transfer.DtlStockTransferItems);
 

@@ -106,6 +106,11 @@ public static class PurchaseReturnLogic
             return Result.Failure<Prepared>("Số lượng trả của mỗi mặt hàng phải lớn hơn 0.");
         if (req.Items.Any(i => i.ReturnPrice < 0))
             return Result.Failure<Prepared>("Giá trả lại không được âm.");
+        // Số quá lớn (vô lý / tràn cột tiền) → báo rõ thay vì lỗi máy chủ
+        if (req.Items.Any(i => i.Quantity > QuantityLimits.MaxLineQuantity))
+            return Result.Failure<Prepared>($"Số lượng trả: {QuantityLimits.TooLargeMessage}");
+        if (!MoneyLimits.TotalIsWithin(req.Items.Select(i => (i.Quantity, i.ReturnPrice))))
+            return Result.Failure<Prepared>(MoneyLimits.TotalTooLargeMessage("phiếu trả hàng nhập"));
 
         var returnType = NormalizeType(req.ReturnType);
         var isDefect = returnType == TypeDefect;

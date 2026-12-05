@@ -72,6 +72,20 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
         }
         int currentUserId = _currentUserService.UserId.Value;
 
+        // Phiếu tạm theo phiếu đặt: trong lúc chờ, phiếu nhập khác có thể đã nhập phần còn lại → kiểm lại SL giao
+        // (giá / mặt hàng đã kiểm lúc lưu phiếu tạm nên không kiểm lại)
+        if (receipt.PurchaseOrderId.HasValue)
+        {
+            var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
+                _context, receipt.PurchaseOrderId.Value, receipt.ExternalPoNumber,
+                receipt.DtlGoodsReceiptItems.Select(i => new ReceiptLineCheck(i.ProductId, PurchaseStockOps.Quantity(i), i.DefectiveQty ?? 0)).ToList(),
+                excludeGrId: receipt.GrId, currentLines: receipt.DtlGoodsReceiptItems.ToList(), cancellationToken);
+            if (poLineError != null)
+            {
+                return Result.Failure<PurchaseDetailDto>(poLineError);
+            }
+        }
+
         int warehouseId = receipt.WarehouseId;
         // Thời điểm xác nhận nhập kho theo giờ Việt Nam
         DateTime receivedDate = VietnamTime.Now;

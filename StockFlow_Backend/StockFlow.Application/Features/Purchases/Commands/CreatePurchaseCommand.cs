@@ -49,6 +49,15 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>($"Đơn giá nhập của sản phẩm ID #{item.ProductId} không được âm.");
             }
         }
+        // Tổng tiền lớn: báo rõ giới hạn (cột tiền numeric(18,2); trước đây không chặn gì)
+        if (!MoneyLimits.TotalIsWithin(req.Items.Select(i => (i.Quantity, i.UnitPrice))))
+        {
+            return Result.Failure<PurchaseDetailDto>(MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"));
+        }
+        if (!MoneyLimits.IsWithin(Math.Max(0, req.PaidAmount)))
+        {
+            return Result.Failure<PurchaseDetailDto>($"Tiền trả nhà cung cấp vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+        }
 
         // 2. Xác định kho nhận hàng (nếu không truyền, lấy kho đầu tiên được phân quyền của user)
         int warehouseId;
@@ -190,6 +199,17 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             if (string.IsNullOrWhiteSpace(req.PurchaseCode) || req.PurchaseCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase))
             {
                 grCode = await GoodsReceiptHelper.GenerateNextGoodsReceiptCodeAsync(_context, cancellationToken);
+            }
+
+            // Nhập theo phiếu đặt: chỉ hàng trong phiếu đặt, đúng giá đặt, SL giao không vượt SL còn phải nhập
+            // (kiểm sau khi khoá phiếu đặt để SL đã nhập là số mới nhất)
+            var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
+                _context, purchaseOrder.PoId, purchaseOrder.PoCode,
+                req.Items.Select(i => new ReceiptLineCheck(i.ProductId, i.Quantity, i.DefectQuantity, i.UnitPrice, i.DiscountPercent)).ToList(),
+                excludeGrId: null, currentLines: null, cancellationToken);
+            if (poLineError != null)
+            {
+                return Result.Failure<PurchaseDetailDto>(poLineError);
             }
         }
 

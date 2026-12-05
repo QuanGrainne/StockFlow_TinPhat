@@ -727,7 +727,9 @@ export default function PurchaseReturnsScreen() {
 
                                     <div className="flex items-start gap-6 mb-4">
                                       <div className="flex-1">
-                                        <label className="text-xs text-slate-500 font-medium block mb-1">Ghi chú</label>
+                                        <label className="text-xs text-slate-500 font-medium block mb-1">
+                                          {detail.returnType === 'DEFECT' ? 'Lý do / tình trạng lỗi' : 'Ghi chú'}
+                                        </label>
                                         <div className="p-2.5 text-xs border border-slate-200 rounded-[8px] bg-slate-50/60 min-h-[60px] text-slate-700">
                                           {detail.notes || 'Không có ghi chú nào.'}
                                         </div>

@@ -35,6 +35,7 @@ public class SaveDisposalRequestValidator : AbstractValidator<SaveDisposalReques
             item.RuleFor(i => i.ProductId).GreaterThan(0).WithMessage("Hàng hóa không hợp lệ.");
             item.RuleFor(i => i.Quantity)
                 .GreaterThan(0).WithMessage("Số lượng hủy phải lớn hơn 0.")
+                .LessThanOrEqualTo(QuantityLimits.MaxLineQuantity).WithMessage($"Số lượng hủy: {QuantityLimits.TooLargeMessage}")
                 // Cột quantity DECIMAL(18,2)
                 .Must(q => decimal.Round(q, 2) == q).WithMessage("Số lượng hủy có tối đa 2 chữ số thập phân.");
             item.RuleFor(i => i.Reason).MaximumLength(255).WithMessage("Lý do từng dòng tối đa 255 ký tự.");

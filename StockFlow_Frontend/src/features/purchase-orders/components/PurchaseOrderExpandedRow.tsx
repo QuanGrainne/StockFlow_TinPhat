@@ -33,10 +33,12 @@ const primaryBtnCls =
   'inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer';
 
 /** Chênh lệch thực nhập so với đặt: âm = còn thiếu, dương = nhập dư */
+/** Còn phải nhập = SL đặt − Đã nhập kho; 0 = Đủ; âm (dữ liệu cũ nhập vượt / hàng ngoài phiếu đặt) = Vượt */
 function DiffCell({ item }: { item: PurchaseOrderItem }) {
-  const diff = item.receivedQty - item.orderedQty;
-  if (diff === 0) return <span className="text-[#16a34a] font-semibold">Đủ</span>;
-  return <span className={diff < 0 ? 'text-[#fb2c36] font-semibold' : 'text-[#d97706] font-semibold'}>{diff > 0 ? `+${qty(diff)}` : qty(diff)}</span>;
+  const left = item.orderedQty - item.receivedQty;
+  if (left === 0) return <span className="text-[#16a34a] font-semibold">Đủ</span>;
+  if (left < 0) return <span className="text-[#d97706] font-semibold">Vượt {qty(-left)}</span>;
+  return <span className="text-[#fb2c36] font-semibold">{qty(left)}</span>;
 }
 
 interface PurchaseOrderExpandedRowProps {
@@ -222,7 +224,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                 </div>
               </div>
               <div>
-                <div className="text-[12px] text-[#677484] mb-1">Đã nhập / Đã đặt</div>
+                <div className="text-[12px] text-[#677484] mb-1">Đã nhập kho / Đã đặt</div>
                 <div className="pb-2 border-b border-slate-200 font-semibold">
                   {qty(totalReceived)} / {qty(totalOrdered)}
                 </div>
@@ -237,14 +239,16 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                     <th className="py-2 px-3 w-32">Mã hàng</th>
                     <th className="py-2 px-3">Tên hàng</th>
                     <th className="py-2 px-3 w-24 text-right">SL đặt</th>
-                    <th className="py-2 px-3 w-24 text-right" title="SL đạt đã vào kho ở các phiếu nhập hoàn thành">SL đã nhập</th>
+                    <th className="py-2 px-3 w-28 text-right" title="Tổng SL nhập kho ở các phiếu nhập hoàn thành (không gồm hàng lỗi)">Đã nhập kho</th>
                     <th
                       className="py-2 px-3 w-20 text-right"
-                      title="SL lỗi lúc nhận hàng: không vào kho, không tính tiền, chờ NCC giao bù"
+                      title="SL lỗi lúc nhận hàng: trả lại NCC, không vào kho, không tính tiền, chờ NCC giao bù"
                     >
                       SL lỗi
                     </th>
-                    <th className="py-2 px-3 w-24 text-right">Chênh lệch</th>
+                    <th className="py-2 px-3 w-28 text-right" title="SL đặt − Đã nhập kho. Lần nhập sau SL giao không được vượt số này">
+                      Còn phải nhập
+                    </th>
                     <th className="py-2 px-3 w-28 text-right">Đơn giá</th>
                     <th className="py-2 px-3 w-32 text-right">Thành tiền</th>
                   </tr>
@@ -296,7 +300,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
               />
               <dl className="space-y-2 md:col-span-5">
                 <div className="flex justify-between">
-                  <dt className="text-[#677484]">Tổng tiền hàng{amountByReceived ? ' (theo SL đã nhập)' : ''}</dt>
+                  <dt className="text-[#677484]">Tổng tiền hàng{amountByReceived ? ' (theo SL đã nhập kho)' : ''}</dt>
                   <dd className="font-mono">{fmt(po.totalGoodsAmount)}</dd>
                 </div>
                 <div className="flex justify-between">
@@ -378,7 +382,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                   <th className="py-2 px-3 w-40">Mã phiếu nhập</th>
                   <th className="py-2 px-3 w-40">Thời gian</th>
                   <th className="py-2 px-3">Người nhập</th>
-                  <th className="py-2 px-3 w-32 text-right">Số lượng nhập</th>
+                  <th className="py-2 px-3 w-32 text-right">SL nhập kho</th>
                   <th className="py-2 px-3 w-32">Trạng thái</th>
                 </tr>
               </thead>

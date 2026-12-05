@@ -138,6 +138,10 @@ export interface PurchaseDetail {
   returnOffsetAmount?: number;
   /** Cách tính giá vốn BQ gia quyền (chỉ phiếu đã hoàn thành) */
   costing?: PurchaseCosting[];
+  /** Phiếu nhập theo phiếu đặt: hàng hóa / đơn giá / giảm giá khoá theo phiếu đặt */
+  purchaseOrderId?: number | null;
+  /** Tiền trả ngay lúc nhập (không mã phiếu chi). Sổ Nợ cần trả NCC ghi dòng phiếu nhập = Tổng cộng − khoản này */
+  paidAtReceiptAmount?: number;
 }
 
 export interface PurchaseReturnSummary {

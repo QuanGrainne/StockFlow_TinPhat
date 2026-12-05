@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { message } from 'antd';
 import { Building2, X } from 'lucide-react';
 import { Supplier, CreateSupplierPayload, UpdateSupplierPayload } from '../types';
+import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
 
 interface SupplierFormModalProps {
   isOpen: boolean;
@@ -50,8 +51,13 @@ export default function SupplierFormModal({
       setErrorMessage('Tên nhà cung cấp không được để trống.');
       return;
     }
-    if (phone.trim() && phone.trim().length > 11) {
-      setErrorMessage('Số điện thoại tối đa 11 ký tự.');
+    // Số điện thoại: bắt buộc khi thêm NCC mới; có nhập thì phải đúng định dạng VN (cùng quy tắc backend)
+    if (!isEditing && !phone.trim()) {
+      setErrorMessage('Vui lòng nhập số điện thoại nhà cung cấp.');
+      return;
+    }
+    if (phone.trim() && !isValidVnPhone(phone.trim())) {
+      setErrorMessage(PHONE_INVALID_MESSAGE);
       return;
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
@@ -179,12 +185,15 @@ export default function SupplierFormModal({
               />
             </div>
             <div>
-              <label className={labelCls}>Điện thoại</label>
+              <label className={labelCls}>
+                Điện thoại {!isEditing && <span className="text-[#fb2c36]">*</span>}
+              </label>
               <input
                 type="text"
-                maxLength={11}
+                maxLength={12}
+                placeholder="0912345678"
                 value={phone}
-                onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
+                onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, ''))}
                 className={`${inputCls} font-mono`}
               />
             </div>

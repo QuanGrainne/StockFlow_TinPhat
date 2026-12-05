@@ -25,11 +25,12 @@ public class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCo
                 .EmailAddress().WithMessage("Địa chỉ email không đúng định dạng.");
         });
 
-        When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), () =>
-        {
-            RuleFor(x => x.Request.Phone)
-                .MaximumLength(11).WithMessage("Số điện thoại tối đa 11 ký tự.");
-        });
+        // Số điện thoại NCC bắt buộc khi tạo và đúng định dạng VN (nhận xét Hội đồng: form tạo nhanh NCC
+        // cho nhập linh tinh hoặc để trống). Cùng quy tắc với khách hàng (PhoneRules).
+        RuleFor(x => x.Request.Phone)
+            .NotEmpty().WithMessage("Vui lòng nhập số điện thoại nhà cung cấp.")
+            .Must(PhoneRules.IsValid).WithMessage(PhoneRules.InvalidMessage)
+            .When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), ApplyConditionTo.CurrentValidator);
     }
 }
 

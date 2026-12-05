@@ -62,6 +62,7 @@ import { isOverCreditLimitError } from '@/features/credit-requests';
 import { salesReturnService } from '@/features/sales-returns/services/salesReturnService';
 import type { PosCustomer, PosPriceBook, PosProduct, PosSaleUnit } from '../types';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
+import { documentAmountError } from '@/lib/utils/money';
 import {
   newPosId as newId,
   nextTabNumber,
@@ -624,6 +625,10 @@ export default function PosScreen() {
                   unit: it.unit,
                   quantity: it.quantity,
                   rate: it.conversionRate ?? 1,
+                  // Giá theo đơn đặt (giống cách dựng dòng ở trên)
+                  unitPrice: it.originalPrice,
+                  discountMode: it.discountType === 'PERCENT' ? ('PERCENT' as const) : ('VND' as const),
+                  discountValue: it.discountType === 'PERCENT' ? it.discountValue : it.originalPrice - it.unitPrice,
                 }))
               : undefined,
           warehouseId: b.warehouseId,
@@ -765,6 +770,22 @@ export default function PosScreen() {
     return m;
   }, [tab.lines]);
 
+  // Hóa đơn tạo từ đơn đặt hàng: chỉ giao hàng có trong đơn, đúng đơn vị đã đặt, SL không vượt SL đặt.
+  // Muốn thêm hàng / giao nhiều hơn → sửa đơn đặt hàng trước. Lấy ít hơn vẫn được (tách đơn chờ phần còn lại như cũ).
+  const isBookingInvoice = !isBooking && !isReturn && !!tab.bookingId && !!tab.bookingItems;
+  /** SL đặt của hàng theo đơn vị (hệ số quy đổi) */
+  const bookedQty = (productId: number, rate: number) =>
+    (tab.bookingItems ?? [])
+      .filter((it) => it.productId === productId && (it.rate ?? 1) === rate)
+      .reduce((s, it) => s + it.quantity, 0);
+  /** SL đang có trên hóa đơn của hàng theo đơn vị (bỏ qua 1 dòng khi tính chỗ còn lại cho chính dòng đó) */
+  const takenQty = (lines: PosLine[], productId: number, rate: number, excludeKey?: string) =>
+    lines
+      .filter((l) => l.key !== excludeKey && l.productId === productId && (l.rate ?? 1) === rate)
+      .reduce((s, l) => s + l.quantity, 0);
+  const bookingLimitMessage = (code: string, booked: number, uom: string) =>
+    `${code}: đơn ${tab.bookingCode ?? ''} chỉ đặt ${fmtQty(booked)} ${uom}. Muốn giao thêm, vui lòng sửa đơn đặt hàng trước.`;
+
   // ── Cập nhật tab đang mở ──
   const updateTab = (patch: Partial<PosTab> | ((t: PosTab) => Partial<PosTab>)) =>
     setTabs((prev) =>
@@ -772,6 +793,21 @@ export default function PosScreen() {
     );
   const updateLine = (key: string, patch: Partial<PosLine>) =>
     updateTab((t) => ({ lines: t.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)), paid: resetPaid(t) }));
+
+  /** Đổi SL dòng; hóa đơn từ đơn đặt: không vượt SL đặt (trừ phần các dòng khác cùng hàng, cùng đơn vị) */
+  const setLineQty = (l: PosLine, qty: number) => {
+    let next = Math.max(0, qty);
+    if (isBookingInvoice) {
+      const rate = l.rate ?? 1;
+      const booked = bookedQty(l.productId, rate);
+      const max = Math.max(0, booked - takenQty(tab.lines, l.productId, rate, l.key));
+      if (next > max) {
+        next = max;
+        message.warning(bookingLimitMessage(l.code, booked, l.uom));
+      }
+    }
+    updateLine(l.key, { quantity: next });
+  };
 
   const addProduct = (p: PosProduct, asNewLine = false, unit?: PosSaleUnit) => {
     if (tab.kind === 'RETURN') {
@@ -807,7 +843,37 @@ export default function PosScreen() {
       return;
     }
     // Đơn vị quy đổi được chọn (từ kết quả tìm theo mã đơn vị, VD SP004346 = túi); không có = đơn vị cơ bản
-    const u = unit && !unit.isBase ? unit : undefined;
+    let u = unit && !unit.isBase ? unit : undefined;
+    // Hóa đơn từ đơn đặt: dòng thêm lại lấy giá theo đơn đặt (giá bị khóa)
+    let bookingPrice: { unitPrice: number; discountMode: PosLine['discountMode']; discountValue: number } | undefined;
+    if (isBookingInvoice) {
+      // Hóa đơn từ đơn đặt: chỉ thêm lại hàng có trong đơn (VD lỡ xóa dòng), theo đơn vị đã đặt, không vượt SL đặt
+      const booked = (tab.bookingItems ?? []).filter((it) => it.productId === p.productId);
+      if (booked.length === 0) {
+        message.warning(`Hàng ${p.code} không có trong đơn đặt ${tab.bookingCode ?? ''}. Muốn thêm hàng, vui lòng sửa đơn đặt hàng trước.`);
+        setProductQuery('');
+        setProductDropdown(false);
+        return;
+      }
+      const pick = booked.find((it) => (it.rate ?? 1) === (u?.rate ?? 1)) ?? booked[0];
+      const pickRate = pick.rate ?? 1;
+      const pickUnit = p.units.find((x) => x.rate === pickRate);
+      u = pickUnit && !pickUnit.isBase ? pickUnit : undefined;
+      if (pick.unitPrice !== undefined) {
+        bookingPrice = {
+          unitPrice: pick.unitPrice,
+          discountMode: pick.discountMode ?? 'VND',
+          discountValue: pick.discountValue ?? 0,
+        };
+      }
+      const bookedTotal = bookedQty(p.productId, pickRate);
+      if (takenQty(tab.lines, p.productId, pickRate) + 1 > bookedTotal) {
+        message.warning(bookingLimitMessage(u?.code || p.code, bookedTotal, u?.name ?? p.uom));
+        setProductQuery('');
+        setProductDropdown(false);
+        return;
+      }
+    }
     updateTab((t) => {
       const existing = !asNewLine
         ? t.lines.find((l) => l.productId === p.productId && (l.unitName ?? '') === (u?.name ?? ''))
@@ -826,9 +892,9 @@ export default function PosScreen() {
         unitName: u?.name,
         rate: u?.rate ?? 1,
         stock: p.stockQuantity,
-        unitPrice: unitPriceFor(p, u),
-        discountMode: 'VND',
-        discountValue: 0,
+        unitPrice: bookingPrice?.unitPrice ?? unitPriceFor(p, u),
+        discountMode: bookingPrice?.discountMode ?? 'VND',
+        discountValue: bookingPrice?.discountValue ?? 0,
         quantity: 1,
         note: '',
       };
@@ -1017,6 +1083,8 @@ export default function PosScreen() {
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Đơn đặt hàng phải có ít nhất 1 hàng hóa.');
     if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng đặt phải lớn hơn 0.');
+    const bookingAmountError = documentAmountError(subTotal, 'đơn đặt hàng');
+    if (bookingAmountError) return message.error(bookingAmountError);
     if (tab.warehouseId && tab.warehouseId !== warehouseId)
       return message.error('Đơn thuộc chi nhánh khác — hãy đổi chi nhánh làm việc về chi nhánh xử lý của đơn.');
     if (bookingPaidTotal > due) return message.error(`Tiền khách trả trước (${fmt(bookingPaidTotal)}) vượt quá giá trị đơn (${fmt(due)}).`);
@@ -1079,6 +1147,17 @@ export default function PosScreen() {
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Hóa đơn chưa có hàng hóa.');
     if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng hàng hóa phải lớn hơn 0.');
+    // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (nhận xét Hội đồng: đơn giá trị lớn không tạo được, không rõ lý do)
+    const invoiceAmountError = documentAmountError(subTotal, 'hóa đơn');
+    if (invoiceAmountError) return message.error(invoiceAmountError);
+    if (isBookingInvoice) {
+      // Hóa đơn từ đơn đặt: hàng ngoài đơn / đổi đơn vị / vượt SL đặt → sửa đơn đặt trước (máy chủ cũng chặn)
+      const outside = tab.lines.find((l) => bookedQty(l.productId, l.rate ?? 1) <= 0);
+      if (outside)
+        return message.error(`Hàng ${outside.code} (${outside.uom}) không có trong đơn đặt ${tab.bookingCode ?? ''}. Vui lòng sửa đơn đặt hàng trước.`);
+      const over = tab.lines.find((l) => takenQty(tab.lines, l.productId, l.rate ?? 1) > bookedQty(l.productId, l.rate ?? 1));
+      if (over) return message.error(bookingLimitMessage(over.code, bookedQty(over.productId, over.rate ?? 1), over.uom));
+    }
     if (!allowNegativeStock) {
       const over = tab.lines.find((l) => (qtyByProduct.get(l.productId) ?? 0) > l.stock);
       if (over) return message.error(`"${over.name}" không đủ tồn kho (tồn ${fmt(over.stock)}). Thiết lập hiện không cho bán âm kho.`);
@@ -1256,7 +1335,9 @@ export default function PosScreen() {
                 pickMatch(productActive);
               } else if (e.key === 'Escape') setProductDropdown(false);
             }}
-            placeholder={isReturn ? 'Tìm hàng trả (F3)' : 'Tìm hàng hóa (F3)'}
+            placeholder={
+              isReturn ? 'Tìm hàng trả (F3)' : isBookingInvoice ? 'Chỉ thêm lại hàng có trong đơn đặt (F3)' : 'Tìm hàng hóa (F3)'
+            }
             className="w-full h-8 pl-9 pr-3 rounded-full bg-[#f7f8f9] border border-slate-200 text-[13px] placeholder-[#677484] outline-none focus:border-[#0070f4] focus:bg-white transition"
           />
           {productDropdown && productQuery.trim() && (
@@ -1501,6 +1582,16 @@ export default function PosScreen() {
             <span className="w-24 shrink-0 text-right">Thành tiền</span>
             <span className="w-[26px] shrink-0" />
           </div>
+          {isBookingInvoice && (
+            // Hóa đơn từ đơn đặt: nói rõ phần nào bị khoá và muốn đổi thì làm ở đâu
+            <div className="shrink-0 mx-4 mt-2 px-3 py-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] text-[12px] text-[#1e3a8a] flex items-start gap-2">
+              <Info size={14} className="shrink-0 mt-0.5 text-[#0071BA]" />
+              <span>
+                Hóa đơn giao đơn đặt <b>{tab.bookingCode}</b>: chỉ giao hàng có trong đơn, đúng đơn vị và giá đã đặt, số lượng không vượt số đặt.
+                Khách lấy ít hơn thì phần còn lại tách sang đơn chờ. Cần thêm hàng, đổi giá hoặc giao nhiều hơn: <b>sửa đơn đặt hàng</b> trước.
+              </span>
+            </div>
+          )}
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
             {tab.lines.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center px-6 text-center">
@@ -1563,9 +1654,10 @@ export default function PosScreen() {
                       </div>
                       <span className="w-[84px] shrink-0 flex justify-center">
                         {(() => {
-                          // Hàng có đơn vị quy đổi: chọn đơn vị bán (bịch / túi); trả hàng giữ đơn vị đã bán
+                          // Hàng có đơn vị quy đổi: chọn đơn vị bán (bịch / túi); trả hàng giữ đơn vị đã bán;
+                          // hóa đơn từ đơn đặt giữ đơn vị đã đặt (đổi đơn vị thì sửa đơn đặt)
                           const units = unitsOf(l.productId);
-                          return units.length > 1 && tab.kind !== 'RETURN' ? (
+                          return units.length > 1 && tab.kind !== 'RETURN' && !isBookingInvoice ? (
                             <select
                               value={l.unitName ?? units[0].name}
                               onChange={(e) => changeLineUnit(l, e.target.value)}
@@ -1590,7 +1682,7 @@ export default function PosScreen() {
                       <div className="relative group w-[124px] shrink-0 flex items-center justify-center gap-2">
                         <button
                           type="button"
-                          onClick={() => updateLine(l.key, { quantity: Math.max(1, l.quantity - 1) })}
+                          onClick={() => setLineQty(l, Math.max(1, l.quantity - 1))}
                           className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
                         >
                           <Minus size={15} />
@@ -1598,7 +1690,7 @@ export default function PosScreen() {
                         <input
                           inputMode="numeric"
                           value={l.quantity}
-                          onChange={(e) => updateLine(l.key, { quantity: Math.max(0, Number(e.target.value.replace(/[^\d]/g, '')) || 0) })}
+                          onChange={(e) => setLineQty(l, Number(e.target.value.replace(/[^\d]/g, '')) || 0)}
                           onFocus={(e) => e.target.select()}
                           className={`w-12 text-center bg-transparent border-b outline-none py-0.5 ${
                             overStock ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
@@ -1606,7 +1698,7 @@ export default function PosScreen() {
                         />
                         <button
                           type="button"
-                          onClick={() => updateLine(l.key, { quantity: l.quantity + 1 })}
+                          onClick={() => setLineQty(l, l.quantity + 1)}
                           className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
                         >
                           <Plus size={15} />
@@ -1618,19 +1710,34 @@ export default function PosScreen() {
                               Tồn: {fmtQty(l.stock / (l.rate ?? 1))} {l.uom}
                             </div>
                             <div>Khách đặt: {fmt(reserved[l.productId] ?? 0)}</div>
+                            {isBookingInvoice && (
+                              <div>
+                                Đơn {tab.bookingCode} đặt: {fmtQty(bookedQty(l.productId, l.rate ?? 1))} {l.uom}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
 
                       {/* Đơn giá / giá bán (bấm để giảm giá) */}
                       <div className="relative w-28 shrink-0 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setPricePopoverKey((k) => (k === l.key ? null : l.key))}
-                          className="w-full text-right border-b border-slate-300 hover:border-[#0070f4] py-0.5 cursor-pointer"
-                        >
-                          {fmt(c.sale)}
-                        </button>
+                        {isBookingInvoice ? (
+                          // Hóa đơn từ đơn đặt: giá theo đơn đặt, không sửa ở đây (muốn đổi giá thì sửa đơn đặt)
+                          <span
+                            className="block w-full text-right py-0.5 text-[#15171a]"
+                            title={`Giá theo đơn đặt ${tab.bookingCode ?? ''}. Muốn đổi giá, vui lòng sửa đơn đặt hàng trước.`}
+                          >
+                            {fmt(c.sale)}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setPricePopoverKey((k) => (k === l.key ? null : l.key))}
+                            className="w-full text-right border-b border-slate-300 hover:border-[#0070f4] py-0.5 cursor-pointer"
+                          >
+                            {fmt(c.sale)}
+                          </button>
+                        )}
                         {c.disc > 0 && <div className="text-[13px] text-[#fb2c36] mt-0.5">- {fmt(c.disc)}</div>}
                         {pricePopoverKey === l.key && (
                           <DiscountPopover
@@ -1860,8 +1967,11 @@ export default function PosScreen() {
               <div className="relative w-36">
                 <button
                   type="button"
+                  // Hóa đơn từ đơn đặt: giảm giá hóa đơn theo đơn đặt, không sửa ở đây
+                  disabled={isBookingInvoice}
+                  title={isBookingInvoice ? `Giảm giá theo đơn đặt ${tab.bookingCode ?? ''}` : undefined}
                   onClick={() => setOrderDiscountOpen((v) => !v)}
-                  className="w-full text-right border-b border-slate-300 hover:border-[#0070f4] py-0.5 cursor-pointer"
+                  className="w-full text-right border-b border-slate-300 hover:border-[#0070f4] py-0.5 cursor-pointer disabled:cursor-default disabled:border-transparent disabled:hover:border-transparent"
                 >
                   {fmt(orderDiscount)}
                   {tab.discountMode === 'PERCENT' && tab.discountValue > 0 && (

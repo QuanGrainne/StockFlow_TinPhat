@@ -71,6 +71,8 @@ public static class StocktakeLogic
             return Result.Failure<bool>("Vui lòng chọn ít nhất 1 hàng hóa để kiểm kho.");
         if (lines.Any(l => l.Actual < 0))
             return Result.Failure<bool>("Số lượng thực tế không được âm.");
+        if (lines.Any(l => l.Actual > QuantityLimits.MaxLineQuantity))
+            return Result.Failure<bool>($"Số lượng thực tế: {QuantityLimits.TooLargeMessage}");
         if (lines.Any(l => l.Reason is { Length: > ReasonMaxLength }))
             return Result.Failure<bool>($"Lý do chênh lệch tối đa {ReasonMaxLength} ký tự.");
 

@@ -109,6 +109,8 @@ public static class DisposalLogic
             return Result.Failure<bool>("Vui lòng thêm ít nhất 1 hàng hóa cần xuất hủy.");
         if (lines.Any(l => l.Quantity <= 0))
             return Result.Failure<bool>("Số lượng hủy phải lớn hơn 0.");
+        if (lines.Any(l => l.Quantity > QuantityLimits.MaxLineQuantity))
+            return Result.Failure<bool>($"Số lượng hủy: {QuantityLimits.TooLargeMessage}");
 
         var ids = lines.Select(l => l.ProductId).ToList();
         var found = await context.MstProducts.AsNoTracking()

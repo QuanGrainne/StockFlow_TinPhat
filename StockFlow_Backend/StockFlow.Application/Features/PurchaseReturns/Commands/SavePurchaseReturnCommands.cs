@@ -55,6 +55,11 @@ public class SavePurchaseReturnHandler :
             req = req with { GrId = ret.GrId, WarehouseId = ret.WarehouseId, ReturnType = ret.ReturnType };
         }
 
+        // Trả hàng lỗi: bắt buộc ghi chú lý do / tình trạng lỗi (nhận xét Hội đồng: hệ thống chưa quản lý chi tiết hàng lỗi).
+        // Dùng cột ghi chú của phiếu (trx_purchase_returns.notes), không thêm cột mới.
+        if (PurchaseReturnLogic.Is(req.ReturnType, PurchaseReturnLogic.TypeDefect) && string.IsNullOrWhiteSpace(req.Notes))
+            return Result.Failure<PurchaseReturnDetailDto>("Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi (VD: móp méo, sai quy cách, hỏng khi vận chuyển).");
+
         var prepared = await PurchaseReturnLogic.PrepareAsync(_context, _currentUser, req, id, ct);
         if (!prepared.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(prepared.Error!);

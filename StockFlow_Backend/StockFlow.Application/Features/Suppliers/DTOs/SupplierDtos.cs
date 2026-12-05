@@ -153,3 +153,6 @@ public class UpdateSupplierRequest
     public decimal? CurrentPayable { get; set; }
     public bool? IsActive { get; set; }
 }
+
+/// <summary>NCC đã từng giao mặt hàng này (phiếu nhập hoàn thành): số phiếu nhập và lần nhập gần nhất.</summary>
+public record SupplierProductLinkDto(int PartnerId, int ProductId, int ReceiptCount, DateTime? LastReceivedDate);

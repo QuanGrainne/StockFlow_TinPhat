@@ -9,6 +9,7 @@ import {
   UpdateSupplierPayload,
   CreateSupplierPaymentPayload,
   SupplierPaymentResult,
+  SupplierProductLink,
 } from '../types';
 import type {
   DebtAdjustmentDetail,
@@ -20,6 +21,11 @@ import type {
 } from '@/components/debt/types';
 
 export const supplierService = {
+  /** Cặp NCC – mặt hàng NCC đã từng giao (phiếu nhập hoàn thành): xếp NCC / hàng phù hợp lên đầu ở màn Nhập hàng */
+  getProductLinks(): Promise<SupplierProductLink[]> {
+    return apiClient.get<SupplierProductLink[]>('/api/Suppliers/product-links');
+  },
+
   /**
    * Lấy danh sách Nhà cung cấp kèm tìm kiếm và bộ lọc công nợ, trạng thái, chi nhánh/kho
    */
