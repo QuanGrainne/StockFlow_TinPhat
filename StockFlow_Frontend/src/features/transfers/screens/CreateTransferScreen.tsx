@@ -24,6 +24,7 @@ import {
   CircleUserRound,
 } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
+import { unitPriceError } from '@/lib/utils/money';
 import { adminService } from '@/features/admin/services/adminService';
 import { WarehouseFacility } from '@/features/admin/types';
 import { transferService } from '@/features/transfers/services/transferService';
@@ -655,6 +656,12 @@ export default function CreateTransferScreen() {
       showToast('Số lượng chuyển của sản phẩm phải lớn hơn 0!', 'warning');
       return false;
     }
+    // Giá chuyển ≤ 10^12 (trùng Create/UpdateTransferCommand ở backend)
+    const overPrice = items.find((it) => unitPriceError(it.transferPrice));
+    if (overPrice) {
+      showToast(`${overPrice.productCode} – Giá chuyển: ${unitPriceError(overPrice.transferPrice)}`, 'error');
+      return false;
+    }
     return true;
   };
 
@@ -1202,7 +1209,8 @@ export default function CreateTransferScreen() {
                         <NumberInput
                           value={row.transferPrice}
                           onChange={(v) => handleUpdatePrice(row.productId, v)}
-                          className="w-full"
+                          title={unitPriceError(row.transferPrice) ?? undefined}
+                          className={`w-full ${unitPriceError(row.transferPrice) ? 'text-[#fb2c36] border-[#fb2c36]!' : ''}`}
                         />
                       </div>
 

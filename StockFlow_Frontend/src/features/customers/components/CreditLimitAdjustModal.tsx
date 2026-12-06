@@ -10,6 +10,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { customerService } from '../services/customerService';
 import type { BatchCreditLimitResult, CreditLimitBatchMode, Customer } from '../types';
+import { MAX_CREDIT_LIMIT } from '@/lib/utils/money';
 
 interface Props {
   open: boolean;
@@ -21,7 +22,8 @@ interface Props {
 
 const fmt = new Intl.NumberFormat('vi-VN');
 const digitsOnly = (v: string) => v.replace(/\D/g, '');
-const MAX_LIMIT = 999_999_999_999;
+// Hạn mức nợ tối đa — dùng chung với backend (CustomerCreditPolicy.MaxCreditLimit)
+const MAX_LIMIT = MAX_CREDIT_LIMIT;
 
 const inputCls =
   'h-9 rounded-[8px] border border-slate-300 bg-white px-3 text-[13px] outline-none focus:border-[#0070f4] disabled:bg-[#f7f8f9] disabled:text-[#677484]';

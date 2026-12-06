@@ -39,16 +39,18 @@ public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBooki
             i.RuleFor(l => l.Quantity).GreaterThan(0).WithMessage("Số lượng đặt phải lớn hơn 0.")
                 .LessThanOrEqualTo(100000).WithMessage("Số lượng đặt vượt quá giới hạn 100.000.");
             i.RuleFor(l => l.OriginalPrice).GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm.")
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
-            i.RuleFor(l => l.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.");
+                .WithinUnitPriceLimit();
+            i.RuleFor(l => l.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.")
+                .WithinUnitPriceLimit();
         });
         // Tổng tiền lớn: báo rõ giới hạn thay vì lỗi 500 khi vượt cột tiền numeric(18,2)
         RuleFor(x => x.Request)
             .Must(r => r.Items == null || MoneyLimits.TotalIsWithin(r.Items.Select(i => (i.Quantity, i.OriginalPrice))))
             .WithMessage(MoneyLimits.TotalTooLargeMessage("đơn đặt hàng"));
-        RuleFor(x => x.Request.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá đơn không được âm.");
+        RuleFor(x => x.Request.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá đơn không được âm.")
+            .WithinAmountLimit("Giảm giá đơn");
         RuleFor(x => x.Request.PaidAmount).GreaterThanOrEqualTo(0).WithMessage("Tiền khách trả trước không được âm.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Tiền khách trả trước vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Tiền khách trả trước");
         RuleFor(x => x.Request.PaymentMethod)
             .Must(m => m is "CASH" or "VIETQR").WithMessage("Phương thức thanh toán chỉ gồm Tiền mặt hoặc Chuyển khoản.");
     }

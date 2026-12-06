@@ -115,7 +115,13 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
 
             if (request.AutoApplyFormula && hasFormula)
             {
-                await ApplyFormulaInternal(priceBook, cancellationToken);
+                var applyError = await ApplyFormulaInternal(priceBook, cancellationToken);
+                if (applyError != null)
+                {
+                    // Giá tính ra vượt giới hạn → huỷ cả bảng giá vừa tạo
+                    await transaction.RollbackAsync(cancellationToken);
+                    return Result.Failure<PriceBookDto>(applyError);
+                }
             }
 
             // Không giữ liên kết: công thức chỉ dùng để tính giá lúc tạo
@@ -136,7 +142,8 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
         return Result.Success(await PriceBookDtoBuilder.BuildAsync(_context, priceBook, cancellationToken));
     }
 
-    private async Task ApplyFormulaInternal(MstPriceBook priceBook, CancellationToken cancellationToken)
+    /// <summary>Nạp giá theo công thức; trả thông báo lỗi nếu giá tính ra vượt giới hạn (null = thành công).</summary>
+    private async Task<string?> ApplyFormulaInternal(MstPriceBook priceBook, CancellationToken cancellationToken)
     {
         var products = await _context.MstProducts
             .Include(p => p.TrxInventoryBalances)
@@ -239,6 +246,8 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
                 priceBook.FormulaValue,
                 priceBook.FormulaUnit
             );
+            var limitError = PriceFormulaCalculator.LimitError(calculatedPrice, p.ProductCode);
+            if (limitError != null) return limitError;
 
             priceItems.Add(new DtlPriceBookItem
             {
@@ -254,5 +263,6 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
             await _context.DtlPriceBookItems.AddRangeAsync(priceItems, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
         }
+        return null;
     }
 }

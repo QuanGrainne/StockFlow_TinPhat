@@ -62,7 +62,7 @@ import { isOverCreditLimitError } from '@/features/credit-requests';
 import { salesReturnService } from '@/features/sales-returns/services/salesReturnService';
 import type { PosCustomer, PosPriceBook, PosProduct, PosSaleUnit } from '../types';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
-import { documentAmountError } from '@/lib/utils/money';
+import { amountError, documentAmountError, lineTotalError, unitPriceError } from '@/lib/utils/money';
 import {
   newPosId as newId,
   nextTabNumber,
@@ -150,11 +150,14 @@ function MoneyInput({
   onChange,
   className = '',
   autoFocus,
+  error,
 }: {
   value: number;
   onChange: (v: number) => void;
   className?: string;
   autoFocus?: boolean;
+  /** Lỗi giới hạn tiền: gạch chân đỏ + tooltip (không đổi bố cục) */
+  error?: string | null;
 }) {
   return (
     <input
@@ -163,7 +166,8 @@ function MoneyInput({
       value={value ? value.toLocaleString('vi-VN') : '0'}
       onChange={(e) => onChange(parseNum(e.target.value))}
       onFocus={(e) => e.target.select()}
-      className={`w-full bg-transparent text-right border-b border-slate-300 focus:border-[#0070f4] outline-none py-0.5 ${className}`}
+      title={error ?? undefined}
+      className={`w-full bg-transparent text-right border-b outline-none py-0.5 ${error ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'} ${className}`}
     />
   );
 }
@@ -209,6 +213,8 @@ function DiscountPopover({
   const disc = unitDiscount(base, mode, value);
   const sale = base - disc;
   const belowCost = !!resultLabel && costPrice > 0 && sale < costPrice;
+  // Đơn giá / giá bán tối đa 10^12 (giá bán có thể cao hơn đơn giá khi nhập giá bán tay)
+  const priceError = unitPriceError(Math.max(base, sale));
   return (
     <div
       ref={ref}
@@ -217,7 +223,7 @@ function DiscountPopover({
     >
       <div className="flex items-center gap-3">
         <span className="w-24 shrink-0">{baseLabel}</span>
-        {editableBase ? <MoneyInput value={base} onChange={editableBase} /> : <span className="flex-1 text-right">{fmt(base)}</span>}
+        {editableBase ? <MoneyInput value={base} onChange={editableBase} error={priceError} /> : <span className="flex-1 text-right">{fmt(base)}</span>}
       </div>
       <div className="flex items-center gap-3">
         <span className="w-24 shrink-0">Giảm giá</span>
@@ -258,13 +264,19 @@ function DiscountPopover({
         <div className="flex items-center gap-3">
           <span className="w-24 shrink-0">{resultLabel}</span>
           {/* Giá bán được phép cao hơn đơn giá (lưu dạng giảm giá âm) */}
-          <MoneyInput value={sale} onChange={(v) => onChange('VND', base - v)} className="font-semibold" />
+          <MoneyInput value={sale} onChange={(v) => onChange('VND', base - v)} className="font-semibold" error={priceError} />
         </div>
       )}
       {belowCost && (
         <div className="flex items-center justify-end gap-1.5 text-[13px] text-[#fb2c36]">
           <TriangleAlert size={15} className="fill-[#fb2c36] text-white" />
           <span>Giá bán đang nhỏ hơn giá vốn</span>
+        </div>
+      )}
+      {priceError && (
+        <div className="flex items-center justify-end gap-1.5 text-[13px] text-[#fb2c36]">
+          <TriangleAlert size={15} className="fill-[#fb2c36] text-white" />
+          <span>{priceError}</span>
         </div>
       )}
     </div>
@@ -750,6 +762,16 @@ export default function PosScreen() {
   const dueNow = due - depositApplied;
   // Đơn đặt hàng: khách trả trước mặc định 0; hóa đơn: mặc định trả đủ
   const paid = tab.paid ?? (isBooking ? 0 : dueNow);
+  const paidError = amountError(paid, 'Tiền khách trả');
+  /** Đơn giá / thành tiền từng dòng và tiền khách trả trong giới hạn (trùng MoneyLimits ở backend); null = hợp lệ */
+  const linesMoneyError = (): string | null => {
+    for (const l of tab.lines) {
+      const c = lineCalc(l);
+      const err = unitPriceError(Math.max(l.unitPrice, c.sale)) ?? lineTotalError(l.quantity, Math.max(l.unitPrice, c.sale));
+      if (err) return `${l.code}: ${err}`;
+    }
+    return paidError;
+  };
   const change = paid - dueNow;
   // Khách trả thừa mà đang nợ cũ: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ (tối đa bằng nợ cũ), phần vượt vẫn trả lại.
   // Nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn (khớp CreatePosOrderCommand).
@@ -1083,6 +1105,8 @@ export default function PosScreen() {
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Đơn đặt hàng phải có ít nhất 1 hàng hóa.');
     if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng đặt phải lớn hơn 0.');
+    const bookingLineError = linesMoneyError();
+    if (bookingLineError) return message.error(bookingLineError);
     const bookingAmountError = documentAmountError(subTotal, 'đơn đặt hàng');
     if (bookingAmountError) return message.error(bookingAmountError);
     if (tab.warehouseId && tab.warehouseId !== warehouseId)
@@ -1148,6 +1172,8 @@ export default function PosScreen() {
     if (tab.lines.length === 0) return message.warning('Hóa đơn chưa có hàng hóa.');
     if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng hàng hóa phải lớn hơn 0.');
     // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (nhận xét Hội đồng: đơn giá trị lớn không tạo được, không rõ lý do)
+    const invoiceLineError = linesMoneyError();
+    if (invoiceLineError) return message.error(invoiceLineError);
     const invoiceAmountError = documentAmountError(subTotal, 'hóa đơn');
     if (invoiceAmountError) return message.error(invoiceAmountError);
     if (isBookingInvoice) {
@@ -2017,7 +2043,7 @@ export default function PosScreen() {
                     {fmt(paid)}
                   </div>
                 ) : (
-                  <MoneyInput value={paid} onChange={(v) => updateTab({ paid: v })} className="text-[18px] font-semibold" />
+                  <MoneyInput value={paid} onChange={(v) => updateTab({ paid: v })} className="text-[18px] font-semibold" error={paidError} />
                 )}
               </div>
             </div>

@@ -162,6 +162,9 @@ public class ApplyPriceBookFormulaCommandHandler : IRequestHandler<ApplyPriceBoo
                 pb.FormulaValue,
                 pb.FormulaUnit
             );
+            // Chưa SaveChanges nên trả lỗi ở đây không lưu dở giá nào
+            var limitError = PriceFormulaCalculator.LimitError(calculatedPrice, p.ProductCode);
+            if (limitError != null) return Result.Failure(limitError);
 
             if (existingMap.TryGetValue(p.ProductId, out var item))
             {

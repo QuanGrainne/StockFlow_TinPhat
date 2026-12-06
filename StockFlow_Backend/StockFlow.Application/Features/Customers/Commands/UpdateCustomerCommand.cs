@@ -29,6 +29,12 @@ public class UpdateCustomerCommandValidator : AbstractValidator<UpdateCustomerCo
             RuleFor(x => x.Request.Phone)
                 .MaximumLength(20).WithMessage("Số điện thoại tối đa 20 ký tự.");
         });
+
+        // Công nợ (có thể âm khi khách trả dư): tối đa ±10^15, trước đây không chặn → vượt cột numeric(18,2) là lỗi 500
+        RuleFor(x => x.Request.CurrentDebt)
+            .InclusiveBetween(-MoneyLimits.MaxTotalAmount, MoneyLimits.MaxTotalAmount)
+            .When(x => x.Request.CurrentDebt.HasValue)
+            .WithMessage("Công nợ không được vượt quá " + MoneyLimits.MaxTotalAmountText + " (kể cả số âm).");
     }
 }
 

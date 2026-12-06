@@ -34,6 +34,7 @@ import {
   formatVnd,
 } from '../utils/creditRequestUtils';
 import { formatDateTimeVN } from '@/lib/utils/date';
+import { MAX_CREDIT_LIMIT, MAX_CREDIT_LIMIT_TEXT } from '@/lib/utils/money';
 
 export type CreditDecision = 'NEW_LIMIT' | 'REJECT';
 type Decision = CreditDecision;
@@ -146,7 +147,9 @@ function DetailModalBody({
         ? 'Vui lòng nhập mức duyệt.'
         : approvedLimit < req.currentCreditLimit
           ? `Hạn mức mới thấp hơn hạn mức hiện tại của khách hàng (${formatVnd(req.currentCreditLimit)} đ) (E62.1).`
-          : null;
+          : approvedLimit > MAX_CREDIT_LIMIT
+            ? `Mức duyệt không được vượt quá ${MAX_CREDIT_LIMIT_TEXT}.`
+            : null;
 
   const submit = async () => {
     if (!req) return;

@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { ChevronDown, ChevronUp, Check, Search } from 'lucide-react';
 import { PriceBook, PriceBookMatrixItem } from '../types';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_TEXT, unitPriceError } from '@/lib/utils/money';
 
 interface InlineFormulaPopoverProps {
   placement?: 'above' | 'below';
@@ -94,9 +95,18 @@ export default function InlineFormulaPopover({
     return Math.max(0, Math.round(res));
   }, [baseType, basePriceBookId, operator, value, unit, product, existingPriceBooks]);
 
+  // Giá trị điều chỉnh và giá mới (khi áp cho 1 hàng) không vượt 10^12 — trùng kiểm tra ở backend
+  const limitError =
+    typeof value === 'number' && value > MAX_UNIT_PRICE
+      ? `Giá trị điều chỉnh không được vượt quá ${MAX_UNIT_PRICE_TEXT}.`
+      : !applyToAll
+        ? unitPriceError(calculatedPrice)
+        : null;
+
   if (!isOpen) return null;
 
   const handleConfirm = async () => {
+    if (limitError) return;
     const numVal = typeof value === 'number' ? value : 0;
     if (applyToAll) {
       setLoading(true);
@@ -300,6 +310,8 @@ export default function InlineFormulaPopover({
         </label>
       </div>
 
+      {limitError && <p className="mt-3 text-[11px] text-rose-600">{limitError}</p>}
+
       {/* Footer Buttons */}
       <div className="mt-4 flex items-center justify-end gap-2">
         <button
@@ -313,7 +325,7 @@ export default function InlineFormulaPopover({
         <button
           type="button"
           onClick={handleConfirm}
-          disabled={loading}
+          disabled={loading || !!limitError}
           className="h-8 px-4 rounded bg-[#0071BA] hover:bg-[#005f9d] text-xs font-semibold text-white shadow-2xs transition cursor-pointer disabled:opacity-50"
         >
           {loading ? 'Đang áp dụng...' : 'Xong'}

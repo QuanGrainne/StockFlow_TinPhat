@@ -16,6 +16,7 @@ import { apiClient } from '@/lib/api/client';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { formatCost } from '@/lib/utils/cost';
+import { unitPriceError } from '@/lib/utils/money';
 
 interface CategoryItem {
   categoryId: number;
@@ -167,6 +168,12 @@ export default function PriceBooksClient() {
   const handleSavePrices = async () => {
     const keys = Object.keys(editedPrices);
     if (keys.length === 0) return;
+    // Không gửi giá vượt giới hạn (backend cũng chặn)
+    const overLimit = keys.map(k => unitPriceError(editedPrices[k])).find(Boolean);
+    if (overLimit) {
+      api.error({ title: 'Không thể lưu bảng giá', description: overLimit });
+      return;
+    }
 
     setSavingPrices(true);
     try {
@@ -514,6 +521,8 @@ export default function PriceBooksClient() {
           const isEdited = editKey in editedPrices;
           const currentVal = isEdited ? editedPrices[editKey] : (record.prices[bookId] ?? 0);
           const isLoss = !isDefaultBook && record.costPrice > 0 && currentVal > 0 && currentVal < record.costPrice;
+          // Đơn giá tối đa 10^12: tô đỏ ô và chặn lưu
+          const priceLimitError = isEdited ? unitPriceError(currentVal) : null;
           const isPopoverOpen = formulaPopoverCell?.productId === record.productId && formulaPopoverCell?.bookId === bookId;
           const isFocused = focusedCell === editKey;
 
@@ -592,14 +601,14 @@ export default function PriceBooksClient() {
                     onBlur={() => setTimeout(() => setFocusedCell(prev => prev === editKey ? null : prev), 250)}
                     onChange={e => handlePriceChange(rowId, bookId, e.target.value)}
                     className={`h-8 w-full rounded border px-2.5 text-right text-xs font-semibold outline-none transition ${
-                      isLoss
+                      isLoss || priceLimitError
                         ? 'border-rose-400 bg-rose-50 text-rose-600 font-bold ring-1 ring-rose-300 focus:border-rose-500 focus:ring-rose-200'
                         : isEdited
                         ? 'border-emerald-500 bg-emerald-50/50 text-emerald-800 ring-1 ring-emerald-300'
                         : 'border-slate-300 bg-white text-slate-800 focus:border-[#0071BA] focus:ring-1 focus:ring-blue-100 hover:border-slate-400'
                     }`}
                     placeholder="0"
-                    title={isLoss ? `Cảnh báo bán lỗ: Giá bán (${currencyFormatter.format(currentVal)} ₫) thấp hơn giá vốn (${currencyFormatter.format(record.costPrice)} ₫)` : undefined}
+                    title={priceLimitError ? priceLimitError : isLoss ? `Cảnh báo bán lỗ: Giá bán (${currencyFormatter.format(currentVal)} ₫) thấp hơn giá vốn (${currencyFormatter.format(record.costPrice)} ₫)` : undefined}
                   />
                 </Tooltip>
               </div>

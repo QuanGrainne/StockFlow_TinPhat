@@ -34,6 +34,7 @@ import { purchaseReturnService } from '@/features/purchase-returns/services/purc
 import type { PurchaseReturnType, ReturnSource, SavePurchaseReturnPayload } from '@/features/purchase-returns/types';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { NumberInput } from '@/components/inputs/NumberInput';
+import { documentAmountError, lineTotalError, unitPriceError } from '@/lib/utils/money';
 import { ProductThumb } from '@/components/ProductThumb';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
 
@@ -414,6 +415,22 @@ export default function CreatePurchaseReturnScreen() {
       showToast('Vui lòng chọn kho làm việc', 'warning');
       return false;
     }
+    // Giá trả ≤ 10^12, thành tiền / tổng ≤ 10^15 (trùng PurchaseReturnLogic ở backend)
+    for (const row of activeRows) {
+      const err = unitPriceError(row.returnPrice) ?? lineTotalError(row.quantity, row.returnPrice);
+      if (err) {
+        showToast(`${row.productCode}: ${err}`, 'error');
+        return false;
+      }
+    }
+    const totalError = documentAmountError(
+      activeRows.reduce((s, r) => s + r.quantity * r.returnPrice, 0),
+      'phiếu trả hàng nhập'
+    );
+    if (totalError) {
+      showToast(totalError, 'error');
+      return false;
+    }
     // Trả hàng lỗi: bắt buộc ghi chú lý do / tình trạng lỗi (máy chủ cũng kiểm)
     if (isDefect && !notes.trim()) {
       setNotesError(true);
@@ -727,7 +744,8 @@ export default function CreatePurchaseReturnScreen() {
                         <NumberInput
                           value={row.returnPrice}
                           onChange={(v) => updateRow(row.key, { returnPrice: Math.max(0, v) })}
-                          className="w-full"
+                          title={unitPriceError(row.returnPrice) ?? undefined}
+                          className={`w-full ${unitPriceError(row.returnPrice) ? 'text-[#fb2c36] border-[#fb2c36]!' : ''}`}
                         />
                       </div>
                     )}

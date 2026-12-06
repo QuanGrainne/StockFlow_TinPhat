@@ -31,6 +31,10 @@ public class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCo
             .NotEmpty().WithMessage("Vui lòng nhập số điện thoại nhà cung cấp.")
             .Must(PhoneRules.IsValid).WithMessage(PhoneRules.InvalidMessage)
             .When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), ApplyConditionTo.CurrentValidator);
+
+        // Nợ đầu kỳ: tối đa 10^15 (trước đây không chặn → vượt cột numeric(18,2) là lỗi 500)
+        RuleFor(x => x.Request.InitialPayable)
+            .WithinAmountLimit("Nợ cần trả ban đầu");
     }
 }
 

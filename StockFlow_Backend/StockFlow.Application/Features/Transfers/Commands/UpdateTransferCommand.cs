@@ -69,6 +69,10 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
         {
             return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");
         }
+        if (req.Items.Any(it => it.TransferPrice > MoneyLimits.MaxUnitPrice))
+        {
+            return Result.Failure<TransferDetailDto>($"Giá chuyển: {MoneyLimits.UnitPriceTooLargeMessage}");
+        }
 
         transfer.DestWarehouseId = req.DestWarehouseId;
         if (req.TransferDate.HasValue)

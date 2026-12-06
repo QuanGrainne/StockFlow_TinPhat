@@ -137,7 +137,13 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
                     _context.DtlPriceBookItems.RemoveRange(oldItems);
                     await _context.SaveChangesAsync(cancellationToken);
 
-                    await ApplyFormulaForBook(pb, targetProductIds, cancellationToken);
+                    var applyError = await ApplyFormulaForBook(pb, targetProductIds, cancellationToken);
+                    if (applyError != null)
+                    {
+                        // Giá tính ra vượt giới hạn → huỷ cả lần sửa (giá cũ được giữ nguyên)
+                        await transaction.RollbackAsync(cancellationToken);
+                        return Result.Failure<PriceBookDto>(applyError);
+                    }
                 }
             }
 
@@ -152,7 +158,8 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
         return Result.Success(await PriceBookDtoBuilder.BuildAsync(_context, pb, cancellationToken));
     }
 
-    private async Task ApplyFormulaForBook(MstPriceBook priceBook, List<int>? targetProductIds, CancellationToken cancellationToken)
+    /// <summary>Tính lại giá theo công thức; trả thông báo lỗi nếu giá tính ra vượt giới hạn (null = thành công).</summary>
+    private async Task<string?> ApplyFormulaForBook(MstPriceBook priceBook, List<int>? targetProductIds, CancellationToken cancellationToken)
     {
         var productsQuery = _context.MstProducts
             .Include(p => p.TrxInventoryBalances)
@@ -259,6 +266,8 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
                 priceBook.FormulaValue,
                 priceBook.FormulaUnit
             );
+            var limitError = PriceFormulaCalculator.LimitError(calculatedPrice, p.ProductCode);
+            if (limitError != null) return limitError;
 
             priceItems.Add(new DtlPriceBookItem
             {
@@ -274,5 +283,6 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
             await _context.DtlPriceBookItems.AddRangeAsync(priceItems, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
         }
+        return null;
     }
 }

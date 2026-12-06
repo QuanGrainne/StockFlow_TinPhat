@@ -25,10 +25,11 @@ public class CreateCustomerPaymentCommandValidator : AbstractValidator<CreateCus
     {
         RuleFor(x => x.Request.Amount)
             .GreaterThan(0).WithMessage("Số tiền thu phải lớn hơn 0.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Số tiền thu vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Số tiền thu");
 
         RuleForEach(x => x.Request.Allocations)
-            .Must(a => a.Amount >= 0).WithMessage("Số tiền phân bổ không được âm.");
+            .Must(a => a.Amount >= 0).WithMessage("Số tiền phân bổ không được âm.")
+            .Must(a => a.Amount <= MoneyLimits.MaxTotalAmount).WithMessage(MoneyLimits.AmountTooLargeMessage("Số tiền phân bổ"));
     }
 }
 

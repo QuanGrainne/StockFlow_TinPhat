@@ -38,6 +38,13 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             return Result.Failure<ProductDto>("Không tìm thấy thông tin hàng hóa.");
         }
 
+        // Giá bán / giá vốn: 0 ≤ giá ≤ 10^12 (kiểm trước mọi lần ghi DB)
+        var priceError = ProductPriceRules.Validate(command.Request.StandardPrice, command.Request.CostPrice);
+        if (priceError != null)
+        {
+            return Result.Failure<ProductDto>(priceError);
+        }
+
         var req = command.Request;
 
         // Lưu ảnh thành file trước mọi thay đổi (handler có SaveChanges giữa chừng khi tạo nhóm hàng/đơn vị mới)

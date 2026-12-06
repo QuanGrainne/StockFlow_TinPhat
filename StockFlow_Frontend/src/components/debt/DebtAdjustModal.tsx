@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { message } from 'antd';
 import { Info, Loader2, X } from 'lucide-react';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
+import { amountError } from '@/lib/utils/money';
 import type { DebtAdjustApi, DebtAdjustmentDetail, DebtAdjustPayload } from './types';
 
 /** Khách hàng: nợ cần thu; Nhà cung cấp: nợ cần trả */
@@ -111,6 +112,9 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
   const descChanged = isEdit && loaded && (loaded.description ?? '') !== description.trim();
   const canSubmit = value !== null && !busy && !loading && (debtChange !== 0 || Boolean(dateChanged) || Boolean(descChanged));
 
+  // Công nợ (kể cả số âm) tối đa ±10^15 — trùng AdjustCustomerDebt/AdjustSupplierDebt ở backend
+  const valueError = value !== null ? amountError(Math.abs(value), 'Công nợ điều chỉnh') : null;
+
   const handleText = (raw: string) => {
     const neg = raw.trim().startsWith('-');
     const digits = raw.replace(/\D/g, '');
@@ -119,6 +123,7 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
 
   const submit = async () => {
     if (value === null) return message.warning('Nhập giá trị nợ điều chỉnh.');
+    if (valueError) return message.warning(valueError);
     if (!isEdit && debtChange === 0) return message.warning(`Giá trị nợ điều chỉnh bằng ${t.current.toLowerCase()}.`);
     if (adjustDate && new Date(adjustDate).getTime() > Date.now() + 60_000)
       return message.warning('Không được điều chỉnh với thời gian trong tương lai.');
@@ -217,7 +222,8 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
                 value={text}
                 onChange={(e) => handleText(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && canSubmit && void submit()}
-                className={`${inputCls} text-right`}
+                title={valueError ?? undefined}
+                className={`${inputCls} text-right ${valueError ? 'border-[#fb2c36]! text-[#fb2c36]' : ''}`}
               />
 
               <label htmlFor="adjust-date" className="text-[#677484]">Ngày điều chỉnh</label>

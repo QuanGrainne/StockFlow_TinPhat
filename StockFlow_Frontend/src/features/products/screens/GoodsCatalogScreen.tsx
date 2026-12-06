@@ -91,6 +91,7 @@ import { QuickCreateBrandModal } from '../components/catalog/QuickCreateBrandMod
 import { GoodsCatalogPagination } from '../components/catalog/GoodsCatalogPagination';
 import { CostScopeConfirmModal } from '../components/catalog/CostScopeConfirmModal';
 import { formatCost } from '@/lib/utils/cost';
+import { unitPriceError } from '@/lib/utils/money';
 import {
   attributeValueOf,
   buildCatalogEntries,
@@ -509,6 +510,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [formWarehouse, setFormWarehouse] = useState('');
   const [formCostPrice, setFormCostPrice] = useState<number | string>(0);
   const [formStandardPrice, setFormStandardPrice] = useState<number | string>(0);
+  // Kiểm ngay khi gõ: đơn giá tối đa 10^12 (ô rỗng = 0, hợp lệ)
+  const formCostPriceError = formCostPrice === '' ? null : unitPriceError(Number(formCostPrice));
+  const formStandardPriceError = formStandardPrice === '' ? null : unitPriceError(Number(formStandardPrice));
   const [formStockQuantity, setFormStockQuantity] = useState<number | string>(0);
   const [formMinSafe, setFormMinSafe] = useState<number | string>(0);
   const [formMaxSafe, setFormMaxSafe] = useState<number | string>(999999999);
@@ -1902,6 +1906,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     }
     if (isProductCodeDuplicate) {
       alert(`Mã hàng hóa '${formCode.trim().toUpperCase()}' đã tồn tại trong hệ thống.`);
+      return;
+    }
+    // Giá vốn / giá bán: tối đa 10^12 (trùng ProductPriceRules ở backend)
+    const priceError = formCostPriceError ?? formStandardPriceError;
+    if (priceError) {
+      alert(formCostPriceError ? `Giá vốn: ${formCostPriceError}` : `Giá bán: ${formStandardPriceError}`);
       return;
     }
 
@@ -4608,8 +4618,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               if (formCostPrice === '') setFormCostPrice(0);
                             }}
                             placeholder="0"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
+                            className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none ${formCostPriceError ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-blue-500'}`}
                           />
+                          {formCostPriceError && <p className="mt-1 text-[11px] text-red-500">{formCostPriceError}</p>}
                         </div>
                         <div>
                           <div className="flex items-center justify-between mb-1">
@@ -4644,8 +4655,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               if (formStandardPrice === '') setFormStandardPrice(0);
                             }}
                             placeholder="0"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono font-bold text-blue-700 text-xs focus:outline-none focus:border-blue-500"
+                            className={`w-full h-9 px-3 rounded-lg border font-mono font-bold text-blue-700 text-xs focus:outline-none ${formStandardPriceError ? 'border-red-400 focus:border-red-500' : 'border-slate-200 focus:border-blue-500'}`}
                           />
+                          {formStandardPriceError && <p className="mt-1 text-[11px] text-red-500">{formStandardPriceError}</p>}
                         </div>
                       </div>
                     )}

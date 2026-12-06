@@ -8,6 +8,7 @@ import { message } from 'antd';
 import { Building2, X } from 'lucide-react';
 import { Supplier, CreateSupplierPayload, UpdateSupplierPayload } from '../types';
 import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
+import { amountError } from '@/lib/utils/money';
 
 interface SupplierFormModalProps {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export default function SupplierFormModal({
   const [email, setEmail] = useState(supplier?.email ?? '');
   const [address, setAddress] = useState(supplier?.address ?? '');
   const [payableAmount, setPayableAmount] = useState<number>(supplier?.currentPayable ?? 0);
+  // Nợ cần trả tối đa 10^15 (trùng validator CreateSupplier/UpdateSupplier ở backend)
+  const payableError = amountError(payableAmount, 'Nợ cần trả');
   const [isActive, setIsActive] = useState<boolean>(supplier ? supplier.status !== 'INACTIVE' : true);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -62,6 +65,10 @@ export default function SupplierFormModal({
     }
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setErrorMessage('Địa chỉ email không đúng định dạng.');
+      return;
+    }
+    if (payableError) {
+      setErrorMessage(payableError);
       return;
     }
 
@@ -231,8 +238,10 @@ export default function SupplierFormModal({
                   step={1000}
                   value={payableAmount}
                   onChange={(e) => setPayableAmount(Number(e.target.value) || 0)}
-                  className={`${inputCls} text-right font-mono font-bold`}
+                  title={payableError ?? undefined}
+                  className={`${inputCls} text-right font-mono font-bold ${payableError ? 'border-red-400' : ''}`}
                 />
+                {payableError && <p className="mt-1 text-[11px] text-red-500">{payableError}</p>}
               </div>
               <label className="flex items-center gap-2 h-8 cursor-pointer">
                 <input

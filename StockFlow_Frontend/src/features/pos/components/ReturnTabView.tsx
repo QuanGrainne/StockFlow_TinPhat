@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { message } from 'antd';
+import { documentAmountError, lineTotalError, unitPriceError } from '@/lib/utils/money';
 import { CircleUserRound, Minus, Pencil, Plus, RefreshCw, Search, Trash2, Undo2, X } from 'lucide-react';
 import { ProductThumb } from '@/components/ProductThumb';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
@@ -103,6 +104,13 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
     if (submitting || (!tab.returnInvoiceId && !isQuick)) return;
     if (!canReturn) return message.error('Vai trò của bạn chưa được phân quyền chức năng Trả hàng.');
     if (active.length === 0) return message.warning('Chọn ít nhất 1 hàng hóa với số lượng trả lớn hơn 0.');
+    // Đơn giá trả ≤ 10^12, thành tiền / tổng ≤ 10^15 (trùng MoneyLimits ở backend)
+    for (const l of active) {
+      const err = unitPriceError(l.unitPrice) ?? lineTotalError(l.quantity, l.unitPrice);
+      if (err) return message.error(`${l.code}: ${err}`);
+    }
+    const totalError = documentAmountError(totalGoods, 'phiếu trả hàng');
+    if (totalError) return message.error(totalError);
     if (walkIn && refund < mustRefund) return message.error('Khách lẻ không có công nợ — phải trả đủ tiền cho khách.');
     if (discountTooLow)
       return message.error(
@@ -229,8 +237,12 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                     </div>
 
                     {/* Giá nhập lại */}
-                    <div className="w-28 shrink-0" title="Giá nhập lại (tiền trả khách / 1 đơn vị)">
-                      <MoneyInput value={l.unitPrice} onChange={(v) => updateLine(l.key, { unitPrice: v })} />
+                    <div className="w-28 shrink-0" title={unitPriceError(l.unitPrice) ?? 'Giá nhập lại (tiền trả khách / 1 đơn vị)'}>
+                      <MoneyInput
+                        value={l.unitPrice}
+                        onChange={(v) => updateLine(l.key, { unitPrice: v })}
+                        className={unitPriceError(l.unitPrice) ? 'text-[#fb2c36] border-[#fb2c36]' : ''}
+                      />
                     </div>
 
                     <span className="w-24 shrink-0 text-right font-bold">{fmt(l.quantity * l.unitPrice)}</span>

@@ -39,11 +39,11 @@ public class CreateSalesReturnCommandValidator : AbstractValidator<CreateSalesRe
         RuleFor(x => x.Request.Items).Must(items => items.All(i => i.ProductId > 0)).When(x => x.Request.InvoiceId == 0)
             .WithMessage("Hàng hóa trả không hợp lệ.");
         RuleFor(x => x.Request.DiscountAmount).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Giảm giá vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Giảm giá");
         RuleFor(x => x.Request.ReturnFee).GreaterThanOrEqualTo(0).WithMessage("Phí trả hàng không được âm.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Phí trả hàng vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Phí trả hàng");
         RuleFor(x => x.Request.RefundAmount).GreaterThanOrEqualTo(0).WithMessage("Tiền trả khách không được âm.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Tiền trả khách vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Tiền trả khách");
         // Trả nhanh (không theo hóa đơn) không bị SL hóa đơn giới hạn → chặn số vô lý / tràn cột
         RuleFor(x => x.Request)
             .Must(r => r.Items == null || MoneyLimits.TotalIsWithin(r.Items.Select(i => (i.Quantity, i.ReturnPrice))))

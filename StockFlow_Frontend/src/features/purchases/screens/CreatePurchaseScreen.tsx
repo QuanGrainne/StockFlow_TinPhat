@@ -41,7 +41,7 @@ import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddS
 import { AddFromCategoryPopover } from '@/features/purchases/components/AddFromCategoryPopover';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { formatCost } from '@/lib/utils/cost';
-import { documentAmountError } from '@/lib/utils/money';
+import { amountError, documentAmountError, lineTotalError, unitPriceError } from '@/lib/utils/money';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import * as XLSX from 'xlsx';
@@ -888,6 +888,15 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     return items.reduce((sum, it) => sum + it.lineTotal, 0);
   }, [items]);
 
+  /** Đơn giá ≤ 10^12, thành tiền từng dòng ≤ 10^15 (trùng MoneyLimits ở backend); null = hợp lệ */
+  const itemsMoneyError = (): string | null => {
+    for (const it of items) {
+      const err = unitPriceError(it.unitPrice) ?? lineTotalError(it.quantity, it.unitPrice);
+      if (err) return `${it.productCode}: ${err}`;
+    }
+    return null;
+  };
+
   const orderDiscount = useMemo(
     () => discountAmount(totalGoods, orderDiscountType, orderDiscountValue),
     [totalGoods, orderDiscountType, orderDiscountValue]
@@ -1015,7 +1024,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       setIsSidebarCollapsed(false);
       return;
     }
-    const orderAmountError = documentAmountError(totalGoods, 'phiếu đặt hàng nhập');
+    const orderAmountError = itemsMoneyError() ?? documentAmountError(totalGoods, 'phiếu đặt hàng nhập');
     if (orderAmountError) {
       showToast(orderAmountError, 'error');
       return;
@@ -1133,7 +1142,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     if (warnZeroReceived()) return;
 
     // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (giới hạn trùng backend MoneyLimits)
-    const receiptAmountError = documentAmountError(totalGoods, 'phiếu nhập hàng');
+    const receiptAmountError =
+      itemsMoneyError() ?? documentAmountError(totalGoods, 'phiếu nhập hàng') ?? amountError(paidAmount, 'Tiền trả nhà cung cấp');
     if (receiptAmountError) {
       showToast(receiptAmountError, 'error');
       return;
@@ -1788,11 +1798,18 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                               value={row.unitPrice}
                               onChange={(v) => handleUpdatePrice(row.productId, v)}
                               title={
-                                priceAboveSale
+                                unitPriceError(row.unitPrice) ??
+                                (priceAboveSale
                                   ? `Đơn giá nhập cao hơn giá bán (${row.salePrice.toLocaleString('vi-VN')})`
-                                  : undefined
+                                  : undefined)
                               }
-                              className={`w-full ${priceAboveSale ? 'text-[#fb2c36] font-semibold' : 'text-[#15171a]'}`}
+                              className={`w-full ${
+                                unitPriceError(row.unitPrice)
+                                  ? 'text-[#fb2c36] font-semibold border-[#fb2c36]!'
+                                  : priceAboveSale
+                                    ? 'text-[#fb2c36] font-semibold'
+                                    : 'text-[#15171a]'
+                              }`}
                             />
                           )}
                         </div>

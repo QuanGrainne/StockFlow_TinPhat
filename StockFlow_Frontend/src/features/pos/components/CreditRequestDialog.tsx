@@ -11,6 +11,7 @@ import { AlertTriangle, Loader2, Send, X } from 'lucide-react';
 import { creditRequestService } from '@/features/credit-requests/services/creditRequestService';
 import type { CreditRequest } from '@/features/credit-requests/types';
 import { formatCreditVnd as fmt, msg22CreditExceeded } from '@/features/credit-requests';
+import { MAX_CREDIT_LIMIT, MAX_CREDIT_LIMIT_TEXT } from '@/lib/utils/money';
 
 /** Chỉ lấy chữ số từ chuỗi đã định dạng (1.000.000 → 1000000) */
 const parseMoney = (s: string): number => Number(s.replace(/\D/g, '')) || 0;
@@ -36,9 +37,11 @@ export function CreditRequestDialog({ customer, expectedNewDebt, blockMessage, o
 
   const reasonError = triedSubmit && !reason.trim() ? 'Vui lòng nhập lý do gửi yêu cầu duyệt tín dụng.' : null;
   const limitError =
-    requestedLimit != null && requestedLimit > 0 && requestedLimit < minLimit
-      ? `Hạn mức đề xuất phải từ ${fmt(minLimit)} đ trở lên (dư nợ hiện tại + nợ mới dự kiến).`
-      : null;
+    requestedLimit != null && requestedLimit > MAX_CREDIT_LIMIT
+      ? `Hạn mức đề xuất không được vượt quá ${MAX_CREDIT_LIMIT_TEXT}.`
+      : requestedLimit != null && requestedLimit > 0 && requestedLimit < minLimit
+        ? `Hạn mức đề xuất phải từ ${fmt(minLimit)} đ trở lên (dư nợ hiện tại + nợ mới dự kiến).`
+        : null;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && !busy && onClose();

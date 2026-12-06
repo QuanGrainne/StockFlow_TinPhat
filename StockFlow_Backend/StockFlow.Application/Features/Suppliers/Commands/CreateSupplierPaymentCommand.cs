@@ -25,10 +25,11 @@ public class CreateSupplierPaymentCommandValidator : AbstractValidator<CreateSup
     {
         RuleFor(x => x.Request.Amount)
             .GreaterThan(0).WithMessage("Số tiền thanh toán phải lớn hơn 0.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Số tiền thanh toán vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Số tiền thanh toán");
 
         RuleForEach(x => x.Request.Allocations)
-            .Must(a => a.Amount >= 0).WithMessage("Số tiền phân bổ không được âm.");
+            .Must(a => a.Amount >= 0).WithMessage("Số tiền phân bổ không được âm.")
+            .Must(a => a.Amount <= MoneyLimits.MaxTotalAmount).WithMessage(MoneyLimits.AmountTooLargeMessage("Số tiền phân bổ"));
     }
 }
 

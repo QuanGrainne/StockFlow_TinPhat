@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Domain.Entities;
 
@@ -39,6 +40,10 @@ public static class PriceBookFormulaRules
 
         v.RuleFor(value).Must(val => val == null || val >= 0)
             .When(HasFormula).WithMessage("Giá trị điều chỉnh không được âm.");
+
+        // Chặn số vô lý: giá gốc × % quá lớn làm tràn decimal (lỗi 500) hoặc vượt cột numeric(18,2)
+        v.RuleFor(value).Must(val => val == null || val <= MoneyLimits.MaxUnitPrice)
+            .When(HasFormula).WithMessage("Giá trị điều chỉnh không được vượt quá " + MoneyLimits.MaxUnitPriceText + ".");
     }
 
     /// <summary>

@@ -29,6 +29,10 @@ public class UpdateSupplierCommandValidator : AbstractValidator<UpdateSupplierCo
             RuleFor(x => x.Request.Phone)
                 .Must(PhoneRules.IsValid).WithMessage(PhoneRules.InvalidMessage);
         });
+
+        // Nợ cần trả: tối đa 10^15 (trước đây không chặn → vượt cột numeric(18,2) là lỗi 500)
+        RuleFor(x => x.Request.CurrentPayable)
+            .WithinAmountLimit("Nợ cần trả hiện tại");
     }
 }
 

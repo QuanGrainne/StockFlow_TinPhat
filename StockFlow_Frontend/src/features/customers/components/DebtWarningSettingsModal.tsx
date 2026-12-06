@@ -9,6 +9,7 @@ import React, { useEffect, useState } from 'react';
 import { Info, Loader2, X } from 'lucide-react';
 import { customerService } from '../services/customerService';
 import type { DebtDaysFrom, DebtWarningSettings } from '../types';
+import { MAX_CREDIT_LIMIT, MAX_CREDIT_LIMIT_TEXT } from '@/lib/utils/money';
 
 interface Props {
   open: boolean;
@@ -80,6 +81,10 @@ export function DebtWarningSettingsModal({ open, onClose, onSaved }: Props) {
     const daysNum = Number(days || 0);
     if (amountOn && amountNum <= 0) return setError('Vui lòng nhập số tiền nợ lớn hơn 0.');
     if (daysOn && daysNum <= 0) return setError('Vui lòng nhập số ngày nợ lớn hơn 0.');
+    // Trùng UpdateDebtWarningSettingsCommand ở backend: cùng mức tối đa với hạn mức nợ
+    if (amountNum > MAX_CREDIT_LIMIT) return setError(`Số tiền nợ cảnh báo không được vượt quá ${MAX_CREDIT_LIMIT_TEXT}.`);
+    if (Number(defaultLimit || 0) > MAX_CREDIT_LIMIT)
+      return setError(`Hạn mức mặc định không được vượt quá ${MAX_CREDIT_LIMIT_TEXT}.`);
 
     setSaving(true);
     setError(null);

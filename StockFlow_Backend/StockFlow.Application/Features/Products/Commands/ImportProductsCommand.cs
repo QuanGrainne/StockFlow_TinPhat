@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Products.DTOs;
+using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Products.Commands;
@@ -89,6 +90,16 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
                 .ToListAsync(cancellationToken))
             .GroupBy(p => p.ProductCode!)
             .ToDictionary(g => g.Key, g => g.First());
+
+        // Giá bán / giá vốn từng dòng: 0 ≤ giá ≤ 10^12. Kiểm hết trước vòng ghi để không lưu dở một phần file.
+        for (int i = 0; i < req.Products.Count; i++)
+        {
+            var priceError = ProductPriceRules.Validate(req.Products[i].StandardPrice, req.Products[i].CostPrice);
+            if (priceError != null)
+            {
+                return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: {priceError}");
+            }
+        }
 
         for (int i = 0; i < req.Products.Count; i++)
         {

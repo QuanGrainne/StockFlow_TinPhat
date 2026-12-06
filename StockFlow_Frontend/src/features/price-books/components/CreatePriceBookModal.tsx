@@ -12,6 +12,7 @@ import {
 import { priceBookService } from '../services/priceBookService';
 import CustomerScopePicker from './CustomerScopePicker';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_TEXT } from '@/lib/utils/money';
 
 interface MultiSelectScopeInputProps<T extends string | number> {
   placeholder: string;
@@ -261,6 +262,12 @@ export default function CreatePriceBookModal({
     }
     if (formulaBaseType === 'PRICE_BOOK' && !formulaBasePriceBookId) {
       setErrorMsg('Vui lòng chọn bảng giá nguồn cho công thức.');
+      setActiveTab('info');
+      return;
+    }
+    // Giá trị điều chỉnh của công thức tối đa 10^12 (trùng PriceBookFormulaRules ở backend)
+    if (typeof formulaValue === 'number' && formulaValue > MAX_UNIT_PRICE) {
+      setErrorMsg(`Giá trị điều chỉnh không được vượt quá ${MAX_UNIT_PRICE_TEXT}.`);
       setActiveTab('info');
       return;
     }

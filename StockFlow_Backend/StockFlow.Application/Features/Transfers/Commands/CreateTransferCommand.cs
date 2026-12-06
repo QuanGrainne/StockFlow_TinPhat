@@ -75,6 +75,10 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
             {
                 return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");
             }
+            if (it.TransferPrice > MoneyLimits.MaxUnitPrice)
+            {
+                return Result.Failure<TransferDetailDto>($"Giá chuyển: {MoneyLimits.UnitPriceTooLargeMessage}");
+            }
         }
 
         // 2. Sinh mã phiếu chuyển

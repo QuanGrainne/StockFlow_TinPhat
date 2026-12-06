@@ -37,7 +37,8 @@ public class AdjustCustomerDebtCommandValidator : AbstractValidator<AdjustCustom
     public AdjustCustomerDebtCommandValidator()
     {
         RuleFor(x => x.Request.NewDebt)
-            .InclusiveBetween(-1_000_000_000_000m, 1_000_000_000_000m).WithMessage("Giá trị nợ điều chỉnh không hợp lệ.");
+            .InclusiveBetween(-MoneyLimits.MaxTotalAmount, MoneyLimits.MaxTotalAmount)
+            .WithMessage("Công nợ điều chỉnh không được vượt quá " + MoneyLimits.MaxTotalAmountText + " (kể cả số âm).");
         RuleFor(x => x.Request.Description)
             .MaximumLength(500).WithMessage("Mô tả tối đa 500 ký tự.");
     }

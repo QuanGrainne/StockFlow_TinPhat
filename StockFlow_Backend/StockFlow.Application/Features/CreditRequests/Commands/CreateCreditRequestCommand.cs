@@ -5,6 +5,7 @@ using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.CreditRequests.Common;
 using StockFlow.Application.Features.CreditRequests.DTOs;
+using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Features.Orders.Commands;
 using StockFlow.Domain.Entities;
 
@@ -24,11 +25,16 @@ public class CreateCreditRequestCommandValidator : AbstractValidator<CreateCredi
             .GreaterThan(0).WithMessage("Khách hàng không hợp lệ (CUS-001).");
 
         RuleFor(x => x.Request.ExpectedNewDebt)
-            .GreaterThan(0).WithMessage("Nợ mới dự kiến phải lớn hơn 0.");
+            .GreaterThan(0).WithMessage("Nợ mới dự kiến phải lớn hơn 0.")
+            .WithinAmountLimit("Nợ mới dự kiến");
 
         RuleFor(x => x.Request.RequestedLimit)
             .GreaterThan(0).When(x => x.Request.RequestedLimit.HasValue)
             .WithMessage("Hạn mức đề xuất phải lớn hơn 0.");
+        // Hạn mức nợ giữ mức riêng 999.999.999.999 đ (CustomerCreditPolicy.MaxCreditLimit)
+        RuleFor(x => x.Request.RequestedLimit)
+            .LessThanOrEqualTo(CustomerCreditPolicy.MaxCreditLimit).When(x => x.Request.RequestedLimit.HasValue)
+            .WithMessage("Hạn mức đề xuất không được vượt quá 999.999.999.999 đ.");
 
         RuleFor(x => x.Request.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r)).WithMessage(CreditRequestMessages.ReasonRequired)

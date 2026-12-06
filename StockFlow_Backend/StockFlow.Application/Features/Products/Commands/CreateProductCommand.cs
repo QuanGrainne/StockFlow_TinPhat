@@ -76,6 +76,13 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
             return Result.Failure<ProductDto>("Tên hàng hóa không được để trống.");
         }
 
+        // Giá bán / giá vốn: 0 ≤ giá ≤ 10^12 (kiểm trước khi ghi đơn vị tính mới)
+        var priceError = ProductPriceRules.Validate(req.StandardPrice, req.CostPrice);
+        if (priceError != null)
+        {
+            return Result.Failure<ProductDto>(priceError);
+        }
+
         // Lưu ảnh thành file trên máy chủ trước khi ghi DB (ảnh không hợp lệ thì dừng, chưa ghi gì)
         var image = await _imageStorage.StoreAsync(req.ImageUrl, cancellationToken);
         if (image.Rejected)

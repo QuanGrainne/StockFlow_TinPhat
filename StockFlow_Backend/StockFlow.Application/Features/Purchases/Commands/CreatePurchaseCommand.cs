@@ -54,9 +54,13 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
         {
             return Result.Failure<PurchaseDetailDto>(MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"));
         }
-        if (!MoneyLimits.IsWithin(Math.Max(0, req.PaidAmount)))
+        if (!MoneyLimits.IsValidAmount(Math.Max(0, req.PaidAmount)))
         {
-            return Result.Failure<PurchaseDetailDto>($"Tiền trả nhà cung cấp vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            return Result.Failure<PurchaseDetailDto>(MoneyLimits.AmountTooLargeMessage("Tiền trả nhà cung cấp"));
+        }
+        if (!MoneyLimits.IsValidAmount(Math.Max(0, req.DiscountAmount)))
+        {
+            return Result.Failure<PurchaseDetailDto>(MoneyLimits.AmountTooLargeMessage("Giảm giá phiếu nhập"));
         }
 
         // 2. Xác định kho nhận hàng (nếu không truyền, lấy kho đầu tiên được phân quyền của user)

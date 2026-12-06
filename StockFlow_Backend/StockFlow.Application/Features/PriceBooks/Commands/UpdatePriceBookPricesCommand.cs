@@ -43,6 +43,12 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
             return Result.Failure("Không tìm thấy bảng giá.");
         }
 
+        // Đơn giá nhập tay: ≤ 10^12 (giá âm vẫn giữ cách cũ: coi như 0)
+        if (request.Items.Any(i => i.Price > MoneyLimits.MaxUnitPrice))
+        {
+            return Result.Failure(MoneyLimits.UnitPriceTooLargeMessage);
+        }
+
         // Giá đơn vị quy đổi (UnitCode) chỉ sửa ở Bảng giá chung: lưu vào giá bán của đơn vị trong variants_json
         var unitItems = request.Items.Where(i => !string.IsNullOrWhiteSpace(i.UnitCode)).ToList();
         var baseItems = request.Items.Where(i => string.IsNullOrWhiteSpace(i.UnitCode)).ToList();
@@ -134,6 +140,12 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
                             depBook.FormulaValue,
                             depBook.FormulaUnit
                         );
+                        // Bảng giá phụ thuộc tính ra vượt giới hạn → không lưu gì (SaveChanges ở cuối hàm)
+                        if (calculatedPrice > MoneyLimits.MaxUnitPrice)
+                        {
+                            return Result.Failure(
+                                $"Giá của bảng giá \"{depBook.PriceBookName}\" tính theo công thức vượt quá {MoneyLimits.MaxUnitPriceText}. Vui lòng kiểm tra lại công thức.");
+                        }
 
                         if (depItemMap.TryGetValue((depBook.PriceBookId, item.ProductId), out var existingDepItem))
                         {

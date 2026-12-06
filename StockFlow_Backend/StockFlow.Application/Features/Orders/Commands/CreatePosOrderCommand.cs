@@ -49,9 +49,16 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
 
             item.RuleFor(i => i.UnitPrice)
                 .GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm (POS-011).")
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
+                .WithinUnitPriceLimit();
             item.RuleFor(i => i.OriginalPrice)
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
+                .WithinUnitPriceLimit();
+            // Giảm giá dòng (VNĐ/đơn vị hoặc %): chặn số vô lý để phép nhân giá × % không tràn decimal (lỗi 500)
+            item.RuleFor(i => i.DiscountValue)
+                .WithinUnitPriceLimit();
+            item.RuleFor(i => i.DiscountPercent)
+                .WithinUnitPriceLimit();
+            item.RuleFor(i => i.DiscountAmount)
+                .WithinAmountLimit("Giảm giá dòng hàng");
         });
 
         // Tổng tiền lớn: trước đây vượt cột numeric(18,2) → lỗi 500; nay báo rõ giới hạn
@@ -59,19 +66,24 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
             .Must(r => r.Items == null || MoneyLimits.TotalIsWithin(r.Items.Select(i => (i.Quantity, Math.Max(i.UnitPrice, i.OriginalPrice)))))
             .WithMessage(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
         RuleFor(x => x.Request.TotalAmount)
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
+            .LessThanOrEqualTo(MoneyLimits.MaxTotalAmount).WithMessage(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
 
         RuleFor(x => x.Request.DiscountAmount)
             .GreaterThanOrEqualTo(0).WithMessage("Số tiền giảm giá đơn hàng không được âm (AMT-005).")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Số tiền giảm giá vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Số tiền giảm giá");
+        RuleFor(x => x.Request.DiscountValue)
+            .WithinAmountLimit("Giá trị giảm giá");
 
         RuleFor(x => x.Request.PaidAmount)
             .GreaterThanOrEqualTo(0).WithMessage("Số tiền thanh toán trước không được âm (PAY-005).")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Số tiền khách trả vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Số tiền khách trả");
 
         RuleFor(x => x.Request.DeliveryFee)
             .GreaterThanOrEqualTo(0).WithMessage("Phí giao hàng không được âm.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Phí giao hàng vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .WithinAmountLimit("Phí giao hàng");
+
+        RuleFor(x => x.Request.VatAmount)
+            .WithinAmountLimit("Tiền thuế VAT");
     }
 }
 
@@ -343,6 +355,12 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
 
         decimal serverSubTotal = calculatedItems.Sum(c => c.LineTotal);
 
+        // Giá lấy từ dữ liệu cũ (StandardPrice khi FE không gửi giá) có thể làm tổng vượt mức → chặn trước khi tính giảm giá %.
+        if (serverSubTotal > MoneyLimits.MaxTotalAmount)
+        {
+            return Result<PosOrderResultDto>.Failure(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
+        }
+
         // Tính toán giảm giá toàn bộ hóa đơn (Cấp đơn hàng theo % hoặc VNĐ)
         string orderDiscountType = string.Equals(req.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
         decimal orderDiscountValue = Math.Max(0, req.DiscountValue);
@@ -362,6 +380,12 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
         decimal vatAmount = Math.Max(0, req.VatAmount);
         decimal deliveryFee = Math.Max(0, req.DeliveryFee);
         decimal finalTotal = Math.Max(0, serverSubTotal - orderDiscountAmount + vatAmount + deliveryFee);
+
+        // Tổng sau thuế/phí do server tự tính: VAT + phí giao có thể đẩy tổng vượt giới hạn dù từng khoản hợp lệ.
+        if (finalTotal > MoneyLimits.MaxTotalAmount)
+        {
+            return Result<PosOrderResultDto>.Failure(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
+        }
 
         if (finalTotal == 0 && req.Status.ToUpper() != "DRAFT" && serverSubTotal > 0 && orderDiscountAmount == 0)
         {
