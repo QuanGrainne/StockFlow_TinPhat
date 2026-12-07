@@ -120,10 +120,11 @@ function quickReturnTab(index: number): PosTab {
 }
 
 /**
- * Sau khi đổi hàng / giảm giá / bảng giá: hóa đơn trả về mặc định "trả đủ" (theo Khách cần trả mới);
- * đơn đặt hàng giữ nguyên tiền khách trả trước người dùng đã nhập.
+ * Sau khi đổi hàng / số lượng / giảm giá / bảng giá: giữ nguyên số "Khách thanh toán" người dùng đã nhập (kể cả 0 khi đã
+ * xóa trắng) — trước đây hóa đơn tự điền lại bằng Khách cần trả mỗi lần đổi số lượng. Chưa nhập gì (null) thì ô vẫn tự
+ * theo Khách cần trả như cũ. Khách lẻ vẫn phải trả đủ (kiểm khi thanh toán).
  */
-const resetPaid = (t: PosTab): number | null => ((t.kind ?? 'INVOICE') === 'BOOKING' ? t.paid : null);
+const resetPaid = (t: PosTab): number | null => t.paid;
 
 /** Giảm giá trên 1 đơn vị (không vượt đơn giá). Giá trị âm (VND) = bán cao hơn đơn giá. */
 const unitDiscount = (price: number, mode: DiscountMode, value: number) =>
@@ -338,7 +339,9 @@ export default function PosScreen() {
   /** Hóa đơn từ đơn đặt, khách lấy thiếu: các dòng thiếu (mở hộp hỏi tạo đơn chờ) */
   const [shortage, setShortage] = useState<BookingShortageLine[] | null>(null);
   /** Hỏi xác nhận trước khi gửi hóa đơn / đơn đặt hàng (bấm THANH TOÁN / ĐẶT HÀNG hoặc F9) */
-  const [confirmSubmit, setConfirmSubmit] = useState<'INVOICE' | 'BOOKING' | null>(null);
+  const [confirmSubmit, setConfirmSubmit] = useState<'INVOICE' | 'BOOKING' | 'BOOKING_EDIT' | null>(null);
+  /** Tab hóa đơn giao đơn đặt đang "Sửa đơn đặt" ngay tại chỗ (null = không sửa) */
+  const [editingBookingTabId, setEditingBookingTabId] = useState<string | null>(null);
   /** Thanh toán bị chặn vì vượt hạn mức (CUS-008/009) → hộp gửi yêu cầu duyệt (UC-27) */
   const [creditBlock, setCreditBlock] = useState<{ message: string; expectedNewDebt: number } | null>(null);
   /** Hộp "Yêu cầu hạn mức của tôi" cho khách đang chọn */
@@ -532,7 +535,8 @@ export default function PosScreen() {
   };
 
   /** Mở đơn đặt hàng: sửa đơn, tạo hóa đơn giao hàng (link ?bookingInvoice= / popup Xử lý đặt hàng), sao chép */
-  const openBookingTab = (id: number, mode: 'edit' | 'invoice' | 'copy') => {
+  /** keep: giữ "Khách thanh toán" + hình thức khi nạp lại tab sau Lưu đơn đặt (không mất số người dùng đã nhập) */
+  const openBookingTab = (id: number, mode: 'edit' | 'invoice' | 'copy', keep?: { paid: number | null; payMethod: PosTab['payMethod'] }) => {
     const kind: PosTabKind = mode === 'invoice' ? 'INVOICE' : 'BOOKING';
     const copyId = mode === 'copy' ? id : 0;
     Promise.all([salesBookingService.getBooking(id), posService.getPriceBooks()])
@@ -608,8 +612,8 @@ export default function PosScreen() {
           priceBookId: books.find((p) => p.priceBookName === b.notes?.match(/\[Bảng giá:\s*([^\]]+)\]/)?.[1]?.trim())?.priceBookId ?? null,
           discountMode: keepDiscount && b.discountType === 'PERCENT' ? 'PERCENT' : 'VND',
           discountValue: !keepDiscount ? 0 : b.discountType === 'PERCENT' ? b.discountValue : b.discountAmount,
-          paid: null,
-          payMethod: 'CASH',
+          paid: keep?.paid ?? null,
+          payMethod: keep?.payMethod ?? 'CASH',
           // Bảng giá được ghi lại khi lưu → bỏ thẻ cũ để không lặp
           notes: (b.notes ?? '').replace(/\[Bảng giá:[^\]]*\]\s*/g, '').trim(),
           bookingId: copyId ? null : b.orderId,
@@ -745,16 +749,24 @@ export default function PosScreen() {
   const due = Math.max(0, subTotal - orderDiscount);
   const isBooking = (tab.kind ?? 'INVOICE') === 'BOOKING';
   const isReturn = tab.kind === 'RETURN';
+  // Hóa đơn tạo từ đơn đặt hàng: chỉ giao hàng có trong đơn, đúng đơn vị đã đặt, SL không vượt SL đặt.
+  // Muốn thêm hàng / giao nhiều hơn → sửa đơn đặt hàng trước. Lấy ít hơn vẫn được (tách đơn chờ phần còn lại như cũ).
+  const isBookingInvoice = !isBooking && !isReturn && !!tab.bookingId && !!tab.bookingItems;
+  // Sửa đơn đặt ngay trong tab hóa đơn (đơn còn Phiếu tạm = chưa có hóa đơn): mở khóa khách / hàng / SL / đơn vị / giá;
+  // phải "Lưu đơn đặt" (xác nhận) rồi mới Thanh toán — giống sửa phiếu đặt ở màn Nhập hàng
+  const isEditingBooking = isBookingInvoice && editingBookingTabId === tab.id;
+  const lockBookingInvoice = isBookingInvoice && !isEditingBooking;
   /** Hóa đơn từ đơn đặt: tiền khách đã trả trước được trừ vào hóa đơn */
   const depositApplied = !isBooking && tab.bookingId ? Math.min(due, tab.bookingPaid ?? 0) : 0;
   const dueNow = due - depositApplied;
-  // Đơn đặt hàng: khách trả trước mặc định 0; hóa đơn: mặc định trả đủ
-  const paid = tab.paid ?? (isBooking ? 0 : dueNow);
+  // Đơn đặt hàng: khách trả trước mặc định 0; hóa đơn: mặc định trả đủ.
+  // Đang sửa đơn đặt trong tab hóa đơn: ô này là tiền khách trả trước ghi vào đơn đặt khi lưu → mặc định 0.
+  const paid = tab.paid ?? (isBooking || isEditingBooking ? 0 : dueNow);
   const change = paid - dueNow;
   // Khách trả thừa mà đang nợ cũ: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ (tối đa bằng nợ cũ), phần vượt vẫn trả lại.
   // Nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn (khớp CreatePosOrderCommand).
   const oldDebt = Math.max(0, (tab.customer?.currentDebt ?? 0) + depositApplied);
-  const canExcessToDebt = !isBooking && !!tab.customer && change > 0 && oldDebt > 0;
+  const canExcessToDebt = !isBooking && !isEditingBooking && !!tab.customer && change > 0 && oldDebt > 0;
   const excessToDebt = canExcessToDebt && !!tab.excessToDebt;
   const debtPayment = excessToDebt ? Math.min(change, oldDebt) : 0;
   const cashChange = change - debtPayment;
@@ -770,9 +782,6 @@ export default function PosScreen() {
     return m;
   }, [tab.lines]);
 
-  // Hóa đơn tạo từ đơn đặt hàng: chỉ giao hàng có trong đơn, đúng đơn vị đã đặt, SL không vượt SL đặt.
-  // Muốn thêm hàng / giao nhiều hơn → sửa đơn đặt hàng trước. Lấy ít hơn vẫn được (tách đơn chờ phần còn lại như cũ).
-  const isBookingInvoice = !isBooking && !isReturn && !!tab.bookingId && !!tab.bookingItems;
   /** SL đặt của hàng theo đơn vị (hệ số quy đổi) */
   const bookedQty = (productId: number, rate: number) =>
     (tab.bookingItems ?? [])
@@ -797,7 +806,7 @@ export default function PosScreen() {
   /** Đổi SL dòng; hóa đơn từ đơn đặt: không vượt SL đặt (trừ phần các dòng khác cùng hàng, cùng đơn vị) */
   const setLineQty = (l: PosLine, qty: number) => {
     let next = Math.max(0, qty);
-    if (isBookingInvoice) {
+    if (lockBookingInvoice) {
       const rate = l.rate ?? 1;
       const booked = bookedQty(l.productId, rate);
       const max = Math.max(0, booked - takenQty(tab.lines, l.productId, rate, l.key));
@@ -846,7 +855,7 @@ export default function PosScreen() {
     let u = unit && !unit.isBase ? unit : undefined;
     // Hóa đơn từ đơn đặt: dòng thêm lại lấy giá theo đơn đặt (giá bị khóa)
     let bookingPrice: { unitPrice: number; discountMode: PosLine['discountMode']; discountValue: number } | undefined;
-    if (isBookingInvoice) {
+    if (lockBookingInvoice) {
       // Hóa đơn từ đơn đặt: chỉ thêm lại hàng có trong đơn (VD lỡ xóa dòng), theo đơn vị đã đặt, không vượt SL đặt
       const booked = (tab.bookingItems ?? []).filter((it) => it.productId === p.productId);
       if (booked.length === 0) {
@@ -1137,16 +1146,89 @@ export default function PosScreen() {
     }
   };
 
+  /** Lưu thay đổi vào đơn đặt (hỏi xác nhận) → nạp lại tab hóa đơn theo đơn mới rồi mới thanh toán */
+  const handleSaveBookingEdits = async (confirmed = false) => {
+    if (!tab.bookingId || submitting) return;
+    if (!tab.customer) {
+      customerSearchRef.current?.focus();
+      return message.warning('Vui lòng chọn khách hàng cho đơn đặt.');
+    }
+    if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
+    if (tab.lines.length === 0) return message.warning('Đơn đặt hàng phải có ít nhất 1 hàng hóa.');
+    if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng đặt phải lớn hơn 0.');
+    const amountError = documentAmountError(subTotal, 'đơn đặt hàng');
+    if (amountError) return message.error(amountError);
+    // Tiền khách trả trước nhập lúc sửa: cộng số đã trả trước không vượt giá trị đơn (backend cũng kiểm)
+    const alreadyPaid = tab.bookingPaid ?? 0;
+    if (paid < 0) return message.error('Tiền khách trả trước không được âm.');
+    if (alreadyPaid + paid > due)
+      return message.error(`Tiền khách trả trước (${fmt(alreadyPaid + paid)}) vượt quá giá trị đơn (${fmt(due)}).`);
+    if (!confirmed) {
+      setConfirmSubmit('BOOKING_EDIT');
+      return;
+    }
+    const bookingId = tab.bookingId;
+    const payload: SaveSalesBookingPayload = {
+      partnerId: tab.customer.id,
+      warehouseId,
+      deliveryDate: tab.deliveryDate ? new Date(tab.deliveryDate).toISOString() : null,
+      discountType: tab.discountMode === 'PERCENT' ? 'PERCENT' : 'AMOUNT',
+      discountValue: tab.discountMode === 'PERCENT' ? tab.discountValue : orderDiscount,
+      // paidAmount của đơn đặt = tiền khách trả THÊM: ghi nhận số đã nhập ở ô "Khách trả trước" khi đang sửa
+      paidAmount: Math.max(0, Math.round(paid)),
+      paymentMethod: tab.payMethod,
+      notes: buildNotes() || null,
+      items: tab.lines.map((l) => {
+        const c = lineCalc(l);
+        const markup = c.disc < 0;
+        return {
+          productId: l.productId,
+          unitId: l.unitId,
+          unitName: l.unitName || undefined,
+          quantity: l.quantity,
+          originalPrice: markup ? c.sale : l.unitPrice,
+          discountType: l.discountMode === 'PERCENT' && !markup ? 'PERCENT' : 'AMOUNT',
+          discountValue: markup ? 0 : l.discountMode === 'PERCENT' ? l.discountValue : c.disc,
+        };
+      }),
+    };
+    setSubmitting(true);
+    try {
+      const res = await salesBookingService.updateBooking(bookingId, payload);
+      message.success(`Đã lưu đơn đặt hàng ${res.orderCode}. Kiểm tra lại rồi bấm Thanh toán.`);
+      setEditingBookingTabId(null);
+      // Nạp lại tab theo đơn đặt mới (khóa lại theo đơn), giữ tiền khách thanh toán đã nhập
+      // tiền vừa ghi nhận hiện ở "Khách đã trả trước"; ô Khách thanh toán quay về mặc định (phần còn lại)
+      openBookingTab(bookingId, 'invoice', { paid: null, payMethod: tab.payMethod });
+      setReloadTick((t) => t + 1);
+    } catch (err) {
+      message.error(err instanceof Error ? err.message : 'Không lưu được đơn đặt hàng.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  /** Bỏ thay đổi đang sửa → nạp lại tab hóa đơn theo đơn đặt như cũ */
+  const handleCancelBookingEdits = () => {
+    if (!tab.bookingId) return;
+    setEditingBookingTabId(null);
+    openBookingTab(tab.bookingId, 'invoice');
+  };
+
   // ── Thanh toán ──
   /** remainderChoice: undefined = chưa hỏi; true/false = đã chọn ở hộp "Khách lấy thiếu" (tạo đơn chờ / chỉ thanh toán) */
   const handleCheckout = async (remainderChoice?: boolean, confirmed = false) => {
     if (tab.kind === 'RETURN') return; // tab Trả hàng có nút TRẢ HÀNG riêng
     if (isBooking) return handleSaveBooking(confirmed);
+    if (isEditingBooking) return message.warning('Đang sửa đơn đặt: bấm "Lưu đơn đặt" (hoặc "Hủy sửa") trước khi thanh toán.');
     if (submitting) return;
     if (!canInvoice) return message.error('Vai trò của bạn chưa được phân quyền chức năng Bán hàng.');
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Hóa đơn chưa có hàng hóa.');
-    if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng hàng hóa phải lớn hơn 0.');
+    if (lockBookingInvoice) {
+      // Xử lý đơn đặt: dòng SL 0 = khách lần này chưa lấy (phần còn lại tách sang đơn chờ)
+      if (!tab.lines.some((l) => l.quantity > 0)) return message.warning('Khách cần lấy ít nhất 1 mặt hàng.');
+    } else if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng hàng hóa phải lớn hơn 0.');
     // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (nhận xét Hội đồng: đơn giá trị lớn không tạo được, không rõ lý do)
     const invoiceAmountError = documentAmountError(subTotal, 'hóa đơn');
     if (invoiceAmountError) return message.error(invoiceAmountError);
@@ -1218,7 +1300,7 @@ export default function PosScreen() {
       bookingOrderId: tab.bookingId ?? undefined,
       createRemainderBooking,
       excessAction: excessToDebt ? 'RECORD_DEBT' : 'RETURN_CASH',
-      items: tab.lines.map((l) => {
+      items: tab.lines.filter((l) => !lockBookingInvoice || l.quantity > 0).map((l) => {
         const c = lineCalc(l);
         // Bán cao hơn đơn giá: gửi giá bán làm đơn giá gốc, không giảm giá (server không nhận giảm giá âm)
         const markup = c.disc < 0;
@@ -1336,7 +1418,7 @@ export default function PosScreen() {
               } else if (e.key === 'Escape') setProductDropdown(false);
             }}
             placeholder={
-              isReturn ? 'Tìm hàng trả (F3)' : isBookingInvoice ? 'Chỉ thêm lại hàng có trong đơn đặt (F3)' : 'Tìm hàng hóa (F3)'
+              isReturn ? 'Tìm hàng trả (F3)' : lockBookingInvoice ? 'Chỉ thêm lại hàng có trong đơn đặt (F3)' : 'Tìm hàng hóa (F3)'
             }
             className="w-full h-8 pl-9 pr-3 rounded-full bg-[#f7f8f9] border border-slate-200 text-[13px] placeholder-[#677484] outline-none focus:border-[#0070f4] focus:bg-white transition"
           />
@@ -1582,14 +1664,52 @@ export default function PosScreen() {
             <span className="w-24 shrink-0 text-right">Thành tiền</span>
             <span className="w-[26px] shrink-0" />
           </div>
-          {isBookingInvoice && (
+          {lockBookingInvoice && (
             // Hóa đơn từ đơn đặt: nói rõ phần nào bị khoá và muốn đổi thì làm ở đâu
             <div className="shrink-0 mx-4 mt-2 px-3 py-1.5 rounded-lg border border-[#bfdbfe] bg-[#eff6ff] text-[12px] text-[#1e3a8a] flex items-start gap-2">
               <Info size={14} className="shrink-0 mt-0.5 text-[#0071BA]" />
-              <span>
+              <span className="flex-1">
                 Hóa đơn giao đơn đặt <b>{tab.bookingCode}</b>: chỉ giao hàng có trong đơn, đúng đơn vị và giá đã đặt, số lượng không vượt số đặt.
-                Khách lấy ít hơn thì phần còn lại tách sang đơn chờ. Cần thêm hàng, đổi giá hoặc giao nhiều hơn: <b>sửa đơn đặt hàng</b> trước.
+                Mặt hàng khách chưa lấy thì để <b>số lượng 0</b>, phần còn lại tách sang đơn chờ. Cần đổi khách, thêm hàng, đổi giá hoặc giao nhiều hơn: bấm <b>Sửa đơn đặt</b>, lưu lại rồi thanh toán.
               </span>
+              {canBooking && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingBookingTabId(tab.id);
+                    updateTab({ paid: null });
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-md border border-[#0071BA] bg-white text-[#0071BA] font-semibold hover:bg-[#e8f2ff] cursor-pointer"
+                >
+                  <Pencil size={13} /> Sửa đơn đặt
+                </button>
+              )}
+            </div>
+          )}
+          {isEditingBooking && (
+            // Đang sửa đơn đặt ngay trong tab hóa đơn: phải lưu (xác nhận) rồi mới thanh toán
+            <div className="shrink-0 mx-4 mt-2 px-3 py-1.5 rounded-lg border border-amber-300 bg-amber-50 text-[12px] text-amber-900 flex items-start gap-2">
+              <TriangleAlert size={14} className="shrink-0 mt-0.5 text-amber-600" />
+              <span className="flex-1">
+                Đang sửa đơn đặt <b>{tab.bookingCode}</b>: đổi khách hàng, thêm / xóa hàng, sửa số lượng, đơn vị, đơn giá, giảm giá. Bấm{' '}
+                <b>Lưu đơn đặt</b> để lưu và xác nhận (tiền nhập ở ô <b>Khách trả trước</b> được ghi nhận vào đơn); sau đó mới Thanh toán được.
+              </span>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={handleCancelBookingEdits}
+                className="shrink-0 h-7 px-2.5 rounded-md border border-slate-300 bg-white text-[#15171a] font-semibold hover:bg-[#f7f8f9] cursor-pointer disabled:opacity-50"
+              >
+                Hủy sửa
+              </button>
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => void handleSaveBookingEdits()}
+                className="shrink-0 h-7 px-2.5 rounded-md bg-[#0071BA] text-white font-semibold hover:bg-[#005a94] cursor-pointer disabled:opacity-50"
+              >
+                Lưu đơn đặt
+              </button>
             </div>
           )}
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
@@ -1632,14 +1752,19 @@ export default function PosScreen() {
                   >
                     <div className="flex items-center gap-3">
                       <span className="w-5 text-center text-[#677484]">{idx + 1}</span>
-                      <button
-                        type="button"
-                        onClick={() => updateTab((t) => ({ lines: t.lines.filter((x) => x.key !== l.key), paid: resetPaid(t) }))}
-                        className="text-[#94a3b8] hover:text-[#fb2c36] cursor-pointer shrink-0"
-                        title="Xóa hàng"
-                      >
-                        <Trash2 size={18} />
-                      </button>
+                      {lockBookingInvoice ? (
+                        // Xử lý đơn đặt: không xóa mặt hàng (giống nhập hàng theo phiếu đặt) — khách chưa lấy thì để SL 0
+                        <span className="w-[18px] shrink-0" />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => updateTab((t) => ({ lines: t.lines.filter((x) => x.key !== l.key), paid: resetPaid(t) }))}
+                          className="text-[#94a3b8] hover:text-[#fb2c36] cursor-pointer shrink-0"
+                          title="Xóa hàng"
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      )}
                       {prefs.image && <ProductThumb src={l.imageUrl} alt={l.name} size={48} />}
                       {prefs.code && (
                         <span className="w-24 shrink-0 truncate text-[13px]">
@@ -1657,7 +1782,7 @@ export default function PosScreen() {
                           // Hàng có đơn vị quy đổi: chọn đơn vị bán (bịch / túi); trả hàng giữ đơn vị đã bán;
                           // hóa đơn từ đơn đặt giữ đơn vị đã đặt (đổi đơn vị thì sửa đơn đặt)
                           const units = unitsOf(l.productId);
-                          return units.length > 1 && tab.kind !== 'RETURN' && !isBookingInvoice ? (
+                          return units.length > 1 && tab.kind !== 'RETURN' && !lockBookingInvoice ? (
                             <select
                               value={l.unitName ?? units[0].name}
                               onChange={(e) => changeLineUnit(l, e.target.value)}
@@ -1682,7 +1807,7 @@ export default function PosScreen() {
                       <div className="relative group w-[124px] shrink-0 flex items-center justify-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setLineQty(l, Math.max(1, l.quantity - 1))}
+                          onClick={() => setLineQty(l, Math.max(lockBookingInvoice ? 0 : 1, l.quantity - 1))}
                           className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
                         >
                           <Minus size={15} />
@@ -1721,7 +1846,7 @@ export default function PosScreen() {
 
                       {/* Đơn giá / giá bán (bấm để giảm giá) */}
                       <div className="relative w-28 shrink-0 text-right">
-                        {isBookingInvoice ? (
+                        {lockBookingInvoice ? (
                           // Hóa đơn từ đơn đặt: giá theo đơn đặt, không sửa ở đây (muốn đổi giá thì sửa đơn đặt)
                           <span
                             className="block w-full text-right py-0.5 text-[#15171a]"
@@ -1873,7 +1998,7 @@ export default function PosScreen() {
                     </Tooltip>
                   )}
                   {/* Tab gắn với đơn đặt: khách hàng cố định theo đơn */}
-                  {!tab.bookingId && (
+                  {(!tab.bookingId || isEditingBooking) && (
                     <button
                       type="button"
                       onClick={() => selectCustomer(null)}
@@ -1968,8 +2093,8 @@ export default function PosScreen() {
                 <button
                   type="button"
                   // Hóa đơn từ đơn đặt: giảm giá hóa đơn theo đơn đặt, không sửa ở đây
-                  disabled={isBookingInvoice}
-                  title={isBookingInvoice ? `Giảm giá theo đơn đặt ${tab.bookingCode ?? ''}` : undefined}
+                  disabled={lockBookingInvoice}
+                  title={lockBookingInvoice ? `Giảm giá theo đơn đặt ${tab.bookingCode ?? ''}` : undefined}
                   onClick={() => setOrderDiscountOpen((v) => !v)}
                   className="w-full text-right border-b border-slate-300 hover:border-[#0070f4] py-0.5 cursor-pointer disabled:cursor-default disabled:border-transparent disabled:hover:border-transparent"
                 >
@@ -2009,7 +2134,13 @@ export default function PosScreen() {
               </div>
             )}
             <div className="flex items-center justify-between font-bold">
-              <span>{isBooking ? (tab.bookingId ? 'Khách trả thêm' : 'Khách trả trước') : 'Khách thanh toán'}</span>
+              <span>
+                {isBooking
+                  ? tab.bookingId ? 'Khách trả thêm' : 'Khách trả trước'
+                  : isEditingBooking
+                    ? 'Khách trả trước (ghi vào đơn đặt)'
+                    : 'Khách thanh toán'}
+              </span>
               <div className="w-36">
                 {tab.payosPaid ? (
                   // Đã thu qua payOS: số tiền do payOS xác nhận, không sửa tay
@@ -2113,7 +2244,8 @@ export default function PosScreen() {
               </>
             ) : (
               <>
-                {change > 0 && !canExcessToDebt && (
+                {/* Đang sửa đơn đặt: ô tiền là tiền trả trước ghi vào đơn → không hiện tiền thừa / công nợ của hóa đơn */}
+                {change > 0 && !canExcessToDebt && !isEditingBooking && (
                   <div className="flex items-center justify-between">
                     <span>Tiền thừa trả khách</span>
                     <span className="font-semibold">{fmt(change)}</span>
@@ -2168,7 +2300,7 @@ export default function PosScreen() {
                     )}
                   </div>
                 )}
-                {change < 0 && (
+                {change < 0 && !isEditingBooking && (
                   <div className="flex items-center justify-between">
                     <span>{tab.customer ? 'Tính vào công nợ' : 'Còn thiếu'}</span>
                     <span className="font-semibold text-[#fb2c36]">{fmt(-change)}</span>
@@ -2182,7 +2314,7 @@ export default function PosScreen() {
           <button
             type="button"
             onClick={() => void handleCheckout()}
-            disabled={submitting || (isBooking ? !canBooking : !canInvoice)}
+            disabled={submitting || isEditingBooking || (isBooking ? !canBooking : !canInvoice)}
             title={isBooking ? (canBooking ? undefined : 'Chưa được phân quyền Đặt hàng') : canInvoice ? 'F9' : 'Chưa được phân quyền Bán hàng'}
             className="mt-auto pt-0 h-14 rounded-xl bg-[#0070f4] hover:bg-[#005ac3] active:bg-[#004fa8] text-white text-[17px] font-bold tracking-wide flex items-center justify-center gap-2 shadow-[0_6px_16px_-6px_rgba(0,112,244,0.6)] cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed disabled:shadow-none"
           >
@@ -2213,20 +2345,25 @@ export default function PosScreen() {
       {confirmSubmit && (
         <ConfirmActionDialog
           title={
-            confirmSubmit === 'BOOKING'
+            confirmSubmit === 'BOOKING_EDIT'
+              ? `Lưu thay đổi đơn đặt ${tab.bookingCode ?? ''}`
+              : confirmSubmit === 'BOOKING'
               ? tab.bookingId ? `Lưu đơn đặt hàng ${tab.bookingCode ?? ''}` : 'Xác nhận đặt hàng'
               : 'Xác nhận thanh toán'
           }
-          confirmText={confirmSubmit === 'BOOKING' ? (tab.bookingId ? 'Lưu đơn' : 'Đặt hàng') : 'Thanh toán'}
+          confirmText={confirmSubmit === 'BOOKING_EDIT' ? 'Lưu đơn đặt' : confirmSubmit === 'BOOKING' ? (tab.bookingId ? 'Lưu đơn' : 'Đặt hàng') : 'Thanh toán'}
           onCancel={() => setConfirmSubmit(null)}
           onConfirm={() => {
             const kind = confirmSubmit;
             setConfirmSubmit(null);
-            if (kind === 'BOOKING') void handleSaveBooking(true);
+            if (kind === 'BOOKING_EDIT') void handleSaveBookingEdits(true);
+            else if (kind === 'BOOKING') void handleSaveBooking(true);
             else void handleCheckout(undefined, true);
           }}
         >
-          {confirmSubmit === 'BOOKING'
+          {confirmSubmit === 'BOOKING_EDIT'
+            ? `Thay đổi (khách hàng, hàng hóa, số lượng, đơn vị, đơn giá, giảm giá) sẽ được lưu vào đơn đặt.${paid > 0 ? ` Ghi nhận khách trả trước ${fmt(paid)}.` : ''} Sau khi lưu, hóa đơn nạp lại theo đơn đặt mới để thanh toán.`
+            : confirmSubmit === 'BOOKING'
             ? tab.bookingId
               ? 'Bạn có chắc chắn muốn lưu đơn đặt hàng này?'
               : 'Bạn có chắc chắn muốn đặt hàng?'

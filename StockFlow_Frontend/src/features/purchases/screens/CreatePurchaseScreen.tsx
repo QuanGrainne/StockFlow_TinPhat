@@ -287,6 +287,10 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [orderDiscountType, setOrderDiscountType] = useState<DiscountType>('VND');
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
+  // Tiền đã trả trước NCC còn nằm trên phiếu đặt (chưa trừ vào phiếu nhập): sửa phiếu đặt / nhập theo phiếu đặt
+  const [poDeposit, setPoDeposit] = useState(0);
+  // Phiếu nhập đã hoàn thành: phần trả trước theo phiếu đặt đã trừ vào phiếu này (chỉ hiển thị)
+  const [receiptDeposit, setReceiptDeposit] = useState(0);
   const [notes, setNotes] = useState(() => prefillNotes?.slice(0, 500) ?? '');
   // Phiếu đặt hàng nhập: ngày hàng dự kiến về kho (yyyy-MM-dd), '' = chưa rõ
   const [expectedDate, setExpectedDate] = useState('');
@@ -303,7 +307,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   // Khi có: không thêm/xoá hàng, không sửa đơn giá / giảm giá; SL giao ≤ SL còn phải nhập.
   // Muốn đổi thì quay về sửa phiếu đặt rồi nhập lại.
   const [lockedPoCode, setLockedPoCode] = useState<string | null>(null);
-  const isPoLocked = !isOrder && lockedPoCode !== null;
+  // Sửa phiếu đặt ngay trong màn Nhập hàng (chỉ khi phiếu đặt chưa có phiếu nhập nào — quy tắc sửa phiếu đặt ở backend):
+  // mở khóa hàng hóa / SL đặt / giá; phải "Lưu phiếu đặt" (xác nhận) rồi mới Hoàn thành phiếu nhập.
+  const [poEditable, setPoEditable] = useState(false);
+  const [isEditingPo, setIsEditingPo] = useState(false);
+  // Thông tin phiếu đặt giữ nguyên khi lưu (ngày đặt, ngày giao dự kiến, ghi chú)
+  const [poMeta, setPoMeta] = useState<{ orderDate?: string | null; expectedDate?: string | null; notes?: string | null } | null>(null);
+  // Tăng để nạp lại phiếu đặt (sau khi lưu / hủy sửa)
+  const [poReloadTick, setPoReloadTick] = useState(0);
+  const isFromPo = !isOrder && lockedPoCode !== null;
+  const isPoLocked = isFromPo && !isEditingPo;
   // Kho cố định theo phiếu nguồn (sửa phiếu đặt / nhập theo phiếu đặt), không theo kho làm việc
   const [fixedWarehouse, setFixedWarehouse] = useState<{ id: number; name: string } | null>(null);
 
@@ -325,7 +338,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       ...(columns.stock ? ([['90px', 90]] as [string, number][]) : []),
       ...(columns.costPrice ? ([['100px', 100]] as [string, number][]) : []),
       ...(columns.salePrice ? ([['100px', 100]] as [string, number][]) : []),
-      ...(isPoLocked ? ([['90px', 90]] as [string, number][]) : []), // Còn phải nhập (nhập theo phiếu đặt)
+      ...(isFromPo ? ([['90px', 90]] as [string, number][]) : []), // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
       ['90px', 90], // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
       ...(isOrder ? [] : ([['80px', 80], ['90px', 90]] as [string, number][])), // SL lỗi, SL nhập kho
       ['110px', 110], // Đơn giá
@@ -336,7 +349,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       gridTemplate: cols.map((c) => c[0]).join(' '),
       tableMinWidth: cols.reduce((sum, c) => sum + c[1], 24),
     };
-  }, [columns, isOrder, isPoLocked]);
+  }, [columns, isOrder, isFromPo]);
 
   // ─── Search & Suggestions State ─────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState('');
@@ -354,6 +367,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     isOpen: boolean;
     title: string;
     message: string;
+    /** Chữ nút đồng ý (mặc định "Đồng ý hoàn thành") */
+    confirmText?: string;
     onConfirm: () => void;
   } | null>(null);
 
@@ -470,7 +485,14 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
             setOriginalStatus(st);
             if (st === 'COMPLETED') {
               setPaidAmount(detail.paidAmount || 0);
+              setReceiptDeposit(detail.depositAmount ?? 0);
               if (detail.paymentMethod === 'BANK_TRANSFER') setPaymentMethod('BANK_TRANSFER');
+            } else if (detail.purchaseOrderId) {
+              // Phiếu tạm theo phiếu đặt: hoàn thành sẽ trừ tiền trả trước còn lại của phiếu đặt
+              purchaseOrderService
+                .getPurchaseOrder(detail.purchaseOrderId)
+                .then((po) => setPoDeposit(po.depositAmount ?? 0))
+                .catch(() => setPoDeposit(0));
             }
             if (detail.receivedDate) {
               setPurchaseDateTime(toLocalDatetimeInputString(detail.receivedDate));
@@ -583,8 +605,10 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const loadedOrderRef = useRef<string | null>(null);
   useEffect(() => {
     const poId = isOrder ? sourcePurchaseId : fromPoId;
-    if (!poId || loadedOrderRef.current === poId) return;
-    loadedOrderRef.current = poId;
+    // Khóa theo cả lần nạp lại (poReloadTick): lưu / hủy sửa phiếu đặt trong màn Nhập hàng thì nạp lại số mới nhất
+    const loadKey = poId ? `${poId}#${poReloadTick}` : null;
+    if (!poId || !loadKey || loadedOrderRef.current === loadKey) return;
+    loadedOrderRef.current = loadKey;
     const isCopy = Boolean(copyPurchaseId);
     async function loadOrder() {
       try {
@@ -627,6 +651,13 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           // Giảm giá phiếu đặt chỉ áp vào lần nhập đầu tiên
           setOrderDiscountType('VND');
           setOrderDiscountValue(po.items.some((it) => it.receivedQty > 0) ? 0 : po.discountAmount || 0);
+          // Sửa phiếu đặt ngay tại đây: chỉ khi phiếu đặt đang "Đã đặt hàng" và chưa có phiếu nhập nào (trừ phiếu đã hủy)
+          setPoEditable(po.status === 'ORDERED' && po.receipts.every((r) => r.status === 'CANCELLED'));
+          setPoMeta({ orderDate: po.orderDate, expectedDate: po.expectedDate ?? null, notes: po.notes ?? null });
+          setIsEditingPo(false);
+          // Tiền trả trước NCC của phiếu đặt tự trừ vào phiếu nhập; ô "Tiền trả NCC" là phần trả thêm lần này
+          setPoDeposit(po.depositAmount ?? 0);
+          setPaidAmount(0);
           return;
         }
 
@@ -646,6 +677,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           setNotes(po.notes || '');
           setExpectedDate(po.expectedDate ?? '');
           setOrderOriginalStatus(po.status as 'DRAFT' | 'ORDERED');
+          setPoDeposit(po.depositAmount ?? 0);
           setFixedWarehouse({ id: po.warehouseId, name: po.warehouseName });
           if (po.orderDate) setPurchaseDateTime(toLocalDatetimeInputString(po.orderDate));
         }
@@ -656,7 +688,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
     loadOrder();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOrder, sourcePurchaseId, fromPoId, copyPurchaseId]);
+  }, [isOrder, sourcePurchaseId, fromPoId, copyPurchaseId, poReloadTick]);
 
   // ─── Nạp sẵn hàng đã tick ở danh mục hàng hóa (?products=) ─────────────────────
   const loadedPrefillRef = useRef<string | null>(null);
@@ -768,19 +800,129 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   }, [searchQuery, activeWarehouse]);
 
   // ─── Add Product to Items Table ─────────────────────────────────────────────
+  /** Đang sửa phiếu đặt trong màn Nhập hàng: dòng mới thêm có SL đặt = SL của dòng */
+  const toPoEditRow = (row: CreatePurchaseItemRow): CreatePurchaseItemRow =>
+    isEditingPo ? { ...row, remainingQty: row.quantity, maxDeliveredQty: row.quantity } : row;
+
+  /** Đang sửa phiếu đặt: đổi SL đặt của dòng (SL giao theo SL đặt mới, sau khi lưu sẽ nạp lại từ phiếu đặt) */
+  const handleUpdateOrderedInPo = (productId: number, value: number) => {
+    const qty = Math.max(0, value);
+    setItems((prev) =>
+      prev.map((it) =>
+        it.productId === productId
+          ? recalcRow({ ...it, remainingQty: qty, maxDeliveredQty: qty, quantity: qty, defectQuantity: 0 })
+          : it
+      )
+    );
+  };
+
+  /** Lưu thay đổi vào phiếu đặt (hỏi xác nhận) → nạp lại phiếu đặt mới rồi mới cho nhập hàng */
+  const handleSavePoEdits = () => {
+    if (!linkedPo) return;
+    // Đang sửa phiếu đặt có thể đổi NCC: bắt buộc chọn lại NCC trước khi lưu
+    if (!selectedSupplier) {
+      showToast('Vui lòng chọn Nhà cung cấp cho phiếu đặt', 'warning');
+      setIsSidebarCollapsed(false);
+      return;
+    }
+    if (items.length === 0) {
+      showToast('Phiếu đặt phải có ít nhất 1 mặt hàng', 'warning');
+      return;
+    }
+    const zero = items.find((it) => (it.remainingQty ?? 0) <= 0);
+    if (zero) {
+      showToast(`SL đặt của ${zero.productCode} phải lớn hơn 0 (không đặt nữa thì xóa dòng)`, 'warning');
+      return;
+    }
+    const orderTotal = items.reduce((s, it) => s + (it.remainingQty ?? 0) * (it.unitPrice - discountPerUnit(it)), 0);
+    const amountError = documentAmountError(orderTotal, 'phiếu đặt hàng nhập');
+    if (amountError) {
+      showToast(amountError, 'error');
+      return;
+    }
+    // Giảm giá phiếu tính lại từ state (không dùng orderDiscount khai báo phía dưới)
+    const poDiscount = Math.round(
+      discountAmount(items.reduce((s, i) => s + i.lineTotal, 0), orderDiscountType, orderDiscountValue)
+    );
+    // Tiền trả NCC nhập lúc đang sửa = trả trước thêm, ghi vào phiếu đặt (giống "Khách trả thêm" khi sửa đơn đặt hàng bán)
+    const extraPaid = Math.max(0, Math.round(paidAmount));
+    const orderNet = Math.max(0, Math.round(orderTotal) - poDiscount);
+    if (poDeposit + extraPaid > orderNet) {
+      showToast(
+        `Tổng tiền trả trước NCC (${(poDeposit + extraPaid).toLocaleString('vi-VN')}${poDeposit > 0 ? `, đã trả ${poDeposit.toLocaleString('vi-VN')}` : ''}) vượt tổng tiền phiếu đặt (${orderNet.toLocaleString('vi-VN')}).`,
+        'warning'
+      );
+      paidInputRef.current?.focus();
+      return;
+    }
+    const methodLabel = paymentMethod === 'BANK_TRANSFER' ? 'chuyển khoản' : 'tiền mặt';
+    setConfirmModal({
+      isOpen: true,
+      title: `Lưu thay đổi phiếu đặt ${linkedPo.code}`,
+      confirmText: 'Lưu phiếu đặt',
+      message:
+        `Thay đổi (nhà cung cấp, hàng hóa, SL đặt, đơn giá, giảm giá) sẽ được lưu vào phiếu đặt hàng nhập ${linkedPo.code}.` +
+        (extraPaid > 0 ? ` Ghi nhận trả trước NCC ${extraPaid.toLocaleString('vi-VN')} đ (${methodLabel}) vào phiếu đặt.` : '') +
+        ' Sau khi lưu, màn hình nạp lại theo phiếu đặt mới để bạn nhập hàng.',
+      onConfirm: () => {
+        setConfirmModal(null);
+        void (async () => {
+          try {
+            setIsSubmitting(true);
+            await purchaseOrderService.updatePurchaseOrder(linkedPo.id, {
+              partnerId: Number(selectedSupplier.id),
+              orderDate: poMeta?.orderDate ? new Date(poMeta.orderDate).toISOString() : undefined,
+              status: 'ORDERED',
+              notes: poMeta?.notes ?? null,
+              expectedDate: poMeta?.expectedDate ?? null,
+              discountAmount: poDiscount,
+              paidAmount: extraPaid,
+              paymentMethod,
+              items: items.map((i) => ({
+                productId: i.productId,
+                quantity: toBaseQty(i, i.remainingQty ?? i.quantity),
+                unitPrice: toBasePrice(i, i.unitPrice),
+                discountPercent: i.discountPercent || 0,
+              })),
+            });
+            showToast(
+              `Đã lưu phiếu đặt ${linkedPo.code}${extraPaid > 0 ? `, ghi nhận trả trước NCC ${extraPaid.toLocaleString('vi-VN')} đ` : ''}. Kiểm tra SL giao rồi bấm Hoàn thành để nhập hàng.`
+            );
+            setPaidAmount(0); // đã ghi vào phiếu đặt → nạp lại hiện ở "Đã trả trước NCC"
+            setIsEditingPo(false);
+            setPoReloadTick((t) => t + 1); // nạp lại: SL còn phải nhập, giá, phiên bản phiếu đặt mới
+          } catch (err: unknown) {
+            showToast(err instanceof Error && err.message ? err.message : 'Không lưu được phiếu đặt hàng nhập', 'error');
+          } finally {
+            setIsSubmitting(false);
+          }
+        })();
+      },
+    });
+  };
+
+  /** Bỏ thay đổi đang sửa → nạp lại phiếu đặt như cũ */
+  const handleCancelPoEdits = () => {
+    setIsEditingPo(false);
+    setPoReloadTick((t) => t + 1);
+  };
+
   const handleSelectProduct = (prod: BackendProduct) => {
     setItems((prev) => {
       const existingIdx = prev.findIndex((i) => i.productId === prod.productId);
       if (existingIdx >= 0) {
         const updated = [...prev];
+        const cur = updated[existingIdx];
         updated[existingIdx] = recalcRow({
-          ...updated[existingIdx],
-          quantity: updated[existingIdx].quantity + 1,
+          ...cur,
+          quantity: cur.quantity + 1,
+          // Đang sửa phiếu đặt: SL đặt tăng theo
+          ...(isEditingPo ? { remainingQty: (cur.remainingQty ?? 0) + 1, maxDeliveredQty: (cur.remainingQty ?? 0) + 1 } : {}),
         });
         return updated;
       }
 
-      return [...prev, buildRowFromProduct(prod)];
+      return [...prev, toPoEditRow(buildRowFromProduct(prod))];
     });
 
     setSearchQuery('');
@@ -801,7 +943,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       );
       return;
     }
-    setItems((prev) => [...prev, ...toAdd.map(buildRowFromProduct)]);
+    setItems((prev) => [...prev, ...toAdd.map((p) => toPoEditRow(buildRowFromProduct(p)))]);
     showToast(`Đã thêm ${toAdd.length} hàng hóa từ nhóm ${categoryNames.join(', ')}`);
   };
 
@@ -897,9 +1039,15 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     return Math.max(0, totalGoods - orderDiscount);
   }, [totalGoods, orderDiscount]);
 
+  // Nhập theo phiếu đặt: tiền trả trước NCC còn lại của phiếu đặt tự trừ vào phiếu nhập (tối đa bằng tiền hàng)
+  const depositApplied = !isOrder && !isCompletedEdit && !isEditingPo ? Math.min(poDeposit, finalPayable) : 0;
+
   const debtAmount = useMemo(() => {
-    return Math.max(0, finalPayable - paidAmount);
-  }, [finalPayable, paidAmount]);
+    return Math.max(0, finalPayable - depositApplied - paidAmount);
+  }, [finalPayable, depositApplied, paidAmount]);
+
+  // Phiếu đặt (và sửa phiếu đặt trong màn nhập hàng): còn cần trả NCC sau tiền đã trả trước + trả thêm lần này
+  const orderRemaining = Math.max(0, finalPayable - poDeposit - paidAmount);
 
   // When finalPayable changes and user hasn't typed a custom paid amount, auto-fill if completed
   useEffect(() => {
@@ -1025,6 +1173,21 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       setIsSidebarCollapsed(false);
       return;
     }
+    // Tiền trả trước NCC: chỉ ghi nhận khi Đặt hàng; tổng đã trả trước không vượt tổng tiền phiếu đặt
+    const extraPaid = Math.max(0, Math.round(paidAmount));
+    if (targetStatus === 'DRAFT' && extraPaid > 0) {
+      showToast('Lưu tạm không ghi nhận tiền trả NCC. Bấm "Đặt hàng" để trả trước cho nhà cung cấp, hoặc xóa số tiền trả.', 'warning');
+      paidInputRef.current?.focus();
+      return;
+    }
+    if (poDeposit + extraPaid > Math.round(finalPayable)) {
+      showToast(
+        `Tổng tiền trả trước NCC (${(poDeposit + extraPaid).toLocaleString('vi-VN')}${poDeposit > 0 ? `, đã trả ${poDeposit.toLocaleString('vi-VN')}` : ''}) vượt tổng tiền phiếu đặt (${Math.round(finalPayable).toLocaleString('vi-VN')}).`,
+        'warning'
+      );
+      paidInputRef.current?.focus();
+      return;
+    }
     try {
       setIsSubmitting(true);
       const payload = {
@@ -1040,6 +1203,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           unitPrice: toBasePrice(i, i.unitPrice),
           discountPercent: i.discountPercent || 0,
         })),
+        paidAmount: targetStatus === 'ORDERED' ? extraPaid : 0,
+        paymentMethod,
       };
       if (editPurchaseId) {
         await purchaseOrderService.updatePurchaseOrder(editPurchaseId, payload);
@@ -1105,6 +1270,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   const executeSave = async (targetStatus: 'DRAFT' | 'COMPLETED') => {
+    // Đang sửa phiếu đặt: phải lưu phiếu đặt trước rồi mới nhập hàng
+    if (isEditingPo) {
+      showToast('Đang sửa phiếu đặt: bấm "Lưu phiếu đặt" (hoặc "Hủy sửa") trước khi nhập hàng.', 'warning');
+      return;
+    }
     if (items.length === 0) {
       showToast('Vui lòng chọn ít nhất 1 mặt hàng vào phiếu nhập', 'warning');
       searchInputRef.current?.focus();
@@ -1136,6 +1306,15 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     const receiptAmountError = documentAmountError(totalGoods, 'phiếu nhập hàng');
     if (receiptAmountError) {
       showToast(receiptAmountError, 'error');
+      return;
+    }
+    // Đã trả trước NCC theo phiếu đặt: tiền trả thêm lần này không vượt phần còn cần trả
+    if (targetStatus === 'COMPLETED' && depositApplied > 0 && paidAmount > Math.round(finalPayable - depositApplied)) {
+      showToast(
+        `Phiếu đặt đã trả trước NCC ${Math.round(depositApplied).toLocaleString('vi-VN')}. Tiền trả thêm không được vượt ${Math.round(finalPayable - depositApplied).toLocaleString('vi-VN')}.`,
+        'warning'
+      );
+      paidInputRef.current?.focus();
       return;
     }
 
@@ -1228,6 +1407,10 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   const handleComplete = () => {
+    if (isEditingPo) {
+      showToast('Đang sửa phiếu đặt: bấm "Lưu phiếu đặt" (hoặc "Hủy sửa") trước khi nhập hàng.', 'warning');
+      return;
+    }
     if (items.length === 0) {
       showToast('Vui lòng chọn ít nhất 1 mặt hàng trước khi hoàn thành', 'warning');
       return;
@@ -1300,7 +1483,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 onClick={confirmModal.onConfirm}
                 className="px-4 py-1.5 rounded-[8px] text-white font-semibold shadow-xs transition cursor-pointer bg-[#00b63e] hover:bg-[#009e35]"
               >
-                Đồng ý hoàn thành
+                {confirmModal.confirmText ?? 'Đồng ý hoàn thành'}
               </button>
             </div>
           </div>
@@ -1531,11 +1714,50 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           {isPoLocked && (
             <div className="shrink-0 mx-3 mt-2 px-3 py-2 rounded-[8px] border border-[#bfdbfe] bg-[#eff6ff] text-[12px] text-[#1e3a8a] flex items-start gap-2">
               <Info size={15} className="shrink-0 mt-0.5 text-[#0071BA]" />
-              <span>
-                Nhập hàng theo phiếu đặt <b>{lockedPoCode}</b>: hàng hóa, đơn giá và giảm giá lấy theo phiếu đặt, không sửa ở
-                đây. Mặt hàng lần này chưa giao thì để <b>SL giao = 0</b>. Cần thêm hàng, đổi giá hoặc nhận nhiều hơn số còn
-                phải nhập: quay lại <b>sửa phiếu đặt</b> rồi nhập hàng lại.
+              <span className="flex-1">
+                Nhập hàng theo phiếu đặt <b>{lockedPoCode}</b>: hàng hóa, đơn giá và giảm giá lấy theo phiếu đặt. Mặt hàng lần
+                này chưa giao thì để <b>SL giao = 0</b>.{' '}
+                {poEditable ? (
+                  <>Cần thêm hàng, đổi giá hoặc nhận nhiều hơn: bấm <b>Sửa phiếu đặt</b>, lưu lại rồi nhập hàng.</>
+                ) : (
+                  <>Phiếu đặt đã có phiếu nhập nên không sửa được; cần thêm hàng thì <b>Kết thúc</b> phiếu đặt và lập phiếu đặt mới.</>
+                )}
               </span>
+              {poEditable && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingPo(true)}
+                  className="shrink-0 inline-flex items-center gap-1 h-7 px-2.5 rounded-[6px] border border-[#0071BA] bg-white text-[#0071BA] font-semibold hover:bg-[#e8f2ff] cursor-pointer"
+                >
+                  <Pencil size={13} /> Sửa phiếu đặt
+                </button>
+              )}
+            </div>
+          )}
+          {/* Đang sửa phiếu đặt ngay trong màn Nhập hàng: phải lưu (xác nhận) rồi mới nhập hàng */}
+          {isFromPo && isEditingPo && (
+            <div className="shrink-0 mx-3 mt-2 px-3 py-2 rounded-[8px] border border-amber-300 bg-amber-50 text-[12px] text-amber-900 flex items-start gap-2">
+              <AlertTriangle size={15} className="shrink-0 mt-0.5 text-amber-600" />
+              <span className="flex-1">
+                Đang sửa phiếu đặt <b>{lockedPoCode}</b>: đổi nhà cung cấp, thêm / xóa hàng, sửa <b>SL đặt</b>, đơn giá, giảm giá. Bấm{' '}
+                <b>Lưu phiếu đặt</b> để lưu và xác nhận; sau đó mới Hoàn thành phiếu nhập được.
+              </span>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleCancelPoEdits}
+                className="shrink-0 h-7 px-2.5 rounded-[6px] border border-slate-300 bg-white text-[#15171a] font-semibold hover:bg-[#f7f8f9] cursor-pointer disabled:opacity-50"
+              >
+                Hủy sửa
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={handleSavePoEdits}
+                className="shrink-0 h-7 px-2.5 rounded-[6px] bg-[#0071BA] text-white font-semibold hover:bg-[#005a94] cursor-pointer disabled:opacity-50"
+              >
+                Lưu phiếu đặt
+              </button>
             </div>
           )}
           {/* Bảng hàng hóa: cột Ảnh / Tồn kho / Giá vốn / Giá bán bật-tắt bằng nút con mắt */}
@@ -1555,12 +1777,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 {columns.stock && <div className="text-right pr-2">Tồn kho</div>}
                 {columns.costPrice && <div className="text-right pr-2">Giá vốn</div>}
                 {columns.salePrice && <div className="text-right pr-2">Giá bán</div>}
-                {isPoLocked && (
+                {isFromPo && (
                   <div
                     className="text-right pr-2"
-                    title="SL đặt − SL đã nhập kho ở các lần nhập trước. SL giao không được vượt số này"
+                    title={
+                      isEditingPo
+                        ? 'Số lượng đặt trên phiếu đặt (đang sửa)'
+                        : 'SL đặt − SL đã nhập kho ở các lần nhập trước. SL giao không được vượt số này'
+                    }
                   >
-                    Còn phải nhập
+                    {isEditingPo ? 'SL đặt' : 'Còn phải nhập'}
                   </div>
                 )}
                 <div
@@ -1730,11 +1956,22 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                         )}
 
                         {/* Còn phải nhập (nhập theo phiếu đặt) */}
-                        {isPoLocked && (
-                          <div className="text-right pr-2 pt-1.5 text-[#677484] tabular-nums">
-                            {row.remainingQty !== undefined ? formatQty(row.remainingQty) : '—'}
-                          </div>
-                        )}
+                        {isFromPo &&
+                          (isEditingPo ? (
+                            // Đang sửa phiếu đặt: sửa SL đặt (chưa có phiếu nhập nào nên SL đặt = còn phải nhập)
+                            <div className="px-1">
+                              <NumberInput
+                                value={row.remainingQty ?? 0}
+                                onChange={(v) => handleUpdateOrderedInPo(row.productId, v)}
+                                title="SL đặt trên phiếu đặt"
+                                className="w-full !border-amber-400"
+                              />
+                            </div>
+                          ) : (
+                            <div className="text-right pr-2 pt-1.5 text-[#677484] tabular-nums">
+                              {row.remainingQty !== undefined ? formatQty(row.remainingQty) : '—'}
+                            </div>
+                          ))}
 
                         {/* SL đặt (phiếu đặt) / SL giao = SL nhập kho + SL lỗi (phiếu nhập) */}
                         <div className="px-1">
@@ -1924,7 +2161,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                       {selectedSupplier.name}
                       <span className="ml-1.5 font-normal text-[#677484]">{selectedSupplier.code}</span>
                     </span>
-                    {!linkedPo && !isPoLocked && (
+                    {(!linkedPo || isEditingPo) && !isPoLocked && (
                       <button
                         type="button"
                         onClick={() => setSelectedSupplier(null)}
@@ -1960,7 +2197,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 )}
 
                 {/* NCC đang chọn chưa từng giao một số hàng trong phiếu → nhắc kiểm tra (không chặn: có thể là NCC / hàng mới) */}
-                {selectedSupplier && !linkedPo && notSuppliedBySelected.length > 0 && supplierProducts.size > 0 && (
+                {selectedSupplier && (!linkedPo || isEditingPo) && notSuppliedBySelected.length > 0 && supplierProducts.size > 0 && (
                   <div className="mt-1.5 flex items-start gap-1.5 text-[11px] text-amber-700 leading-snug">
                     <AlertTriangle size={13} className="shrink-0 mt-0.5" />
                     <span>
@@ -2092,12 +2329,38 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 <span className="font-bold text-[#0070f4]">{Math.round(finalPayable).toLocaleString('vi-VN')}</span>
               </div>
 
+              {/* Đã trả trước NCC theo phiếu đặt */}
+              {(isOrder || isEditingPo) && poDeposit > 0 && (
+                <div className="flex items-center justify-between gap-3" title="Tiền đã trả trước cho NCC theo phiếu đặt này">
+                  <span>Đã trả trước NCC</span>
+                  <span className="text-[#16a34a]">{Math.round(poDeposit).toLocaleString('vi-VN')}</span>
+                </div>
+              )}
+              {depositApplied > 0 && (
+                <div
+                  className="flex items-center justify-between gap-3"
+                  title={`Tiền đã trả trước NCC theo phiếu đặt ${lockedPoCode ?? ''} — tự trừ vào phiếu nhập này`}
+                >
+                  <span>Đã trả trước NCC (phiếu đặt)</span>
+                  <span className="text-[#16a34a]">{Math.round(depositApplied).toLocaleString('vi-VN')}</span>
+                </div>
+              )}
+
               {/* Tiền trả nhà cung cấp + hình thức thanh toán */}
-              {!isOrder && (
-              // Hai hàng: [nhãn | ô tiền] rồi [Tiền mặt | Chuyển khoản] — để chung một hàng thì nút bị ô nhập đè khi khung hẹp
+              {/* Hai hàng: [nhãn | ô tiền] rồi [Tiền mặt | Chuyển khoản] — để chung một hàng thì nút bị ô nhập đè khi khung hẹp */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-3">
-                  <span className="shrink-0">Tiền trả nhà cung cấp</span>
+                  <span className="shrink-0 leading-tight">
+                    {isOrder || isEditingPo
+                      ? poDeposit > 0
+                        ? 'Trả thêm NCC'
+                        : 'Trả trước NCC'
+                      : depositApplied > 0
+                      ? 'Trả thêm NCC'
+                      : 'Tiền trả nhà cung cấp'}
+                    {/* Đang sửa phiếu đặt trong màn nhập hàng: số tiền này ghi vào phiếu đặt khi bấm Lưu phiếu đặt */}
+                    {isEditingPo && <span className="block text-[11px] text-[#677484]">ghi vào phiếu đặt</span>}
+                  </span>
                   {isCompletedEdit ? (
                     // Phiếu đã nhập: tiền đã trả không sửa tại đây (thanh toán thêm qua phiếu chi ở NCC)
                     <span className="w-44 text-right" title="Thanh toán thêm tại Nhà cung cấp → Thanh toán">
@@ -2112,6 +2375,12 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                     />
                   )}
                 </div>
+                {isCompletedEdit && receiptDeposit > 0 && (
+                  <div className="flex items-center justify-between gap-3 text-[12px] text-[#677484]">
+                    <span className="pl-3">trong đó trả trước theo phiếu đặt</span>
+                    <span>{Math.round(receiptDeposit).toLocaleString('vi-VN')}</span>
+                  </div>
+                )}
                 <div className="flex justify-end">
                   <div className="inline-flex rounded-[6px] border border-slate-300 overflow-hidden text-[12px]">
                     {([
@@ -2136,14 +2405,17 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 </div>
               </div>
 
-              )}
-
-              {/* Tính vào công nợ (âm = còn nợ nhà cung cấp) */}
-              {!isOrder && (
-              <div className="flex items-center justify-between gap-3">
-                <span>Tính vào công nợ</span>
-                <span>{debtAmount > 0 ? `-${Math.round(debtAmount).toLocaleString('vi-VN')}` : '0'}</span>
-              </div>
+              {/* Phiếu đặt: còn cần trả NCC; phiếu nhập: tính vào công nợ (âm = còn nợ nhà cung cấp) */}
+              {isOrder || isEditingPo ? (
+                <div className="flex items-center justify-between gap-3">
+                  <span>Còn cần trả NCC</span>
+                  <span>{Math.round(orderRemaining).toLocaleString('vi-VN')}</span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-3">
+                  <span>Tính vào công nợ</span>
+                  <span>{debtAmount > 0 ? `-${Math.round(debtAmount).toLocaleString('vi-VN')}` : '0'}</span>
+                </div>
               )}
 
               {/* Ghi chú */}
@@ -2201,18 +2473,23 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 </button>
               </div>
             ) : (
-            <div className="p-4 grid grid-cols-2 gap-3">
+            // Xử lý phiếu đặt (nhập hàng theo phiếu đặt, ?po=): chỉ có Hoàn thành — bỏ Lưu tạm (thừa: phiếu đặt đã là bản lưu,
+            // muốn đổi thì Sửa phiếu đặt). Nhập hàng tự do / sửa phiếu tạm vẫn có Lưu tạm.
+            <div className={`p-4 grid gap-3 ${linkedPo ? 'grid-cols-1' : 'grid-cols-2'}`}>
+              {!linkedPo && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleSaveDraft}
+                  className="h-11 rounded-[8px] border border-[#0070f4] bg-white hover:bg-[#eff6ff] text-[#0070f4] font-semibold text-[14px] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Lưu tạm
+                </button>
+              )}
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={handleSaveDraft}
-                className="h-11 rounded-[8px] border border-[#0070f4] bg-white hover:bg-[#eff6ff] text-[#0070f4] font-semibold text-[14px] transition cursor-pointer disabled:opacity-50"
-              >
-                Lưu tạm
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
+                disabled={isSubmitting || isEditingPo}
+                title={isEditingPo ? 'Lưu phiếu đặt trước khi nhập hàng' : undefined}
                 onClick={handleComplete}
                 className="h-11 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white font-semibold text-[14px] transition cursor-pointer disabled:opacity-50"
               >

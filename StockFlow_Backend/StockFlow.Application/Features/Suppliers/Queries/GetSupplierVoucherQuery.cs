@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Application.Features.Suppliers.Commands;
 using StockFlow.Application.Features.Suppliers.Helpers;
@@ -59,8 +60,19 @@ public class GetSupplierVoucherQueryHandler : IRequestHandler<GetSupplierVoucher
             .Select(r => new { r.PurchaseReturnId, r.ReturnCode, r.ReturnDate })
             .ToDictionaryAsync(r => r.PurchaseReturnId, ct);
 
+        // Tiền trả trước còn nằm trên phiếu đặt hàng nhập (TT...)
+        var poIds = txs.Where(t => t.ReferenceType == PurchaseOrderDeposit.ReferenceType && t.ReferenceId.HasValue)
+            .Select(t => t.ReferenceId!.Value).Distinct().ToList();
+        var orders = await _context.TrxPurchaseOrders.AsNoTracking()
+            .Where(p => poIds.Contains(p.PoId))
+            .Select(p => new { p.PoId, p.PoCode, p.OrderDate })
+            .ToDictionaryAsync(p => p.PoId, ct);
+
         var lines = txs.Select(t =>
         {
+            if (t.ReferenceType == PurchaseOrderDeposit.ReferenceType && t.ReferenceId.HasValue
+                && orders.TryGetValue(t.ReferenceId.Value, out var po))
+                return new DebtVoucherLineDto("PURCHASE_ORDER", po.PoId, po.PoCode ?? $"PDN{po.PoId:D6}", po.OrderDate, t.Amount ?? 0);
             if (t.ReferenceType == SupplierDebtCalculator.GoodsReceiptRef && t.ReferenceId.HasValue
                 && receipts.TryGetValue(t.ReferenceId.Value, out var gr))
                 return new DebtVoucherLineDto("GOODS_RECEIPT", gr.GrId, gr.GrCode ?? $"PN{gr.GrId:D6}", gr.ReceivedDate, t.Amount ?? 0);
@@ -77,7 +89,9 @@ public class GetSupplierVoucherQueryHandler : IRequestHandler<GetSupplierVoucher
         return Result.Success(new DebtVoucherDetailDto(
             Code: code,
             VoucherType: isRefund ? "RECEIPT" : "PAYMENT",
-            TypeLabel: isRefund ? "Phiếu thu — Nhà cung cấp trả tiền" : "Phiếu chi — Thanh toán nhà cung cấp",
+            TypeLabel: isRefund ? "Phiếu thu — Nhà cung cấp trả tiền"
+                : txs.Any(PurchaseOrderDeposit.IsDeposit) ? "Phiếu chi — Trả trước nhà cung cấp (đặt hàng nhập)"
+                : "Phiếu chi — Thanh toán nhà cung cấp",
             TransactionDate: first.TransactionDate,
             CreatedByName: first.CreatedByNavigation?.FullName ?? first.CreatedByNavigation?.Username,
             PaymentMethod: first.PaymentMethod ?? "CASH",

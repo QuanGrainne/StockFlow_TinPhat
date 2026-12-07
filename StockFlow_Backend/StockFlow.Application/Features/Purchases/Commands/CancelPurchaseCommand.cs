@@ -72,6 +72,10 @@ public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseComman
                                 && t.ReferenceType == "GOODS_RECEIPT" && t.ReferenceId == receipt.GrId)
                     .ToListAsync(cancellationToken);
 
+                // Tiền trả trước theo phiếu đặt (mã TT...) không chặn hủy: quay về phiếu đặt
+                var deposits = payments.Where(PurchaseOrderDeposit.IsDeposit).ToList();
+                payments = payments.Except(deposits).ToList();
+
                 // Đã có phiếu chi (PC...) trả cho phiếu này → phải xử lý phiếu chi trước để không lệch sổ quỹ
                 var vouchers = payments.Where(t => !string.IsNullOrEmpty(t.TxCode)).Select(t => t.TxCode).Distinct().ToList();
                 if (vouchers.Count > 0)
@@ -97,6 +101,8 @@ public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseComman
                 // Khoản trả lúc nhập bị hủy theo phiếu; phần còn nợ của phiếu được trừ khỏi công nợ NCC
                 var paidAtReceipt = payments.Sum(t => t.Amount ?? 0);
                 foreach (var p in payments) p.Status = "CANCELLED";
+                // Tiền trả trước trả về phiếu đặt (vẫn là tiền đã trả NCC nên không cộng/trừ công nợ ở đây)
+                PurchaseOrderDeposit.ReturnFromReceipt(deposits, receipt.PurchaseOrderId);
 
                 var netTotal = PurchaseItemMapper.NetTotal(items);
                 var partner = await _context.MstBusinessPartners

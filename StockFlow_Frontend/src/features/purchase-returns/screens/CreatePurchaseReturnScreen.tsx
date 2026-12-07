@@ -986,8 +986,10 @@ export default function CreatePurchaseReturnScreen() {
               </>
               )}
 
+              {/* Nhãn + ô + lỗi gom trong 1 khối: tránh khoảng cách space-y của khung làm nhãn đè lên ô */}
+              <div>
               {isDefect && (
-                <label htmlFor="defect-notes" className="block -mb-2 text-[12px] font-semibold text-[#15171a]">
+                <label htmlFor="defect-notes" className="block mb-1 text-[12px] font-semibold text-[#15171a]">
                   Lý do / tình trạng lỗi <span className="text-[#fb2c36]">*</span>
                 </label>
               )}
@@ -1006,8 +1008,9 @@ export default function CreatePurchaseReturnScreen() {
                 }`}
               />
               {notesError && (
-                <div className="-mt-2 text-[11px] text-[#fb2c36]">Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi.</div>
+                <div className="mt-1 text-[11px] text-[#fb2c36]">Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi.</div>
               )}
+              </div>
             </div>
 
             <div className="p-4 grid grid-cols-2 gap-3">

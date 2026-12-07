@@ -73,9 +73,11 @@ public class PurchaseOrdersController : ControllerBase
     [HttpPost("{id:int}/cancel")]
     [RequirePermission("PURCHASE_UPDATE")]
     [RequireFeature("feat-purchase-orders")]
-    public async Task<IActionResult> CancelPurchaseOrder(int id)
+    // keepDeposit=true (mặc định): tiền trả trước còn lại thành khoản trả trước chung cho NCC;
+    // keepDeposit=false: NCC hoàn tiền (hủy phiếu chi trả trước, công nợ tăng lại)
+    public async Task<IActionResult> CancelPurchaseOrder(int id, [FromQuery] bool keepDeposit = true)
     {
-        var result = await _mediator.Send(new CancelPurchaseOrderCommand(id));
+        var result = await _mediator.Send(new CancelPurchaseOrderCommand(id, keepDeposit));
         return result.IsSuccess ? Ok(new { message = "Đã hủy phiếu đặt hàng nhập." }) : BadRequest(new { message = result.Error });
     }
 

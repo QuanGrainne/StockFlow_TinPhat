@@ -44,7 +44,13 @@ function LineDocument({ line }: { line: DebtVoucherLine }) {
   }
   return (
     <DocumentCodeLink
-      kind={line.documentType === 'GOODS_RECEIPT' ? 'purchase' : 'purchase-return'}
+      kind={
+        line.documentType === 'GOODS_RECEIPT'
+          ? 'purchase'
+          : line.documentType === 'PURCHASE_ORDER'
+          ? 'purchase-order' // tiền trả trước còn nằm trên phiếu đặt hàng nhập
+          : 'purchase-return'
+      }
       code={line.documentCode}
       id={line.documentId}
       date={date}

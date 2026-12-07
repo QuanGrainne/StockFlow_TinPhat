@@ -136,6 +136,8 @@ export interface PurchaseDetail {
   returns?: PurchaseReturnSummary[];
   /** Trả hàng nhập (phần tính vào công nợ) đã trừ vào số cần trả NCC của phiếu này */
   returnOffsetAmount?: number;
+  /** Phần tiền trả trước NCC theo phiếu đặt (mã TT...) đã trừ vào phiếu nhập này */
+  depositAmount?: number;
   /** Cách tính giá vốn BQ gia quyền (chỉ phiếu đã hoàn thành) */
   costing?: PurchaseCosting[];
   /** Phiếu nhập theo phiếu đặt: hàng hóa / đơn giá / giảm giá khoá theo phiếu đặt */
