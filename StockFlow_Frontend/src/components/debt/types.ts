@@ -57,8 +57,8 @@ export interface DebtRefundResult {
 
 /** Chi tiết phiếu thu / chi công nợ (PT..., PC...) — xem từ sổ công nợ NCC / khách hàng */
 export interface DebtVoucherLine {
-  /** GOODS_RECEIPT | PURCHASE_RETURN | SALES_RETURN; null = không gắn chứng từ */
-  documentType: 'GOODS_RECEIPT' | 'PURCHASE_RETURN' | 'SALES_RETURN' | null;
+  /** GOODS_RECEIPT | PURCHASE_RETURN | SALES_RETURN | PURCHASE_ORDER (trả trước NCC theo phiếu đặt); null = không gắn chứng từ */
+  documentType: 'GOODS_RECEIPT' | 'PURCHASE_RETURN' | 'SALES_RETURN' | 'PURCHASE_ORDER' | null;
   documentId: number | null;
   documentCode: string | null;
   documentDate: string | null;

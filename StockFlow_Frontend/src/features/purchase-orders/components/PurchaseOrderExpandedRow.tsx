@@ -56,6 +56,8 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
   const [result, setResult] = useState<{ key: string; po: PurchaseOrderDetail | null }>({ key: '', po: null });
   const [confirm, setConfirm] = useState<'cancel' | 'finish' | null>(null);
   const [busy, setBusy] = useState(false);
+  // Hủy phiếu đã trả trước NCC: giữ tiền làm khoản trả trước chung (mặc định) hay NCC hoàn tiền
+  const [keepDeposit, setKeepDeposit] = useState(true);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const loading = result.key !== key;
@@ -86,7 +88,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
     setBusy(true);
     try {
       if (confirm === 'cancel') {
-        await purchaseOrderService.cancelPurchaseOrder(po.poId);
+        await purchaseOrderService.cancelPurchaseOrder(po.poId, keepDeposit);
         message.success(`Đã hủy phiếu ${po.poCode}`);
       } else {
         await purchaseOrderService.finishPurchaseOrder(po.poId);
@@ -311,6 +313,13 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                   <dt className="text-[#677484]">Tiền đã trả NCC</dt>
                   <dd className="font-mono text-[#16a34a]">{fmt(po.paidAmount)}</dd>
                 </div>
+                {(po.depositAmount ?? 0) > 0 && (
+                  <div className="flex justify-between text-[12px]">
+                    {/* Tiền trả trước còn nằm trên phiếu đặt, tự trừ vào lần nhập hàng tới */}
+                    <dt className="text-[#677484] pl-3">trong đó trả trước, chờ nhập hàng</dt>
+                    <dd className="font-mono text-[#16a34a]">{fmt(po.depositAmount ?? 0)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-slate-200 pt-2">
                   <dt className="font-semibold">Tổng cộng</dt>
                   {/* Giá trị đơn đặt (sau giảm giá) trừ tiền đã trả NCC */}
@@ -433,11 +442,32 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
               {confirm === 'cancel' ? (
                 <>
                   Bạn có chắc muốn hủy phiếu <strong>{po.poCode}</strong>?
+                  {(po.depositAmount ?? 0) > 0 && (
+                    <div className="mt-3 space-y-1.5 rounded-[8px] border border-slate-200 bg-[#f7f8f9] p-3 text-[13px]">
+                      <div>
+                        Phiếu đã trả trước NCC <strong className="font-mono">{fmt(po.depositAmount ?? 0)}</strong>:
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" checked={keepDeposit} onChange={() => setKeepDeposit(true)} />
+                        Giữ làm tiền trả trước cho NCC (trừ vào công nợ các lần nhập sau)
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" checked={!keepDeposit} onChange={() => setKeepDeposit(false)} />
+                        NCC đã hoàn lại tiền (hủy phiếu chi trả trước)
+                      </label>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
                   Phiếu <strong>{po.poCode}</strong> sẽ chuyển sang Hoàn thành và không nhập thêm phần còn thiếu. Số liệu đối chiếu vẫn được giữ
                   lại.
+                  {(po.depositAmount ?? 0) > 0 && (
+                    <div className="mt-2 text-[12px] text-[#677484]">
+                      Tiền trả trước còn lại <strong className="font-mono text-[#15171a]">{fmt(po.depositAmount ?? 0)}</strong> được giữ làm tiền
+                      trả trước cho NCC (trừ vào công nợ các lần nhập sau).
+                    </div>
+                  )}
                 </>
               )}
             </div>

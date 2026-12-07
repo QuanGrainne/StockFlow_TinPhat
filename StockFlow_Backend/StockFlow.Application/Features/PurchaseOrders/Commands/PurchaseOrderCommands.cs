@@ -10,7 +10,8 @@ namespace StockFlow.Application.Features.PurchaseOrders.Commands;
 
 public record CreatePurchaseOrderCommand(CreatePurchaseOrderRequest Request) : IRequest<Result<int>>;
 public record UpdatePurchaseOrderCommand(int PoId, UpdatePurchaseOrderRequest Request) : IRequest<Result<int>>;
-public record CancelPurchaseOrderCommand(int PoId) : IRequest<Result<bool>>;
+/// <summary>Hủy phiếu đặt. KeepDeposit: tiền trả trước còn lại giữ làm khoản trả trước chung cho NCC (false = NCC hoàn tiền).</summary>
+public record CancelPurchaseOrderCommand(int PoId, bool KeepDeposit = true) : IRequest<Result<bool>>;
 /// <summary>Kết thúc phiếu đang nhập một phần: không nhập thêm phần còn thiếu.</summary>
 public record FinishPurchaseOrderCommand(int PoId) : IRequest<Result<bool>>;
 
@@ -39,6 +40,24 @@ public class PurchaseOrderCommandHandler :
         string.Equals(status?.Trim(), PurchaseOrderHelper.Ordered, StringComparison.OrdinalIgnoreCase)
             ? PurchaseOrderHelper.Ordered
             : PurchaseOrderHelper.Draft;
+
+    /// <summary>Kiểm tra tiền trả trước NCC: không âm, chỉ khi Đặt hàng, tổng đã trả trước không vượt tổng tiền phiếu.</summary>
+    private static string? ValidateDeposit(decimal paid, decimal alreadyPaid, string status, decimal total)
+    {
+        if (paid < 0) return "Tiền trả nhà cung cấp không được âm.";
+        if (!MoneyLimits.IsWithin(paid)) return $"Tiền trả nhà cung cấp vượt quá giới hạn {MoneyLimits.MaxAmountText}.";
+        if (status != PurchaseOrderHelper.Ordered && (paid > 0 || alreadyPaid > 0))
+            return alreadyPaid > 0
+                ? "Phiếu đã trả trước cho nhà cung cấp, không chuyển về phiếu tạm được."
+                : "Phiếu tạm chưa ghi nhận tiền trả nhà cung cấp. Hãy bấm \"Đặt hàng\" để trả trước.";
+        if (alreadyPaid + paid > total)
+            return paid <= 0
+                ? $"Tổng tiền phiếu đặt ({total:N0} đ) nhỏ hơn số đã trả trước nhà cung cấp ({alreadyPaid:N0} đ)."
+                : alreadyPaid > 0
+                ? $"Tổng tiền trả trước ({alreadyPaid + paid:N0} đ, đã trả {alreadyPaid:N0} đ) vượt tổng tiền phiếu đặt ({total:N0} đ)."
+                : $"Tiền trả trước ({paid:N0} đ) không được vượt tổng tiền phiếu đặt ({total:N0} đ).";
+        return null;
+    }
 
     private async Task<string?> ValidateReferencesAsync(int partnerId, List<PurchaseOrderItemRequest> items, CancellationToken ct)
     {
@@ -98,12 +117,16 @@ public class PurchaseOrderCommandHandler :
         if (expectedError != null) return Result.Failure<int>(expectedError);
 
         var (discount, total) = PurchaseOrderHelper.ComputeTotal(req.Items, req.DiscountAmount);
+        var status = NormalizeStatus(req.Status);
+        var depositError = ValidateDeposit(req.PaidAmount, 0, status, total);
+        if (depositError != null) return Result.Failure<int>(depositError);
+
         var po = new TrxPurchaseOrder
         {
             PoCode = code,
             PartnerId = req.PartnerId,
             WarehouseId = warehouseId,
-            Status = NormalizeStatus(req.Status),
+            Status = status,
             OrderDate = orderDate,
             ExpectedDate = req.ExpectedDate,
             DiscountAmount = discount,
@@ -113,7 +136,24 @@ public class PurchaseOrderCommandHandler :
         };
         PurchaseOrderHelper.ReplaceItems(_context, po, req.Items);
         _context.TrxPurchaseOrders.Add(po);
-        await _context.SaveChangesAsync(ct);
+
+        using var transaction = await _context.BeginTransactionAsync(ct);
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+            // Trả trước cho NCC ngay lúc đặt hàng (cần PoId để gắn giao dịch)
+            if (req.PaidAmount > 0)
+            {
+                await PurchaseOrderDeposit.AddAsync(_context, po, req.PaidAmount, req.PaymentMethod, _currentUser.UserId.Value, ct);
+                await _context.SaveChangesAsync(ct);
+            }
+            if (transaction != null) await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            if (transaction != null) await transaction.RollbackAsync(ct);
+            throw;
+        }
         return Result.Success(po.PoId);
     }
 
@@ -152,17 +192,56 @@ public class PurchaseOrderCommandHandler :
         if (expectedError != null) return Result.Failure<int>(expectedError);
 
         var (discount, total) = PurchaseOrderHelper.ComputeTotal(req.Items, req.DiscountAmount);
-        po.PartnerId = req.PartnerId;
-        po.OrderDate = orderDate;
-        po.ExpectedDate = req.ExpectedDate;
-        po.Status = NormalizeStatus(req.Status);
-        po.DiscountAmount = discount;
-        po.TotalAmount = total;
-        po.Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
-        po.UpdatedAt = VietnamTime.Now;
-        po.UpdatedBy = _currentUser.UserId;
-        PurchaseOrderHelper.ReplaceItems(_context, po, req.Items);
-        await _context.SaveChangesAsync(ct);
+        var status = NormalizeStatus(req.Status);
+        // Phiếu chưa có phiếu nhập nên toàn bộ tiền trả trước còn nằm trên phiếu đặt
+        var alreadyPaid = await PurchaseOrderDeposit.RemainingAsync(_context, po.PoId, ct);
+        var depositError = ValidateDeposit(req.PaidAmount, alreadyPaid, status, total);
+        if (depositError != null) return Result.Failure<int>(depositError);
+        if (!_currentUser.UserId.HasValue) return Result.Failure<int>("Không xác định được người dùng đăng nhập.");
+
+        using var transaction = await _context.BeginTransactionAsync(ct);
+        try
+        {
+            // Đổi NCC khi đã trả trước: chuyển khoản trả trước (và phần giảm công nợ) sang NCC mới
+            if (alreadyPaid > 0 && po.PartnerId != req.PartnerId)
+            {
+                var deposits = await _context.TrxFinancialTransactions
+                    .Where(t => t.TxType == "SUPPLIER_PAYMENT" && t.Status != "CANCELLED"
+                                && t.ReferenceType == PurchaseOrderDeposit.ReferenceType && t.ReferenceId == po.PoId)
+                    .ToListAsync(ct);
+                foreach (var d in deposits) d.PartnerId = req.PartnerId;
+                var partners = await _context.MstBusinessPartners
+                    .Where(p => p.PartnerId == po.PartnerId || p.PartnerId == req.PartnerId)
+                    .ToListAsync(ct);
+                foreach (var p in partners)
+                    p.CurrentPayable = (p.CurrentPayable ?? 0) + (p.PartnerId == po.PartnerId ? alreadyPaid : -alreadyPaid);
+            }
+
+            po.PartnerId = req.PartnerId;
+            po.OrderDate = orderDate;
+            po.ExpectedDate = req.ExpectedDate;
+            po.Status = status;
+            po.DiscountAmount = discount;
+            po.TotalAmount = total;
+            po.Notes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
+            po.UpdatedAt = VietnamTime.Now;
+            po.UpdatedBy = _currentUser.UserId;
+            PurchaseOrderHelper.ReplaceItems(_context, po, req.Items);
+            await _context.SaveChangesAsync(ct);
+
+            // Trả thêm cho NCC khi lưu sửa phiếu (giống "Khách trả thêm" khi sửa đơn đặt hàng bán)
+            if (req.PaidAmount > 0)
+            {
+                await PurchaseOrderDeposit.AddAsync(_context, po, req.PaidAmount, req.PaymentMethod, _currentUser.UserId.Value, ct);
+                await _context.SaveChangesAsync(ct);
+            }
+            if (transaction != null) await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            if (transaction != null) await transaction.RollbackAsync(ct);
+            throw;
+        }
         return Result.Success(po.PoId);
     }
 
@@ -175,6 +254,8 @@ public class PurchaseOrderCommandHandler :
         if (await HasActiveReceiptsAsync(po.PoId, ct))
             return Result.Failure<bool>("Phiếu đã có phiếu nhập liên kết. Hãy hủy các phiếu nhập đó trước.");
 
+        // Tiền đã trả trước NCC: giữ làm khoản trả trước chung hoặc NCC hoàn lại
+        await PurchaseOrderDeposit.ReleaseAsync(_context, po, command.KeepDeposit, ct);
         po.Status = PurchaseOrderHelper.Cancelled;
         po.UpdatedAt = VietnamTime.Now;
         po.UpdatedBy = _currentUser.UserId;
@@ -190,6 +271,8 @@ public class PurchaseOrderCommandHandler :
         if (po.Status != PurchaseOrderHelper.Partial)
             return Result.Failure<bool>("Chỉ kết thúc được phiếu đang nhập một phần.");
 
+        // Phần trả trước chưa trừ hết vào phiếu nhập: giữ làm khoản trả trước chung cho NCC (công nợ NCC không đổi)
+        await PurchaseOrderDeposit.ReleaseAsync(_context, po, keep: true, ct);
         po.Status = PurchaseOrderHelper.Completed;
         po.UpdatedAt = VietnamTime.Now;
         po.UpdatedBy = _currentUser.UserId;
@@ -279,6 +362,8 @@ public class PurchaseOrderCommandHandler :
             _context.TrxPurchaseOrders.Add(merged);
             await _context.SaveChangesAsync(ct);
 
+            // Tiền trả trước của các phiếu gốc chuyển sang phiếu gộp
+            await PurchaseOrderDeposit.MoveAsync(_context, ids, merged.PoId, ct);
             foreach (var po in sources)
             {
                 po.Status = PurchaseOrderHelper.Cancelled;

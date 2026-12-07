@@ -40,8 +40,9 @@ export const purchaseOrderService = {
     return apiClient.put<{ poId: number }>(`/api/purchase-orders/${id}`, payload);
   },
 
-  async cancelPurchaseOrder(id: number): Promise<void> {
-    await apiClient.post(`/api/purchase-orders/${id}/cancel`, {});
+  /** keepDeposit: tiền trả trước còn lại giữ làm khoản trả trước chung cho NCC (false = NCC hoàn tiền) */
+  async cancelPurchaseOrder(id: number, keepDeposit = true): Promise<void> {
+    await apiClient.post(`/api/purchase-orders/${id}/cancel?keepDeposit=${keepDeposit}`, {});
   },
 
   async updateNotes(id: number, notes: string): Promise<void> {

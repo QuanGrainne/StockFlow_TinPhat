@@ -283,16 +283,21 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 }
 
                 // D. Thanh toán & Công nợ Nhà cung cấp
-                paidAmount = Math.Clamp(req.PaidAmount, 0, totalAmount);
+                // Tiền đã trả trước NCC theo phiếu đặt trừ vào phiếu nhập trước, tiền trả thêm lúc nhập tính sau
+                var depositApplied = purchaseOrder != null
+                    ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, purchaseOrder.PoId, goodsReceipt.GrId, totalAmount, cancellationToken)
+                    : 0;
+                var paidNow = Math.Clamp(req.PaidAmount, 0, totalAmount - depositApplied);
+                paidAmount = depositApplied + paidNow;
                 debtAmount = Math.Max(0, totalAmount - paidAmount);
 
-                if (paidAmount > 0)
+                if (paidNow > 0)
                 {
                     var finTx = new TrxFinancialTransaction
                     {
                         PartnerId = partner.PartnerId,
                         TxType = "SUPPLIER_PAYMENT",
-                        Amount = paidAmount,
+                        Amount = paidNow,
                         PaymentMethod = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "CASH" : req.PaymentMethod.Trim().ToUpperInvariant(),
                         ReferenceType = "GOODS_RECEIPT",
                         ReferenceId = goodsReceipt.GrId,
@@ -304,10 +309,11 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                     _context.TrxFinancialTransactions.Add(finTx);
                 }
 
-                // Ghi nhận số nợ chưa trả vào tổng công nợ của Nhà cung cấp
-                if (debtAmount > 0)
+                // Ghi nhận số nợ chưa trả vào tổng công nợ của Nhà cung cấp.
+                // Phần trả trước đã trừ công nợ lúc trả nên cộng lại ở đây (nợ tăng = tiền hàng − tiền trả thêm lúc nhập)
+                if (debtAmount + depositApplied > 0)
                 {
-                    partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtAmount;
+                    partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtAmount + depositApplied;
                 }
 
                 // Mặt hàng NCC chưa có trong danh sách "Mặt hàng cung cấp" thì thêm vào (gợi ý NCC khi đặt hàng, BUG-03)

@@ -94,7 +94,9 @@ public record PurchaseDetailDto(
     int? PurchaseOrderId = null, // Phiếu nhập theo phiếu đặt: màn sửa phiếu khoá hàng hóa / giá theo phiếu đặt
     // Tiền trả ngay lúc nhập hàng (thanh toán không mã phiếu chi). Sổ "Nợ cần trả NCC" ghi dòng phiếu nhập
     // = Tổng cộng − khoản này (SupplierDebtLedger); phiếu chi PC... trả sau là dòng riêng trên sổ.
-    decimal PaidAtReceiptAmount = 0
+    decimal PaidAtReceiptAmount = 0,
+    // Phần tiền trả trước NCC theo phiếu đặt (mã TT...) đã trừ vào phiếu nhập này
+    decimal DepositAmount = 0
 );
 
 /// <summary>Lịch sử trả hàng của phiếu nhập (các phiếu trả hàng nhập THN lập từ phiếu này).</summary>

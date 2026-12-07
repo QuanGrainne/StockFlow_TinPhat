@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Application.Features.Suppliers.Commands;
 using StockFlow.Domain.Entities;
@@ -63,7 +64,9 @@ public static class SupplierDebtLedger
         var voucherRows = activePayments
             .Where(t => !string.IsNullOrEmpty(t.TxCode))
             .GroupBy(t => (t.PartnerId, Code: t.TxCode!))
-            .Select(g => new DebtMovement(g.Key.PartnerId, g.Key.Code, g.Min(t => t.TransactionDate), "PAYMENT", "Thanh toán",
+            .Select(g => new DebtMovement(g.Key.PartnerId, g.Key.Code, g.Min(t => t.TransactionDate), "PAYMENT",
+                                          // TT...: tiền trả trước NCC theo phiếu đặt hàng nhập
+                                          g.Any(PurchaseOrderDeposit.IsDeposit) ? "Trả trước đặt hàng" : "Thanh toán",
                                           null, -g.Sum(t => t.Amount ?? 0), 1, g.Min(t => t.TxId)));
 
         var otherPayments = activePayments

@@ -68,8 +68,10 @@ export interface PurchaseOrderDetail {
   mergedIntoCode?: string | null;
   /** Phiếu này được gộp từ các phiếu nào */
   mergedFromCodes?: string[] | null;
-  /** Đã trả NCC cho các phiếu nhập theo phiếu đặt (cập nhật khi trả thêm NCC — khớp lịch sử thanh toán phiếu nhập) */
+  /** Đã trả NCC: các phiếu nhập theo phiếu đặt (kể cả trả thêm sau) + tiền trả trước còn lại trên phiếu đặt */
   paidAmount: number;
+  /** Tiền trả trước NCC còn nằm trên phiếu đặt (chưa trừ vào phiếu nhập) — trừ vào lần nhập hàng tới */
+  depositAmount?: number;
   /** Ngày hàng dự kiến về kho (yyyy-MM-dd); dùng cho MRP */
   expectedDate?: string | null;
   /** Phiên bản phiếu đặt (đổi mỗi khi bị sửa / nhập hàng): màn nhập hàng gửi lại để chặn hai người cùng xử lý */
@@ -95,6 +97,9 @@ export interface SavePurchaseOrderPayload {
   items: PurchaseOrderLinePayload[];
   /** Ngày hàng dự kiến về kho (yyyy-MM-dd), không trước ngày đặt; rỗng = chưa rõ */
   expectedDate?: string | null;
+  /** Tiền trả trước (thêm) cho NCC khi đặt hàng / lưu sửa phiếu — chỉ khi status = ORDERED */
+  paidAmount?: number;
+  paymentMethod?: string;
 }
 
 /** 1 dòng nhận hàng ngay trên phiếu đặt: SL đạt (vào kho) và SL lỗi (không vào kho, không tính tiền) */
