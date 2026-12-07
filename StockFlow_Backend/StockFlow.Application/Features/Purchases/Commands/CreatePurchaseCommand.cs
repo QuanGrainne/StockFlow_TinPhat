@@ -11,6 +11,7 @@ using StockFlow.Application.Common.Inventory;
 using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.Purchases.Helpers;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Purchases.Commands;
@@ -308,6 +309,10 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 {
                     partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtAmount;
                 }
+
+                // Mặt hàng NCC chưa có trong danh sách "Mặt hàng cung cấp" thì thêm vào (gợi ý NCC khi đặt hàng, BUG-03)
+                await ProductSupplierLinks.EnsureFromReceiptAsync(_context, partner.PartnerId,
+                    receiptItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
 
                 // Lưu các thay đổi về tồn kho, thẻ kho và giao dịch tài chính
                 await _context.SaveChangesAsync(cancellationToken);

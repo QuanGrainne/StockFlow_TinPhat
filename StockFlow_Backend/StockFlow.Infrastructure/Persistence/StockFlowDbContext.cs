@@ -45,6 +45,8 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
     public virtual DbSet<MstProductImage> MstProductImages { get; set; }
 
+    public virtual DbSet<MstProductSupplier> MstProductSuppliers { get; set; }
+
     public virtual DbSet<MstUnit> MstUnits { get; set; }
 
     public virtual DbSet<MstUnitConversion> MstUnitConversions { get; set; }
@@ -625,6 +627,50 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.Phone)
                 .HasMaxLength(20)
                 .HasColumnName("phone");
+            // Hồ sơ nhà cung cấp (07/12/2026, BUG-03): liên hệ, pháp lý, thanh toán, cung ứng
+            entity.Property(e => e.ContactName).HasMaxLength(100).HasColumnName("contact_name");
+            entity.Property(e => e.ContactPhone).HasMaxLength(20).HasColumnName("contact_phone");
+            entity.Property(e => e.TaxCode).HasMaxLength(20).HasColumnName("tax_code");
+            entity.Property(e => e.SupplierGroup).HasMaxLength(30).HasColumnName("supplier_group");
+            entity.Property(e => e.PaymentTermDays).HasColumnName("payment_term_days");
+            entity.Property(e => e.DefaultPaymentMethod).HasMaxLength(20).HasColumnName("default_payment_method");
+            entity.Property(e => e.BankName).HasMaxLength(100).HasColumnName("bank_name");
+            entity.Property(e => e.BankAccountNo).HasMaxLength(30).HasColumnName("bank_account_no");
+            entity.Property(e => e.BankAccountHolder).HasMaxLength(100).HasColumnName("bank_account_holder");
+            entity.Property(e => e.DefaultLeadTimeDays).HasColumnName("default_lead_time_days");
+            entity.Property(e => e.MinOrderValue).HasPrecision(18, 2).HasColumnName("min_order_value");
+        });
+
+        modelBuilder.Entity<MstProductSupplier>(entity =>
+        {
+            entity.HasKey(e => e.ProductSupplierId).HasName("mst_product_suppliers_pkey");
+
+            entity.ToTable("mst_product_suppliers", "stockflow");
+
+            // Mỗi cặp mặt hàng – NCC chỉ một dòng
+            entity.HasIndex(e => new { e.ProductId, e.PartnerId }, "uq_mst_product_suppliers_product_partner").IsUnique();
+            entity.HasIndex(e => e.PartnerId, "ix_mst_product_suppliers_partner_id");
+
+            entity.Property(e => e.ProductSupplierId).HasColumnName("product_supplier_id");
+            entity.Property(e => e.ProductId).HasColumnName("product_id");
+            entity.Property(e => e.PartnerId).HasColumnName("partner_id");
+            entity.Property(e => e.SupplierSku).HasMaxLength(50).HasColumnName("supplier_sku");
+            entity.Property(e => e.QuotedPrice).HasPrecision(18, 2).HasColumnName("quoted_price");
+            entity.Property(e => e.MinOrderQty).HasPrecision(18, 4).HasColumnName("min_order_qty");
+            entity.Property(e => e.LeadTimeDays).HasColumnName("lead_time_days");
+            entity.Property(e => e.IsPreferred).HasDefaultValue(false).HasColumnName("is_preferred");
+            entity.Property(e => e.PriceUpdatedAt).HasColumnType("timestamp without time zone").HasColumnName("price_updated_at");
+            entity.Property(e => e.CreatedAt).HasColumnType("timestamp without time zone").HasColumnName("created_at");
+
+            entity.HasOne(d => d.Product).WithMany(p => p.MstProductSuppliers)
+                .HasForeignKey(d => d.ProductId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_mst_product_suppliers_product_id");
+
+            entity.HasOne(d => d.Partner).WithMany(p => p.MstProductSuppliers)
+                .HasForeignKey(d => d.PartnerId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_mst_product_suppliers_partner_id");
         });
 
         modelBuilder.Entity<MstInventoryLot>(entity =>

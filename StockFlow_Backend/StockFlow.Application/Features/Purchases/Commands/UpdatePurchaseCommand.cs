@@ -11,6 +11,7 @@ using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Application.Features.Purchases.Helpers;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Purchases.Commands;
@@ -188,6 +189,10 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
 
                 var newNetTotal = PurchaseItemMapper.NetTotal(newItems);
                 partner.CurrentPayable = (partner.CurrentPayable ?? 0) + (newNetTotal - oldNetTotal);
+
+                // Mặt hàng mới thêm vào phiếu đã nhập: ghi nhận NCC có bán mặt hàng đó (BUG-03)
+                await ProductSupplierLinks.EnsureFromReceiptAsync(_context, partner.PartnerId,
+                    newItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
             }
 
             await _context.SaveChangesAsync(cancellationToken);

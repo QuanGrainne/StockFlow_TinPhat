@@ -38,6 +38,7 @@ import type { PurchaseOrderItem } from '@/features/purchase-orders/types';
 import { PO_STATUS } from '@/features/purchase-orders/utils/purchaseOrderUtils';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddSupplierModal';
+import { SupplierPickerDropdown } from '@/features/purchases/components/SupplierPickerDropdown';
 import { AddFromCategoryPopover } from '@/features/purchases/components/AddFromCategoryPopover';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { formatCost } from '@/lib/utils/cost';
@@ -395,27 +396,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       .catch(() => undefined); // thiếu dữ liệu gợi ý thì danh sách NCC giữ thứ tự cũ
   }, []);
 
-  /** Số mặt hàng (khác nhau) trong phiếu mà NCC đã từng giao */
-  const suppliedCountOf = (supplierId: string | number): number => {
-    const set = supplierProducts.get(Number(supplierId));
-    if (!set) return 0;
-    return new Set(items.filter((it) => set.has(it.productId)).map((it) => it.productId)).size;
-  };
   const distinctItemCount = new Set(items.map((it) => it.productId)).size;
-
-  // Filtered suppliers for searchable select: NCC đã giao nhiều mặt hàng trong phiếu nhất lên đầu
-  const filteredSuppliers = useMemo(() => {
-    const kw = supplierSearchKeyword.trim().toLowerCase();
-    const matched = kw
-      ? suppliers.filter((s) => s.name.toLowerCase().includes(kw) || s.code.toLowerCase().includes(kw))
-      : suppliers;
-    if (items.length === 0 || supplierProducts.size === 0) return matched.slice(0, 15);
-    const count = (s: Supplier) => {
-      const set = supplierProducts.get(Number(s.id));
-      return set ? new Set(items.filter((it) => set.has(it.productId)).map((it) => it.productId)).size : 0;
-    };
-    return [...matched].sort((a, b) => count(b) - count(a)).slice(0, 15);
-  }, [suppliers, supplierSearchKeyword, items, supplierProducts]);
+  // Danh sách chọn NCC: SupplierPickerDropdown gọi API gợi ý (giá nhập, số lần mua, NCC có đủ mặt hàng) – BUG-03
 
   /** Hàng trong phiếu mà NCC đang chọn chưa từng giao (để cảnh báo chọn nhầm NCC) */
   const notSuppliedBySelected = useMemo(() => {
@@ -1975,37 +1957,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 )}
 
                 {showSupplierDropdown && !selectedSupplier && (
-                  <div className="absolute top-full left-0 right-0 mt-1 bg-white rounded-[8px] border border-slate-200 shadow-lg py-1 z-40 max-h-56 overflow-y-auto">
-                    {filteredSuppliers.length === 0 ? (
-                      <div className="p-3 text-center text-xs text-[#677484]">Không tìm thấy nhà cung cấp</div>
-                    ) : (
-                      filteredSuppliers.map((s) => (
-                        <div
-                          key={s.id}
-                          onClick={() => {
-                            setSelectedSupplier(s);
-                            setSupplierSearchKeyword('');
-                            setShowSupplierDropdown(false);
-                          }}
-                          className="px-3 py-1.5 cursor-pointer hover:bg-[#eff6ff]"
-                        >
-                          <div className="text-[13px] text-[#15171a]">{s.name}</div>
-                          <div className="text-[11px] text-[#677484] flex items-center gap-1.5 flex-wrap">
-                            <span>
-                              {s.code}
-                              {s.phone ? ` • ${s.phone}` : ''}
-                            </span>
-                            {/* Gợi ý tránh chọn nhầm NCC: NCC đã từng giao bao nhiêu mặt hàng trong phiếu */}
-                            {distinctItemCount > 0 && suppliedCountOf(s.id) > 0 && (
-                              <span className="px-1.5 rounded-[4px] bg-[#e6f8ec] text-[#16a34a] font-semibold">
-                                Đã cung cấp {suppliedCountOf(s.id)}/{distinctItemCount} mặt hàng
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                  <SupplierPickerDropdown
+                    suppliers={suppliers}
+                    keyword={supplierSearchKeyword}
+                    items={items}
+                    onSelect={(s) => {
+                      setSelectedSupplier(s);
+                      setSupplierSearchKeyword('');
+                      setShowSupplierDropdown(false);
+                    }}
+                  />
                 )}
               </div>
 

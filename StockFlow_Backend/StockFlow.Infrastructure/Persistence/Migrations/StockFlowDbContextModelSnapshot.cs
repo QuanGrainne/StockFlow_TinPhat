@@ -1040,9 +1040,34 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(255)")
                         .HasColumnName("address");
 
+                    b.Property<string>("BankAccountHolder")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("bank_account_holder");
+
+                    b.Property<string>("BankAccountNo")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("bank_account_no");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("bank_name");
+
                     b.Property<DateTime?>("BirthDate")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("birth_date");
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("contact_name");
+
+                    b.Property<string>("ContactPhone")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("contact_phone");
 
                     b.Property<DateTime?>("CreatedAt")
                         .HasColumnType("timestamp without time zone")
@@ -1071,6 +1096,15 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("current_payable");
 
+                    b.Property<int?>("DefaultLeadTimeDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("default_lead_time_days");
+
+                    b.Property<string>("DefaultPaymentMethod")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("default_payment_method");
+
                     b.Property<string>("Email")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -1089,6 +1123,11 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.Property<bool?>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
+
+                    b.Property<decimal?>("MinOrderValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("min_order_value");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
@@ -1110,6 +1149,10 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("partner_type");
 
+                    b.Property<int?>("PaymentTermDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("payment_term_days");
+
                     b.Property<string>("Phone")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
@@ -1119,6 +1162,22 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone2");
+
+                    b.Property<string>("SupplierGroup")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("supplier_group");
+
+                    b.Property<string>("TaxCode")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("tax_code");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.HasKey("PartnerId")
                         .HasName("mst_business_partners_pkey");
@@ -1585,6 +1644,67 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProductId");
 
                     b.ToTable("mst_product_images", "stockflow");
+                });
+
+            modelBuilder.Entity("StockFlow.Domain.Entities.MstProductSupplier", b =>
+                {
+                    b.Property<int>("ProductSupplierId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("product_supplier_id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("ProductSupplierId"));
+
+                    b.Property<DateTime?>("CreatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsPreferred")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_preferred");
+
+                    b.Property<int?>("LeadTimeDays")
+                        .HasColumnType("integer")
+                        .HasColumnName("lead_time_days");
+
+                    b.Property<decimal?>("MinOrderQty")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("min_order_qty");
+
+                    b.Property<int>("PartnerId")
+                        .HasColumnType("integer")
+                        .HasColumnName("partner_id");
+
+                    b.Property<DateTime?>("PriceUpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("price_updated_at");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("integer")
+                        .HasColumnName("product_id");
+
+                    b.Property<decimal?>("QuotedPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("quoted_price");
+
+                    b.Property<string>("SupplierSku")
+                        .HasMaxLength(50)
+                        .HasColumnType("character varying(50)")
+                        .HasColumnName("supplier_sku");
+
+                    b.HasKey("ProductSupplierId")
+                        .HasName("mst_product_suppliers_pkey");
+
+                    b.HasIndex(new[] { "PartnerId" }, "ix_mst_product_suppliers_partner_id");
+
+                    b.HasIndex(new[] { "ProductId", "PartnerId" }, "uq_mst_product_suppliers_product_partner")
+                        .IsUnique();
+
+                    b.ToTable("mst_product_suppliers", "stockflow");
                 });
 
             modelBuilder.Entity("StockFlow.Domain.Entities.MstUnit", b =>
@@ -2624,6 +2744,12 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("updated_by");
 
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
                     b.Property<int?>("WarehouseId")
                         .HasColumnType("integer")
                         .HasColumnName("warehouse_id");
@@ -3155,6 +3281,12 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.Property<int?>("UpdatedBy")
                         .HasColumnType("integer")
                         .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
 
                     b.Property<int>("WarehouseId")
                         .HasColumnType("integer")
@@ -4161,6 +4293,27 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.Navigation("Product");
                 });
 
+            modelBuilder.Entity("StockFlow.Domain.Entities.MstProductSupplier", b =>
+                {
+                    b.HasOne("StockFlow.Domain.Entities.MstBusinessPartner", "Partner")
+                        .WithMany("MstProductSuppliers")
+                        .HasForeignKey("PartnerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mst_product_suppliers_partner_id");
+
+                    b.HasOne("StockFlow.Domain.Entities.MstProduct", "Product")
+                        .WithMany("MstProductSuppliers")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_mst_product_suppliers_product_id");
+
+                    b.Navigation("Partner");
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("StockFlow.Domain.Entities.MstUnitConversion", b =>
                 {
                     b.HasOne("StockFlow.Domain.Entities.MstUnit", "FromUnit")
@@ -4888,6 +5041,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("StockFlow.Domain.Entities.MstBusinessPartner", b =>
                 {
+                    b.Navigation("MstProductSuppliers");
+
                     b.Navigation("TrxCreditLimitRequests");
 
                     b.Navigation("TrxFinancialTransactions");
@@ -4948,6 +5103,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.Navigation("MstInventoryLots");
 
                     b.Navigation("MstProductImages");
+
+                    b.Navigation("MstProductSuppliers");
 
                     b.Navigation("MstUnitConversions");
 
