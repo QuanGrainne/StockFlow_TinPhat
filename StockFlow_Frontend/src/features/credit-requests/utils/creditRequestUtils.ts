@@ -2,9 +2,10 @@
 // Nhãn trạng thái / loại duyệt và định dạng tiền dùng chung trong module duyệt hạn mức.
 
 import type { CreditApprovalType, CreditRequest, CreditRequestStatus } from '../types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 export const formatVnd = (n: number | null | undefined): string =>
-  n == null ? '—' : new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(n);
+  n == null ? '—' : formatMoneyDisplay(n);
 
 /** Nhãn + màu antd Tag theo trạng thái */
 export const CREDIT_STATUS: Record<CreditRequestStatus, { label: string; color: string }> = {

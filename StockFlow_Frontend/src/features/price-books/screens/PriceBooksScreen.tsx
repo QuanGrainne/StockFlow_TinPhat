@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
 import { CalculatorOutlined, SettingOutlined, DeleteOutlined } from '@ant-design/icons';
 import { Table, notification, Popover, Tooltip } from 'antd';
 import { FileDown, Plus, Save, Search } from 'lucide-react';
@@ -16,6 +16,7 @@ import { apiClient } from '@/lib/api/client';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { formatCost } from '@/lib/utils/cost';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 
 interface CategoryItem {
   categoryId: number;
@@ -23,6 +24,7 @@ interface CategoryItem {
 }
 
 const currencyFormatter = new Intl.NumberFormat('vi-VN');
+const MAX_PRICE_BOOK_PRICE = MAX_UNIT_PRICE; // 10^12 — mốc đơn giá tối đa dùng chung
 
 /** Khóa dòng: hàng = productId; đơn vị quy đổi (cùng productId) = "productId:mãĐơnVị" */
 const rowIdOf = (r: PriceBookMatrixItem): string => (r.unitCode ? `${r.productId}:${r.unitCode}` : String(r.productId));
@@ -55,6 +57,23 @@ export default function PriceBooksClient() {
   const [editedPrices, setEditedPrices] = useState<Record<string, number>>({});
   const [savingPrices, setSavingPrices] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
+
+  // Chặn ký tự ngay lúc gõ khi vượt MAX_UNIT_PRICE cho ô giá trên lưới: mỗi ô là 1 input riêng
+  // theo editKey (`${productId}_${priceBookId}`), nên dùng Map ref thay vì useRef cố định.
+  const priceInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
+  const pricePendingCaret = useRef<Map<string, number>>(new Map());
+  useLayoutEffect(() => {
+    if (pricePendingCaret.current.size === 0) return;
+    pricePendingCaret.current.forEach((digits, key) => {
+      const el = priceInputRefs.current.get(key);
+      if (!el) return;
+      const val = editedPrices[key] ?? 0;
+      const formatted = val ? currencyFormatter.format(val) : '0';
+      const pos = indexAfterNDigits(formatted, digits);
+      el.setSelectionRange(pos, pos);
+    });
+    pricePendingCaret.current.clear();
+  }, [editedPrices]);
 
   // Modals
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
@@ -168,6 +187,17 @@ export default function PriceBooksClient() {
     const keys = Object.keys(editedPrices);
     if (keys.length === 0) return;
 
+    for (const k of keys) {
+      const price = editedPrices[k];
+      if (!Number.isFinite(price) || price < 0 || price > MAX_PRICE_BOOK_PRICE) {
+        api.warning({
+          title: 'Đơn giá không hợp lệ',
+          description: `Đơn giá phải từ 0 đến ${MAX_PRICE_BOOK_PRICE.toLocaleString('vi-VN')} đ.`,
+        });
+        return;
+      }
+    }
+
     setSavingPrices(true);
     try {
       // Group by priceBookId
@@ -225,10 +255,10 @@ export default function PriceBooksClient() {
 
       setEditedPrices({});
       loadMatrix();
-    } catch {
+    } catch (err: unknown) {
       api.error({
         title: 'Lỗi lưu giá',
-        description: 'Không thể lưu các thay đổi giá. Vui lòng thử lại.',
+        description: err instanceof Error && err.message ? err.message : 'Không thể lưu các thay đổi giá. Vui lòng thử lại.',
       });
     } finally {
       setSavingPrices(false);
@@ -514,6 +544,7 @@ export default function PriceBooksClient() {
           const isEdited = editKey in editedPrices;
           const currentVal = isEdited ? editedPrices[editKey] : (record.prices[bookId] ?? 0);
           const isLoss = !isDefaultBook && record.costPrice > 0 && currentVal > 0 && currentVal < record.costPrice;
+          const isOverLimit = currentVal > MAX_PRICE_BOOK_PRICE;
           const isPopoverOpen = formulaPopoverCell?.productId === record.productId && formulaPopoverCell?.bookId === bookId;
           const isFocused = focusedCell === editKey;
 
@@ -586,20 +617,38 @@ export default function PriceBooksClient() {
                   }
                 >
                   <input
+                    ref={el => {
+                      if (el) priceInputRefs.current.set(editKey, el);
+                      else priceInputRefs.current.delete(editKey);
+                    }}
                     type="text"
                     value={currentVal ? currencyFormatter.format(currentVal) : '0'}
                     onFocus={() => setFocusedCell(editKey)}
                     onBlur={() => setTimeout(() => setFocusedCell(prev => prev === editKey ? null : prev), 250)}
-                    onChange={e => handlePriceChange(rowId, bookId, e.target.value)}
+                    onChange={e => {
+                      // Chặn ký tự ngay lúc gõ nếu vượt mốc đơn giá 10^12
+                      const result = guardUnitPriceKeystroke(e.target, currentVal, MAX_UNIT_PRICE_DIGITS);
+                      if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
+                      pricePendingCaret.current.set(editKey, result.digitsBeforeCaret);
+                      handlePriceChange(rowId, bookId, result.numericValue.toString());
+                    }}
                     className={`h-8 w-full rounded border px-2.5 text-right text-xs font-semibold outline-none transition ${
-                      isLoss
+                      isOverLimit
+                        ? 'border-rose-500 bg-rose-50 text-rose-700 font-bold ring-1 ring-rose-400 focus:border-rose-600 focus:ring-rose-300'
+                        : isLoss
                         ? 'border-rose-400 bg-rose-50 text-rose-600 font-bold ring-1 ring-rose-300 focus:border-rose-500 focus:ring-rose-200'
                         : isEdited
                         ? 'border-emerald-500 bg-emerald-50/50 text-emerald-800 ring-1 ring-emerald-300'
                         : 'border-slate-300 bg-white text-slate-800 focus:border-[#0071BA] focus:ring-1 focus:ring-blue-100 hover:border-slate-400'
                     }`}
                     placeholder="0"
-                    title={isLoss ? `Cảnh báo bán lỗ: Giá bán (${currencyFormatter.format(currentVal)} ₫) thấp hơn giá vốn (${currencyFormatter.format(record.costPrice)} ₫)` : undefined}
+                    title={
+                      isOverLimit
+                        ? `Đơn giá không được vượt quá ${MAX_PRICE_BOOK_PRICE.toLocaleString('vi-VN')} đ.`
+                        : isLoss
+                        ? `Cảnh báo bán lỗ: Giá bán (${currencyFormatter.format(currentVal)} ₫) thấp hơn giá vốn (${currencyFormatter.format(record.costPrice)} ₫)`
+                        : undefined
+                    }
                   />
                 </Tooltip>
               </div>

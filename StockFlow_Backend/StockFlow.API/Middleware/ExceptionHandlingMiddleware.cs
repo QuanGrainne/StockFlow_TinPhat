@@ -55,6 +55,20 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                 message = "Tồn kho vừa được người khác cập nhật, vui lòng thử lại."
             }));
         }
+        catch (Exception ex) when (ex is OverflowException ||
+                                   (ex is Microsoft.EntityFrameworkCore.DbUpdateException dbEx &&
+                                    dbEx.InnerException is Npgsql.PostgresException { SqlState: "22003" }))
+        {
+            logger.LogWarning(ex, "Numeric overflow on {Path}", context.Request.Path);
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                status = 400,
+                code = "VALUE_OUT_OF_RANGE",
+                message = "Giá trị số hoặc số tiền vượt quá giới hạn tối đa cho phép của hệ thống."
+            }));
+        }
         catch (Exception ex)
         {
             logger.LogError(ex, "Unhandled exception on {Path}", context.Request.Path);

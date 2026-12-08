@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Application.Features.Production.Helpers;
 using StockFlow.Domain.Entities;
@@ -31,11 +32,13 @@ public class CreateFinishedGoodsReceiptCommandValidator : AbstractValidator<Crea
         RuleFor(x => x.Request.AcceptedQuantity)
             .GreaterThan(0).WithMessage("Số lượng đạt phải lớn hơn 0.")
             .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-            .WithMessage("Số lượng đạt có tối đa 2 chữ số thập phân.");
+            .WithMessage("Số lượng đạt có tối đa 2 chữ số thập phân.")
+            .MustBeValidQuantity();
         RuleFor(x => x.Request.DefectQuantity)
             .GreaterThanOrEqualTo(0).WithMessage("Số lượng lỗi không được âm.")
             .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-            .WithMessage("Số lượng lỗi có tối đa 2 chữ số thập phân.");
+            .WithMessage("Số lượng lỗi có tối đa 2 chữ số thập phân.")
+            .MustBeValidQuantity();
         RuleFor(x => x.Request.LotNumber)
             .NotEmpty().WithMessage("Vui lòng nhập số lô thành phẩm.")
             .MaximumLength(50).WithMessage("Số lô tối đa 50 ký tự.");

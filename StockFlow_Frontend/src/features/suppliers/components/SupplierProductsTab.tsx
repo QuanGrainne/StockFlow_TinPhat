@@ -7,6 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Search, Star, Trash2 } from 'lucide-react';
 import { productService, type BackendProduct } from '@/features/products/services/productService';
 import { NumberInput } from '@/components/inputs/NumberInput';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS } from '@/lib/utils/money';
 
 /** Một dòng đang sửa trên form */
 export interface SupplierProductRow {
@@ -188,6 +189,9 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
                   <td className="px-2 py-1.5">
                     <NumberInput
                       value={r.quotedPrice}
+                      max={MAX_UNIT_PRICE}
+                      blockOnExceed
+                      maxDigits={MAX_UNIT_PRICE_DIGITS}
                       onChange={(v) => update(r.productId, { quotedPrice: v })}
                       className={`w-full ${r.quotedPrice <= 0 ? '!border-[#fb2c36]' : ''}`}
                     />

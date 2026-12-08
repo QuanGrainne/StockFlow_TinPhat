@@ -17,8 +17,9 @@ import { salesReturnService } from '@/features/sales-returns/services/salesRetur
 import { posService } from '../services/posService';
 import type { PosCustomer } from '../types';
 import type { PayMethod, PosLine, PosTab } from '../utils/posTabs';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const fmt = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const fmt = (n: number) => formatMoneyDisplay(n || 0);
 const parseNum = (s: string) => Number(s.replace(/[^\d]/g, '')) || 0;
 const PAY_METHODS: { value: PayMethod; label: string }[] = [
   { value: 'CASH', label: 'Tiền mặt' },

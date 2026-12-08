@@ -6,6 +6,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Transfers.DTOs;
 using StockFlow.Application.Features.Transfers.Helpers;
 using StockFlow.Application.Features.Transfers.Queries;
@@ -77,6 +78,11 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
                 {
                     return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận không được âm.");
                 }
+                if (reqItem.ReceivedQuantity > MoneyValidationConstants.MaxQuantity)
+                {
+                    return Result.Failure<TransferDetailDto>(
+                        $"Hàng {label}: số lượng nhận không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
+                }
                 if (reqItem.ReceivedQuantity > sent)
                 {
                     return Result.Failure<TransferDetailDto>(
@@ -125,6 +131,11 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
             var product = products[item.ProductId];
             var unitCost = item.UnitCost
                 ?? (await TransferStockOps.WarehouseStockAsync(_context, transfer.SourceWarehouseId, product, cancellationToken)).UnitCost;
+            if (unitCost > MoneyValidationConstants.MaxUnitPrice)
+            {
+                return Result.Failure<TransferDetailDto>(
+                    $"Giá vốn của hàng {product.ProductCode} vượt quá giới hạn tối đa cho phép ({MoneyValidationConstants.MaxUnitPrice:N0} đ).");
+            }
             item.UnitCost = unitCost;
 
             await TransferStockOps.InboundAsync(

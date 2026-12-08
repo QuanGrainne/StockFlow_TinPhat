@@ -20,6 +20,7 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { disposalService } from '@/features/disposals/services/disposalService';
 import type { SaveDisposalPayload } from '@/features/disposals/types';
 import { formatCost } from '@/lib/utils/cost';
+import { digitStringExceeds, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
 
 /** Trạng thái gửi khi lưu phiếu: Lưu tạm hoặc Hoàn thành */
 type SaveStatus = SaveDisposalPayload['status'];
@@ -42,7 +43,7 @@ interface Row {
 // Xóa | STT | Ảnh | Mã hàng | Tên hàng | ĐVT | Tồn kho | SL hủy | Giá vốn | Giá trị hủy
 const GRID = '36px 44px 48px 120px minmax(200px,1fr) 80px 100px 120px 110px 130px';
 const MIN_WIDTH = 36 + 44 + 48 + 120 + 200 + 80 + 100 + 120 + 110 + 130 + 24;
-const money = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const money = { format: (n: number) => formatMoneyDisplay(n || 0) };
 const qtyFmt = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 
 function readUserName(): string {
@@ -271,6 +272,29 @@ export default function CreateDisposalScreen() {
     setRows((prev) => prev.map((r) => (r.productId === productId ? { ...r, quantity: clean === '' ? null : Number(clean) } : r)));
   };
 
+  /**
+   * Chặn ngay ký tự khiến SL vượt mốc 10^12. Ô này cho nhập phần thập phân nên chỉ kiểm phần nguyên
+   * (trước dấu chấm) — không strip dấu chấm để người dùng đang gõ số lẻ không bị mất.
+   * Trả về true nếu đã chặn (gọi viên không cập nhật state).
+   */
+  const blockQuantityOverMax = (input: HTMLInputElement, previousQuantity: number | null): boolean => {
+    const caret = input.selectionStart ?? input.value.length;
+    const cleaned = input.value.replace(/[^\d.]/g, '');
+    const intPart = cleaned.split('.')[0].replace(/^0+(?=\d)/, '') || '0';
+    if (!digitStringExceeds(intPart, MAX_QUANTITY_DIGITS)) return false;
+
+    input.value = previousQuantity === null ? '' : String(previousQuantity);
+    const revertCaret = Math.max(0, caret - 1);
+    requestAnimationFrame(() => {
+      try {
+        input.setSelectionRange(revertCaret, revertCaret);
+      } catch {
+        /* input có thể đã unmount */
+      }
+    });
+    return true;
+  };
+
   const totalQty = rows.reduce((s, r) => s + (r.quantity ?? 0), 0);
   const totalValue = rows.reduce((s, r) => s + Math.round((r.quantity ?? 0) * r.unitCost), 0);
 
@@ -287,6 +311,14 @@ export default function CreateDisposalScreen() {
     const noQty = rows.find((r) => !r.quantity || r.quantity <= 0);
     if (noQty) {
       showToast('Số lượng hủy phải lớn hơn 0.', 'error');
+      return false;
+    }
+    const overMaxQty = rows.find((r) => (r.quantity ?? 0) > MAX_QUANTITY);
+    if (overMaxQty) {
+      showToast(
+        `Số lượng hủy của ${overMaxQty.productCode} không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`,
+        'error'
+      );
       return false;
     }
     if (dateValue && dateValue > toInputValue(new Date())) {
@@ -523,7 +555,10 @@ export default function CreateDisposalScreen() {
                           type="text"
                           inputMode="decimal"
                           value={r.quantity === null ? '' : String(r.quantity)}
-                          onChange={(e) => updateQuantity(r.productId, e.target.value)}
+                          onChange={(e) => {
+                            if (blockQuantityOverMax(e.target, r.quantity)) return;
+                            updateQuantity(r.productId, e.target.value);
+                          }}
                           placeholder="Nhập SL"
                           title={over ? `Vượt tồn kho (${qtyFmt(r.stock)})` : undefined}
                           className={`w-24 h-7 px-2 text-right rounded-[6px] border focus:outline-none ${

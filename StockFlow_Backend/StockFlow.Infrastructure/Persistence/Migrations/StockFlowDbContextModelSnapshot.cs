@@ -367,8 +367,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("conversion_rate");
 
                     b.Property<decimal>("DiscountAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_amount");
 
                     b.Property<string>("DiscountType")
@@ -378,13 +378,13 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("discount_type");
 
                     b.Property<decimal>("DiscountValue")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_value");
 
                     b.Property<decimal>("LineTotal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("line_total");
 
                     b.Property<int>("OrderId")
@@ -1082,18 +1082,18 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_warehouse_id");
 
                     b.Property<decimal?>("CreditLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("credit_limit");
 
                     b.Property<decimal?>("CurrentDebt")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("current_debt");
 
                     b.Property<decimal?>("CurrentPayable")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("current_payable");
 
                     b.Property<int?>("DefaultLeadTimeDays")
@@ -1199,8 +1199,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("allow_debt_over_limit");
 
                     b.Property<decimal>("DebtAmountThreshold")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("debt_amount_threshold");
 
                     b.Property<string>("DebtDaysFrom")
@@ -1214,8 +1214,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("debt_days_threshold");
 
                     b.Property<decimal>("DefaultCreditLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("default_credit_limit");
 
                     b.Property<bool>("EnableDebtAmountWarning")
@@ -1378,8 +1378,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("formula_unit");
 
                     b.Property<decimal?>("FormulaValue")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("formula_value");
 
                     b.Property<bool>("IsActive")
@@ -1990,13 +1990,13 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("changed_by");
 
                     b.Property<decimal>("NewLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("new_limit");
 
                     b.Property<decimal>("OldLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("old_limit");
 
                     b.Property<int>("PartnerId")
@@ -2058,13 +2058,13 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("approved_by");
 
                     b.Property<decimal?>("ApprovedLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("approved_limit");
 
                     b.Property<decimal?>("CurrentLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("current_limit");
 
                     b.Property<int>("PartnerId")
@@ -2090,8 +2090,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("requested_by");
 
                     b.Property<decimal?>("RequestedLimit")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("requested_limit");
 
                     b.Property<int?>("SalesOrderId")
@@ -2132,8 +2132,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("TxId"));
 
                     b.Property<decimal?>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("amount");
 
                     b.Property<int>("CreatedBy")
@@ -2302,8 +2302,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("GrId"));
 
                     b.Property<decimal?>("DiscountAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_amount");
 
                     b.Property<string>("ExternalPoNumber")
@@ -2659,14 +2659,14 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("DepositAmount")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("deposit_amount");
 
                     b.Property<decimal>("DiscountAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_amount");
 
                     b.Property<string>("DiscountType")
@@ -2676,8 +2676,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("discount_type");
 
                     b.Property<decimal>("DiscountValue")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_value");
 
                     b.Property<string>("Notes")
@@ -2703,13 +2703,13 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("order_type");
 
                     b.Property<decimal?>("OutstandingAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("outstanding_amount");
 
                     b.Property<decimal?>("PaidAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("paid_amount");
 
                     b.Property<int>("PartnerId")
@@ -2727,13 +2727,13 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("status");
 
                     b.Property<decimal>("SubTotal")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("sub_total");
 
                     b.Property<decimal?>("TotalAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("total_amount");
 
                     b.Property<DateTime?>("UpdatedAt")
@@ -2795,8 +2795,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("account_number");
 
                     b.Property<decimal>("Amount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("amount");
 
                     b.Property<string>("Bin")
@@ -2837,8 +2837,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("order_code");
 
                     b.Property<decimal?>("PaidAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("paid_amount");
 
                     b.Property<DateTime?>("PaidAt")
@@ -3234,8 +3234,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_by");
 
                     b.Property<decimal>("DiscountAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_amount");
 
                     b.Property<DateOnly?>("ExpectedDate")
@@ -3270,8 +3270,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("status");
 
                     b.Property<decimal>("TotalAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("total_amount");
 
                     b.Property<DateTime?>("UpdatedAt")
@@ -3327,8 +3327,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("created_by");
 
                     b.Property<decimal?>("DiscountAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("discount_amount");
 
                     b.Property<int?>("GrId")
@@ -3350,8 +3350,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("payment_method");
 
                     b.Property<decimal?>("RefundAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("refund_amount");
 
                     b.Property<string>("ReturnCode")
@@ -3377,8 +3377,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("status");
 
                     b.Property<decimal?>("TotalAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasColumnName("total_amount");
 
                     b.Property<int>("WarehouseId")
@@ -3417,8 +3417,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("DiscountAmount")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("discount_amount");
 
@@ -3438,8 +3438,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("RefundAmount")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("refund_amount");
 
@@ -3454,8 +3454,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("ReturnFee")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("return_fee");
 
@@ -3470,15 +3470,15 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
                     b.Property<decimal>("TotalAmount")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("total_amount");
 
                     b.Property<decimal>("TotalGoodsAmount")
                         .ValueGeneratedOnAdd()
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(27, 2)
+                        .HasColumnType("numeric(27,2)")
                         .HasDefaultValue(0m)
                         .HasColumnName("total_goods_amount");
 

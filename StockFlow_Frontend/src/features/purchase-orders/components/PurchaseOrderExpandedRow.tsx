@@ -14,8 +14,9 @@ import { purchaseOrderService } from '../services/purchaseOrderService';
 import type { PurchaseOrderDetail, PurchaseOrderItem } from '../types';
 import { printPurchaseOrder } from '../utils/printPurchaseOrder';
 import { exportPurchaseOrderDetailToXLSX, PO_STATUS } from '../utils/purchaseOrderUtils';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const fmt = (v: number) => Math.round(v || 0).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v || 0);
 const qty = (v: number) => (v || 0).toLocaleString('vi-VN');
 
 const RECEIPT_STATUS: Record<string, { label: string; cls: string }> = {

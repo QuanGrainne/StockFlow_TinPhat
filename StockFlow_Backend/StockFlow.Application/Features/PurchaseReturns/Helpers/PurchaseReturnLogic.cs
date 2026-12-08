@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseReturns.DTOs;
 using StockFlow.Application.Features.Purchases.Helpers;
 using StockFlow.Domain.Entities;
@@ -104,13 +105,15 @@ public static class PurchaseReturnLogic
             return Result.Failure<Prepared>("Phiếu trả hàng nhập phải có ít nhất 1 mặt hàng.");
         if (req.Items.Any(i => i.Quantity <= 0))
             return Result.Failure<Prepared>("Số lượng trả của mỗi mặt hàng phải lớn hơn 0.");
+        if (req.Items.Any(i => i.Quantity > MoneyValidationConstants.MaxQuantity))
+            return Result.Failure<Prepared>($"Số lượng trả của mỗi mặt hàng không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
         if (req.Items.Any(i => i.ReturnPrice < 0))
             return Result.Failure<Prepared>("Giá trả lại không được âm.");
         // Số quá lớn (vô lý / tràn cột tiền) → báo rõ thay vì lỗi máy chủ
-        if (req.Items.Any(i => i.Quantity > QuantityLimits.MaxLineQuantity))
-            return Result.Failure<Prepared>($"Số lượng trả: {QuantityLimits.TooLargeMessage}");
-        if (!MoneyLimits.TotalIsWithin(req.Items.Select(i => (i.Quantity, i.ReturnPrice))))
-            return Result.Failure<Prepared>(MoneyLimits.TotalTooLargeMessage("phiếu trả hàng nhập"));
+        if (req.Items.Any(i => i.Quantity > MoneyValidationConstants.MaxQuantity))
+            return Result.Failure<Prepared>($"Số lượng trả không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
+        if (req.Items.Any(i => i.ReturnPrice > MoneyValidationConstants.MaxUnitPrice))
+            return Result.Failure<Prepared>($"Giá trả lại không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} đ.");
 
         var returnType = NormalizeType(req.ReturnType);
         var isDefect = returnType == TypeDefect;
@@ -226,6 +229,8 @@ public static class PurchaseReturnLogic
         }
 
         var goods = GoodsTotal(items);
+        if (goods > MoneyValidationConstants.MaxAggregateAmount)
+            return Result.Failure<Prepared>($"Tổng tiền hàng trả vượt quá giới hạn tối đa cho phép ({MoneyValidationConstants.MaxAggregateAmount:N0} đ).");
         var discount = Math.Clamp(Math.Round(req.DiscountAmount, 0, MidpointRounding.AwayFromZero), 0, goods);
         var total = goods - discount;
         var status = Is(req.Status, Completed) ? Completed : Draft;

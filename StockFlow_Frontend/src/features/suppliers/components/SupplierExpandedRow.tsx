@@ -17,6 +17,7 @@ import { exportSupplierLedgerToXLSX, exportSupplierReceiptsToXLSX } from '../uti
 import { formatDateOnlyVN, formatDateTimeVN } from '@/lib/utils/date';
 import { DocumentCodeLink } from '@/components/links/EntityLinks';
 import { toLinkDate } from '@/lib/navigation/documentLink';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 interface SupplierExpandedRowProps {
   supplier: Supplier;
@@ -46,7 +47,7 @@ const LEDGER_FILTER_OPTIONS: { value: LedgerFilter; label: string }[] = [
 /** Số chứng từ mỗi trang ở sổ Nợ cần trả */
 const LEDGER_PAGE_SIZE = 10;
 
-const currencyFormatter = new Intl.NumberFormat('vi-VN');
+const currencyFormatter = { format: (n: number) => formatMoneyDisplay(n || 0) };
 
 // Trạng thái phiếu nhập — cùng bảng màu badge với phiếu Chuyển hàng
 const RECEIPT_STATUS: Record<string, { label: string; cls: string }> = {

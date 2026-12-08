@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Application.Features.Production.Helpers;
 using StockFlow.Domain.Entities;
@@ -43,11 +44,13 @@ public class ApproveProductionOrderCommandValidator : AbstractValidator<ApproveP
             line.RuleFor(l => l.AcceptedQuantity)
                 .GreaterThanOrEqualTo(0).WithMessage("Số lượng đạt không được âm.")
                 .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng đạt có tối đa 2 chữ số thập phân.");
+                .WithMessage("Số lượng đạt có tối đa 2 chữ số thập phân.")
+                .MustBeValidQuantity();
             line.RuleFor(l => l.DefectQuantity)
                 .GreaterThanOrEqualTo(0).WithMessage("Số lượng lỗi không được âm.")
                 .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng lỗi có tối đa 2 chữ số thập phân.");
+                .WithMessage("Số lượng lỗi có tối đa 2 chữ số thập phân.")
+                .MustBeValidQuantity();
             line.RuleFor(l => l.DefectReason)
                 .NotEmpty().When(l => l.DefectQuantity > 0).WithMessage("Vui lòng nhập lý do lỗi.")
                 .MaximumLength(500).WithMessage("Lý do lỗi tối đa 500 ký tự.");

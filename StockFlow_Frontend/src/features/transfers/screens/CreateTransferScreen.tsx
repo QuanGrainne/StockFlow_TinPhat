@@ -37,13 +37,14 @@ import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
+import { formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
 
 // Bố cục cột bảng hàng hóa (cùng kiểu màn Nhập hàng): Xóa | STT | Ảnh | Mã | Tên | ĐVT | Tồn kho | Tồn kho nhận | SL | Giá | Thành tiền
 /** Tiền tố mã khi sao chép phiếu (giống phiếu nhập / kiểm kho) — khi lưu hệ thống tự sinh mã mới */
 const COPY_CODE_PREFIX = 'Copy_';
 
-const TRANSFER_GRID ='36px 44px 48px 110px minmax(170px,1fr) 70px 90px 110px 90px 110px 110px';
-const TRANSFER_TABLE_MIN_WIDTH = 36 + 44 + 48 + 110 + 170 + 70 + 90 + 110 + 90 + 110 + 110 + 24;
+const TRANSFER_GRID ='36px 44px 48px 110px minmax(170px,1fr) 70px 90px 110px 150px 150px 180px';
+const TRANSFER_TABLE_MIN_WIDTH = 36 + 44 + 48 + 110 + 170 + 70 + 90 + 110 + 150 + 150 + 180 + 24;
 
 interface CreateItemRow {
   productId: number;
@@ -655,6 +656,14 @@ export default function CreateTransferScreen() {
       showToast('Số lượng chuyển của sản phẩm phải lớn hơn 0!', 'warning');
       return false;
     }
+    if (items.some((it) => it.transferQuantity > MAX_QUANTITY)) {
+      showToast(`Số lượng chuyển không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}!`, 'warning');
+      return false;
+    }
+    if (items.some((it) => it.transferPrice > MAX_UNIT_PRICE)) {
+      showToast(`Giá chuyển không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ!`, 'warning');
+      return false;
+    }
     return true;
   };
 
@@ -1192,6 +1201,9 @@ export default function CreateTransferScreen() {
                       <div className="px-1">
                         <NumberInput
                           value={row.transferQuantity}
+                          max={MAX_QUANTITY}
+                          blockOnExceed
+                          maxDigits={MAX_QUANTITY_DIGITS}
                           onChange={(v) => handleUpdateQuantity(row.productId, v)}
                           className="w-full"
                         />
@@ -1201,6 +1213,8 @@ export default function CreateTransferScreen() {
                       <div className="px-1">
                         <NumberInput
                           value={row.transferPrice}
+                          max={MAX_UNIT_PRICE}
+                          blockOnExceed
                           onChange={(v) => handleUpdatePrice(row.productId, v)}
                           className="w-full"
                         />
@@ -1209,7 +1223,7 @@ export default function CreateTransferScreen() {
                       {/* Thành tiền */}
                       <div className="px-1">
                         <div className="h-8 px-2.5 flex items-center justify-end rounded-[8px] border border-slate-300 bg-white text-[#15171a]">
-                          {Math.round(row.lineTotal).toLocaleString('vi-VN')}
+                          {formatMoneyDisplay(row.lineTotal)}
                         </div>
                       </div>
                     </div>

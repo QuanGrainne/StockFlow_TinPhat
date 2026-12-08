@@ -10,6 +10,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { customerService } from '../services/customerService';
 import type { BatchCreditLimitResult, CreditLimitBatchMode, Customer } from '../types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 interface Props {
   open: boolean;
@@ -19,7 +20,7 @@ interface Props {
   onSaved: (result: BatchCreditLimitResult) => void;
 }
 
-const fmt = new Intl.NumberFormat('vi-VN');
+const fmt = { format: (n: number) => formatMoneyDisplay(n || 0) };
 const digitsOnly = (v: string) => v.replace(/\D/g, '');
 const MAX_LIMIT = 999_999_999_999;
 

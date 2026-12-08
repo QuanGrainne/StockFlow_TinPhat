@@ -2,8 +2,9 @@
 // Định dạng số liệu và kỳ báo cáo (AI_CODING_RULES.md §5.12)
 
 import type { ReportFilter } from '../types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const currencyFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const currencyFormatter = { format: (n: number) => formatMoneyDisplay(n || 0) };
 const quantityFormatter = new Intl.NumberFormat('vi-VN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
 
 /** Số tiền VND, giữ cả số 0 và số âm (báo cáo cần thấy 0 ₫) */

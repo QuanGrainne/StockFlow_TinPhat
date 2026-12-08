@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseOrders.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Domain.Entities;
@@ -45,7 +46,8 @@ public class PurchaseOrderCommandHandler :
     private static string? ValidateDeposit(decimal paid, decimal alreadyPaid, string status, decimal total)
     {
         if (paid < 0) return "Tiền trả nhà cung cấp không được âm.";
-        if (!MoneyLimits.IsWithin(paid)) return $"Tiền trả nhà cung cấp vượt quá giới hạn {MoneyLimits.MaxAmountText}.";
+        if (paid > MoneyValidationConstants.MaxPaymentAmount)
+            return $"Tiền trả nhà cung cấp không được vượt quá {MoneyValidationConstants.MaxPaymentAmount:N0} đ.";
         if (status != PurchaseOrderHelper.Ordered && (paid > 0 || alreadyPaid > 0))
             return alreadyPaid > 0
                 ? "Phiếu đã trả trước cho nhà cung cấp, không chuyển về phiếu tạm được."
@@ -117,6 +119,9 @@ public class PurchaseOrderCommandHandler :
         if (expectedError != null) return Result.Failure<int>(expectedError);
 
         var (discount, total) = PurchaseOrderHelper.ComputeTotal(req.Items, req.DiscountAmount);
+        var totalLimitError = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.ValidateTotalAmount(total + discount, total);
+        if (totalLimitError != null) return Result.Failure<int>(totalLimitError);
+
         var status = NormalizeStatus(req.Status);
         var depositError = ValidateDeposit(req.PaidAmount, 0, status, total);
         if (depositError != null) return Result.Failure<int>(depositError);
@@ -192,6 +197,9 @@ public class PurchaseOrderCommandHandler :
         if (expectedError != null) return Result.Failure<int>(expectedError);
 
         var (discount, total) = PurchaseOrderHelper.ComputeTotal(req.Items, req.DiscountAmount);
+        var totalLimitError = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.ValidateTotalAmount(total + discount, total);
+        if (totalLimitError != null) return Result.Failure<int>(totalLimitError);
+
         var status = NormalizeStatus(req.Status);
         // Phiếu chưa có phiếu nhập nên toàn bộ tiền trả trước còn nằm trên phiếu đặt
         var alreadyPaid = await PurchaseOrderDeposit.RemainingAsync(_context, po.PoId, ct);
@@ -337,6 +345,8 @@ public class PurchaseOrderCommandHandler :
             .ToList();
 
         var (discount, total) = PurchaseOrderHelper.ComputeTotal(items, sources.Sum(p => p.DiscountAmount));
+        var totalLimitError = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.ValidateTotalAmount(total + discount, total);
+        if (totalLimitError != null) return Result.Failure<int>(totalLimitError);
         var userNotes = sources.Select(p => p.Notes).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
         var notes = userNotes.Count == 0 ? null : string.Join("; ", userNotes);
         if (notes is { Length: > 500 }) notes = notes[..500];

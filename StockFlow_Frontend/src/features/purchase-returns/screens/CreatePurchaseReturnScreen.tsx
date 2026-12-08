@@ -36,6 +36,7 @@ import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
+import { MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
 
 interface ReturnRow {
   /** Khóa dòng: gr-<grItemId> (theo phiếu nhập) hoặc p-<productId> (trả tự do) */
@@ -63,7 +64,7 @@ interface SelectedPartner {
   currentPayable: number;
 }
 
-const formatVnd = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
 
 const lineTotal = (r: ReturnRow) => Math.round(r.quantity * r.returnPrice);
 
@@ -470,8 +471,8 @@ export default function CreatePurchaseReturnScreen() {
 
   // Trả hàng lỗi: bỏ cột Giá trả lại / Thành tiền (không tính tiền)
   const gridTemplate = isDefect
-    ? '36px 44px 48px 110px minmax(180px,1fr) 70px 120px 110px'
-    : '36px 44px 48px 110px minmax(180px,1fr) 70px 120px 110px 120px 120px';
+    ? '36px 44px 48px 110px minmax(180px,1fr) 70px 150px 150px'
+    : '36px 44px 48px 110px minmax(180px,1fr) 70px 150px 150px 150px 180px';
 
   return (
     <div className="flex flex-col h-[calc(100vh-56px)] bg-transparent text-[13px] text-[#15171a] select-none overflow-hidden font-sans">
@@ -714,7 +715,14 @@ export default function CreatePurchaseReturnScreen() {
                     </div>
                     <div className="pl-2 pt-1.5 text-[#0070f4]">{row.unitName}</div>
                     <div className="px-1">
-                      <NumberInput value={row.quantity} onChange={(v) => setQuantity(row, v)} className="w-full" />
+                      <NumberInput
+                        value={row.quantity}
+                        max={MAX_QUANTITY}
+                        blockOnExceed
+                        maxDigits={MAX_QUANTITY_DIGITS}
+                        onChange={(v) => setQuantity(row, v)}
+                        className="w-full"
+                      />
                       {row.maxQty !== undefined && (
                         <div className="text-right text-[12px] text-[#677484] mt-0.5 pr-1">
                           /{row.maxQty.toLocaleString('vi-VN')}
@@ -726,6 +734,8 @@ export default function CreatePurchaseReturnScreen() {
                       <div className="px-1">
                         <NumberInput
                           value={row.returnPrice}
+                          max={MAX_UNIT_PRICE}
+                          blockOnExceed
                           onChange={(v) => updateRow(row.key, { returnPrice: Math.max(0, v) })}
                           className="w-full"
                         />
@@ -953,6 +963,8 @@ export default function CreatePurchaseReturnScreen() {
                   <span className="shrink-0">Tiền nhà cung cấp trả</span>
                   <NumberInput
                     value={refundAmount}
+                    maxDigits={MAX_AGGREGATE_AMOUNT_DIGITS}
+                    errorMessage="Tiền NCC trả không được vượt quá 10^24 VNĐ."
                     onChange={(v) => setRefundAmount(Math.min(Math.max(0, v), supplierMustPay))}
                     className="w-44"
                   />
