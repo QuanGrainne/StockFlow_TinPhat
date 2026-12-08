@@ -1,4 +1,4 @@
-# 02 — Phân tích khoảng trống (Phase 2)
+ 02 — Phân tích khoảng trống (Phase 2)
 
 Phân loại dựa trên logic nghiệp vụ đã đọc trong code (file 01), không dựa trên việc bảng có tồn tại hay không.
 

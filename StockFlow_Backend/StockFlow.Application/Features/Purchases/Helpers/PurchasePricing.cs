@@ -1,3 +1,4 @@
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Purchases.DTOs;
 
 namespace StockFlow.Application.Features.Purchases.Helpers;
@@ -11,9 +12,49 @@ namespace StockFlow.Application.Features.Purchases.Helpers;
 /// </summary>
 public static class PurchasePricing
 {
+    /// <summary>Giới hạn SL — 10^12 (xem MoneyValidationConstants.MaxQuantity).</summary>
+    public const decimal MaxQuantity = MoneyValidationConstants.MaxQuantity;
+
+    /// <summary>Giới hạn đơn giá nhập — 10^12 (xem MoneyValidationConstants.MaxUnitPrice).</summary>
+    public const decimal MaxUnitPrice = MoneyValidationConstants.MaxUnitPrice;
+
+    /// <summary>Giới hạn tổng tiền / giảm giá / công nợ — 10^24 (xem MoneyValidationConstants.MaxAggregateAmount).</summary>
+    public const decimal MaxMoneyAmount = MoneyValidationConstants.MaxAggregateAmount;
+
     public sealed record Line(CreatePurchaseItemRequest Request, decimal EffectivePrice, decimal LandedCost);
 
     public sealed record Result(List<Line> Lines, decimal GoodsTotal, decimal DiscountApplied, decimal NetTotal);
+
+    public static string? ValidateLineLimits(int productId, decimal quantity, decimal defectQuantity, decimal unitPrice)
+    {
+        if (quantity > MaxQuantity || defectQuantity > MaxQuantity || quantity + defectQuantity > MaxQuantity)
+        {
+            return $"Số lượng của sản phẩm ID #{productId} không được vượt quá {MaxQuantity:N0}.";
+        }
+        if (unitPrice > MaxUnitPrice)
+        {
+            return $"Đơn giá nhập của sản phẩm ID #{productId} không được vượt quá {MaxUnitPrice:N0} đ.";
+        }
+        return null;
+    }
+
+    public static string? ValidateTotalAmount(decimal goodsTotal, decimal netTotal)
+    {
+        if (goodsTotal > MaxMoneyAmount || Math.Round(netTotal, 0, MidpointRounding.AwayFromZero) > MaxMoneyAmount)
+        {
+            return $"Tổng tiền phiếu vượt quá giới hạn tối đa cho phép ({MaxMoneyAmount:N0} đ).";
+        }
+        return null;
+    }
+
+    public static string? ValidatePayableIncrease(decimal? currentPayable, decimal debtDelta)
+    {
+        if (debtDelta > 0 && (currentPayable ?? 0) + debtDelta > MaxMoneyAmount)
+        {
+            return $"Công nợ nhà cung cấp sau giao dịch vượt quá giới hạn tối đa cho phép ({MaxMoneyAmount:N0} đ).";
+        }
+        return null;
+    }
 
     public static Result Compute(IEnumerable<CreatePurchaseItemRequest> items, decimal orderDiscount)
     {

@@ -8,10 +8,11 @@ import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { ArrowDownToLine, Loader2, X } from 'lucide-react';
 import { NumberInput } from '@/components/inputs/NumberInput';
+import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS, MAX_QUANTITY, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
 import { purchaseOrderService } from '../services/purchaseOrderService';
 import type { PurchaseOrderDetail } from '../types';
 
-const fmt = (v: number) => Math.round(v || 0).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v || 0);
 const qty = (v: number) => (v || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 const round2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -82,6 +83,18 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
     }
     if (active.some((l) => l.accepted <= 0)) {
       message.warning('Số lượng đạt phải lớn hơn 0. Mặt hàng lỗi toàn bộ thì để trống dòng và ghi chú lý do.');
+      return;
+    }
+    if (active.some((l) => l.accepted > MAX_QUANTITY || l.defect > MAX_QUANTITY || l.accepted + l.defect > MAX_QUANTITY)) {
+      message.warning(`Số lượng nhập mỗi mặt hàng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`);
+      return;
+    }
+    // Tổng tiền/aggregate dùng mốc 10^24 — so sánh bằng chuỗi chữ số, không qua Number để không mất độ chính xác
+    if (
+      digitStringExceeds(Math.round(goodsTotal).toString(), MAX_AGGREGATE_AMOUNT_DIGITS) ||
+      digitStringExceeds(Math.round(payable).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)
+    ) {
+      message.warning('Tổng tiền phiếu vượt quá giới hạn tối đa cho phép (10^24 đ).');
       return;
     }
     if (totalDefect > 0 && !notes.trim()) {
@@ -234,7 +247,15 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                     <option value="CASH">Tiền mặt</option>
                     <option value="BANK_TRANSFER">Chuyển khoản</option>
                   </select>
-                  <NumberInput value={paidAmount} onChange={(v) => setPaidAmount(Math.min(v, payable))} className="w-32" />
+                  <NumberInput
+                    value={paidAmount}
+                    max={MAX_PAYMENT_AMOUNT}
+                    blockOnExceed
+                    maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
+                    errorMessage={`Tiền trả NCC không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} đ.`}
+                    onChange={(v) => setPaidAmount(Math.min(v, payable))}
+                    className="w-32"
+                  />
                 </dd>
               </div>
               <div className="flex justify-between">

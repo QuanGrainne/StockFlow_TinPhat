@@ -8,7 +8,7 @@
 
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { message, Tooltip } from 'antd';
 import { FormHeaderUserBar } from '@/components/layout/FormHeaderUserBar';
@@ -50,6 +50,7 @@ import { permissionService } from '@/features/admin/services/permissionService';
 import { getStoredRole } from '@/lib/navigation/currentRole';
 import { getActiveWarehouse, getAuthorizedWarehouses, useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { tabSession } from '@/lib/auth/tabSession';
+import { MAX_UNIT_PRICE, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits, formatMoneyDisplay , formatMoneyFull } from '@/lib/utils/money';
 import { posService, type PosSaleRequest } from '../services/posService';
 import { ReturnTabView } from '../components/ReturnTabView';
 import { PickBookingDialog, PickInvoiceDialog } from '../components/PosPickerDialogs';
@@ -62,7 +63,7 @@ import { isOverCreditLimitError } from '@/features/credit-requests';
 import { salesReturnService } from '@/features/sales-returns/services/salesReturnService';
 import type { PosCustomer, PosPriceBook, PosProduct, PosSaleUnit } from '../types';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
-import { documentAmountError } from '@/lib/utils/money';
+import { documentAmountError, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import {
   newPosId as newId,
   nextTabNumber,
@@ -93,7 +94,7 @@ const PAY_METHODS: { value: PayMethod; label: string }[] = [
   { value: 'VIETQR', label: 'Chuyển khoản' },
 ];
 
-const fmt = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const fmt = (n: number) => formatMoneyDisplay(n || 0);
 /** Số lượng (tồn theo đơn vị quy đổi có thể lẻ, VD 79 hộp = 6,583 thùng) */
 const fmtQty = (n: number) => (n || 0).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 const parseNum = (s: string) => Number(s.replace(/[^\d]/g, '')) || 0;
@@ -146,25 +147,116 @@ function readStorage<T>(key: string, fallback: T): T {
 }
 
 // ─── Ô nhập tiền có dấu chấm nghìn ────────────────────────────────────────────
+// Không tự cắt giá trị khi vượt `max` — giữ giá trị thật người dùng gõ và báo lỗi nhỏ dưới ô
+// (để màn cha có thể chặn submit dựa trên giá trị đó), theo đúng quy tắc chống nhập tràn số.
+// `blockOnExceed` (dùng cho ô Đơn giá) chặn NGAY ký tự khiến giá trị vượt ngưỡng, không đợi blur/submit.
 function MoneyInput({
   value,
   onChange,
   className = '',
   autoFocus,
+  max,
+  errorMessage,
+  blockOnExceed = false,
 }: {
   value: number;
   onChange: (v: number) => void;
   className?: string;
   autoFocus?: boolean;
+  max?: number;
+  errorMessage?: string;
+  /** Chặn ký tự ngay lúc gõ nếu khiến giá trị vượt ngưỡng (chỉ dùng cho ô Đơn giá). Mặc định false. */
+  blockOnExceed?: boolean;
 }) {
+  const isOverMax = max !== undefined && Number.isFinite(value) && value > max;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCaretDigits = useRef<number | null>(null);
+  const maxDigits = max !== undefined ? Math.trunc(max).toString() : MAX_UNIT_PRICE_DIGITS;
+
+  useLayoutEffect(() => {
+    if (blockOnExceed && pendingCaretDigits.current !== null && inputRef.current) {
+      const formatted = value ? value.toLocaleString('vi-VN') : '0';
+      const pos = indexAfterNDigits(formatted, pendingCaretDigits.current);
+      inputRef.current.setSelectionRange(pos, pos);
+      pendingCaretDigits.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value]);
+
+  return (
+    <div className="flex-1 min-w-0">
+      <input
+        ref={inputRef}
+        inputMode="numeric"
+        autoFocus={autoFocus}
+        value={value ? value.toLocaleString('vi-VN') : '0'}
+        onChange={(e) => {
+          if (blockOnExceed) {
+            const result = guardUnitPriceKeystroke(e.target, value, maxDigits);
+            if (!result) return; // bị chặn, DOM đã tự khôi phục, không gọi onChange
+            pendingCaretDigits.current = result.digitsBeforeCaret;
+            onChange(result.numericValue);
+            return;
+          }
+          onChange(parseNum(e.target.value));
+        }}
+        onFocus={(e) => e.target.select()}
+        className={`w-full bg-transparent text-right border-b outline-none py-0.5 ${
+          isOverMax ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
+        } ${className}`}
+      />
+      {isOverMax && (
+        <div className="text-[11px] font-medium text-[#fb2c36] text-right">
+          {errorMessage ?? `Không được vượt quá ${max.toLocaleString('vi-VN')}`}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── Ô số lượng trong giỏ hàng: số TRƠN không dấu phân cách (giữ nguyên định dạng hiện có) ────
+// Chặn NGAY ký tự khiến giá trị vượt mốc số lượng tối đa (999.999.999), không đợi blur/submit —
+// dùng `guardUnitPriceKeystroke` với `formatValue: String` để khôi phục đúng số trơn (không chèn dấu chấm).
+function CartQtyInput({
+  value,
+  onChange,
+  overStock,
+  overMaxQty,
+  title,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  overStock: boolean;
+  overMaxQty: boolean;
+  title?: string;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pendingCaretDigits = useRef<number | null>(null);
+
+  useLayoutEffect(() => {
+    if (pendingCaretDigits.current !== null && inputRef.current) {
+      const pos = indexAfterNDigits(String(value), pendingCaretDigits.current);
+      inputRef.current.setSelectionRange(pos, pos);
+      pendingCaretDigits.current = null;
+    }
+  }, [value]);
+
   return (
     <input
+      ref={inputRef}
       inputMode="numeric"
-      autoFocus={autoFocus}
-      value={value ? value.toLocaleString('vi-VN') : '0'}
-      onChange={(e) => onChange(parseNum(e.target.value))}
+      value={value}
+      onChange={(e) => {
+        const result = guardUnitPriceKeystroke(e.target, value, MAX_QUANTITY_DIGITS, (v) => String(v));
+        if (!result) return; // bị chặn, DOM đã tự khôi phục số trơn cũ, không gọi onChange
+        pendingCaretDigits.current = result.digitsBeforeCaret;
+        onChange(result.numericValue);
+      }}
       onFocus={(e) => e.target.select()}
-      className={`w-full bg-transparent text-right border-b border-slate-300 focus:border-[#0070f4] outline-none py-0.5 ${className}`}
+      title={title}
+      className={`w-28 text-center bg-transparent border-b outline-none py-0.5 tabular-nums ${
+        overStock || overMaxQty ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
+      }`}
     />
   );
 }
@@ -218,7 +310,17 @@ function DiscountPopover({
     >
       <div className="flex items-center gap-3">
         <span className="w-24 shrink-0">{baseLabel}</span>
-        {editableBase ? <MoneyInput value={base} onChange={editableBase} /> : <span className="flex-1 text-right">{fmt(base)}</span>}
+        {editableBase ? (
+          <MoneyInput
+            value={base}
+            onChange={editableBase}
+            max={MAX_UNIT_PRICE}
+            blockOnExceed
+            errorMessage={`Đơn giá không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.`}
+          />
+        ) : (
+          <span className="flex-1 text-right">{fmt(base)}</span>
+        )}
       </div>
       <div className="flex items-center gap-3">
         <span className="w-24 shrink-0">Giảm giá</span>
@@ -761,7 +863,10 @@ export default function PosScreen() {
   const dueNow = due - depositApplied;
   // Đơn đặt hàng: khách trả trước mặc định 0; hóa đơn: mặc định trả đủ.
   // Đang sửa đơn đặt trong tab hóa đơn: ô này là tiền khách trả trước ghi vào đơn đặt khi lưu → mặc định 0.
-  const paid = tab.paid ?? (isBooking || isEditingBooking ? 0 : dueNow);
+  // Hóa đơn mặc định "trả đủ". Nếu số cần trả vượt mốc tiền thanh toán (10^12) thì KHÔNG tự điền —
+  // tự điền sẽ ra một giá trị không hợp lệ và báo lỗi đỏ dù người dùng chưa nhập gì.
+  const autoPaid = isBooking || isEditingBooking || dueNow > MAX_PAYMENT_AMOUNT ? 0 : dueNow;
+  const paid = tab.paid ?? autoPaid;
   const change = paid - dueNow;
   // Khách trả thừa mà đang nợ cũ: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ (tối đa bằng nợ cũ), phần vượt vẫn trả lại.
   // Nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn (khớp CreatePosOrderCommand).
@@ -1659,9 +1764,9 @@ export default function PosScreen() {
             {prefs.code && <span className="w-24 shrink-0">Mã hàng</span>}
             <span className="flex-1 min-w-[110px]">Tên hàng</span>
             <span className="w-[84px] shrink-0 text-center">ĐVT</span>
-            <span className="w-[124px] shrink-0 text-center">Số lượng</span>
+            <span className="w-[200px] shrink-0 text-center">Số lượng</span>
             <span className="w-28 shrink-0 text-right">Đơn giá</span>
-            <span className="w-24 shrink-0 text-right">Thành tiền</span>
+            <span className="w-44 shrink-0 text-right">Thành tiền</span>
             <span className="w-[26px] shrink-0" />
           </div>
           {lockBookingInvoice && (
@@ -1742,6 +1847,7 @@ export default function PosScreen() {
                 const c = lineCalc(l);
                 // Đặt hàng không trừ kho → không chặn theo tồn
                 const overStock = !isBooking && !allowNegativeStock && (qtyByProduct.get(l.productId) ?? 0) > l.stock;
+                const overMaxQty = l.quantity > MAX_QUANTITY;
                 const active = pricePopoverKey === l.key;
                 return (
                   <div
@@ -1804,7 +1910,7 @@ export default function PosScreen() {
                       </span>
 
                       {/* Số lượng ± (rê chuột xem tồn / đặt) */}
-                      <div className="relative group w-[124px] shrink-0 flex items-center justify-center gap-2">
+                      <div className="relative group w-[200px] shrink-0 flex items-center justify-center gap-2">
                         <button
                           type="button"
                           onClick={() => setLineQty(l, Math.max(lockBookingInvoice ? 0 : 1, l.quantity - 1))}
@@ -1812,14 +1918,12 @@ export default function PosScreen() {
                         >
                           <Minus size={15} />
                         </button>
-                        <input
-                          inputMode="numeric"
+                        <CartQtyInput
                           value={l.quantity}
-                          onChange={(e) => setLineQty(l, Number(e.target.value.replace(/[^\d]/g, '')) || 0)}
-                          onFocus={(e) => e.target.select()}
-                          className={`w-12 text-center bg-transparent border-b outline-none py-0.5 ${
-                            overStock ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
-                          }`}
+                          onChange={(v) => setLineQty(l, v)}
+                          overStock={overStock}
+                          overMaxQty={overMaxQty}
+                          title={overMaxQty ? `Số lượng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}` : undefined}
                         />
                         <button
                           type="button"
@@ -1879,7 +1983,7 @@ export default function PosScreen() {
                         )}
                       </div>
 
-                      <span className="w-24 shrink-0 text-right font-bold">{fmt(c.total)}</span>
+                      <span className="w-44 shrink-0 text-right font-bold tabular-nums" title={formatMoneyFull(c.total)}>{fmt(c.total)}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -2085,7 +2189,7 @@ export default function PosScreen() {
               <span>
                 Tổng tiền hàng <span className="ml-8 text-[#677484]">{fmt(totalQty)}</span>
               </span>
-              <span>{fmt(subTotal)}</span>
+              <span title={formatMoneyFull(subTotal)}>{fmt(subTotal)}</span>
             </div>
             <div className="flex items-center justify-between">
               <span>Giảm giá</span>
@@ -2148,7 +2252,14 @@ export default function PosScreen() {
                     {fmt(paid)}
                   </div>
                 ) : (
-                  <MoneyInput value={paid} onChange={(v) => updateTab({ paid: v })} className="text-[18px] font-semibold" />
+                  <MoneyInput
+                    value={paid}
+                    onChange={(v) => updateTab({ paid: v })}
+                    max={MAX_PAYMENT_AMOUNT}
+                    blockOnExceed
+                    errorMessage={`Tiền khách trả không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} VNĐ.`}
+                    className="text-[18px] font-semibold"
+                  />
                 )}
               </div>
             </div>

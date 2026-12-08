@@ -72,6 +72,9 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
         var warehouseIds = branchType == PriceBookScope.Specific ? (request.ScopeWarehouseIds ?? new()).Distinct().ToList() : new List<int>();
         var customerIds = customerType == PriceBookScope.Specific ? (request.ScopeCustomerIds ?? new()).Distinct().ToList() : new List<int>();
 
+        var dupError = await PriceBookFormulaRules.ValidateUniqueNameAsync(_context, request.PriceBookName, null, cancellationToken);
+        if (dupError != null) return Result.Failure<PriceBookDto>(dupError);
+
         var scopeError = await PriceBookScope.ValidateAsync(_context, branchType, warehouseIds, customerType, customerIds, cancellationToken);
         if (scopeError != null) return Result.Failure<PriceBookDto>(scopeError);
 
@@ -115,7 +118,12 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
 
             if (request.AutoApplyFormula && hasFormula)
             {
-                await ApplyFormulaInternal(priceBook, cancellationToken);
+                var applyError = await ApplyFormulaInternal(priceBook, cancellationToken);
+                if (applyError != null)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return Result.Failure<PriceBookDto>(applyError);
+                }
             }
 
             // Không giữ liên kết: công thức chỉ dùng để tính giá lúc tạo
@@ -136,7 +144,7 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
         return Result.Success(await PriceBookDtoBuilder.BuildAsync(_context, priceBook, cancellationToken));
     }
 
-    private async Task ApplyFormulaInternal(MstPriceBook priceBook, CancellationToken cancellationToken)
+    private async Task<string?> ApplyFormulaInternal(MstPriceBook priceBook, CancellationToken cancellationToken)
     {
         var products = await _context.MstProducts
             .Include(p => p.TrxInventoryBalances)
@@ -239,6 +247,8 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
                 priceBook.FormulaValue,
                 priceBook.FormulaUnit
             );
+            var priceError = PriceBookFormulaRules.ValidateResultPrice(calculatedPrice, p.ProductCode ?? $"#{p.ProductId}", priceBook.PriceBookName);
+            if (priceError != null) return priceError;
 
             priceItems.Add(new DtlPriceBookItem
             {
@@ -254,5 +264,6 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
             await _context.DtlPriceBookItems.AddRangeAsync(priceItems, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
         }
+        return null;
     }
 }

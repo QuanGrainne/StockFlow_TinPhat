@@ -9,6 +9,7 @@ import { message } from 'antd';
 import { Loader2, X } from 'lucide-react';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
+import { digitStringExceeds, formatMoneyDisplay, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { customerService } from '../services/customerService';
 import type { Customer, CustomerPaymentResult, CustomerRecentOrder } from '../types';
 
@@ -23,7 +24,7 @@ interface CustomerPaymentModalProps {
 
 type PayMethod = 'CASH' | 'VIETQR';
 
-const fmt = (v: number) => Math.round(v).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v);
 const METHOD_LABEL: Record<PayMethod, string> = { CASH: 'Tiền mặt', VIETQR: 'Chuyển khoản' };
 
 /** Phân bổ số tiền vào các hóa đơn còn nợ theo thứ tự cũ nhất trước */
@@ -128,6 +129,10 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
   const handleSubmit = async (withPrint: boolean) => {
     if (amount <= 0) {
       setError('Số tiền thu phải lớn hơn 0.');
+      return;
+    }
+    if (digitStringExceeds(Math.trunc(amount).toString(), MAX_PAYMENT_AMOUNT_DIGITS)) {
+      setError(`Số tiền thu không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} VNĐ.`);
       return;
     }
     if (amount > currentDebt) {
@@ -245,7 +250,15 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
 
           <div>
             <label className={labelCls}>Số tiền</label>
-            <NumberInput value={amount} onChange={handleAmountChange} className="w-full h-9" />
+            <NumberInput
+              value={amount}
+              onChange={handleAmountChange}
+              max={MAX_PAYMENT_AMOUNT}
+              blockOnExceed
+              maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
+              errorMessage="Số tiền thu không được vượt quá 10^24 VNĐ."
+              className="w-full h-9"
+            />
             <div className={`mt-1 text-right text-[12px] ${debtAfter < 0 ? 'text-[#fb2c36]' : 'text-[#677484]'}`}>
               Nợ còn: {fmt(debtAfter)}
             </div>
@@ -313,6 +326,9 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
                         <td className="py-1.5 px-3">
                           <NumberInput
                             value={allocations[o.orderId] || 0}
+                            max={MAX_PAYMENT_AMOUNT}
+                            blockOnExceed
+                            maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
                             onChange={(v) => handleAllocationChange(o, v)}
                             className="w-full"
                           />

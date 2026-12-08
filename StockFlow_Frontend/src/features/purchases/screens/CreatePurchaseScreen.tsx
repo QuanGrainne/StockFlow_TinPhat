@@ -37,12 +37,13 @@ import { purchaseOrderService } from '@/features/purchase-orders/services/purcha
 import type { PurchaseOrderItem } from '@/features/purchase-orders/types';
 import { PO_STATUS } from '@/features/purchase-orders/utils/purchaseOrderUtils';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay, formatMoneyFull } from '@/lib/utils/money';
 import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddSupplierModal';
 import { SupplierPickerDropdown } from '@/features/purchases/components/SupplierPickerDropdown';
 import { AddFromCategoryPopover } from '@/features/purchases/components/AddFromCategoryPopover';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { formatCost } from '@/lib/utils/cost';
-import { documentAmountError } from '@/lib/utils/money';
+import { documentAmountError, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import * as XLSX from 'xlsx';
@@ -112,8 +113,14 @@ function recalcRow(row: CreatePurchaseItemRow): CreatePurchaseItemRow {
   };
 }
 
+/**
+ * Ô chỉ hiển thị số trong bảng hàng: số rất lớn (mốc 10^12) không được tràn đè sang cột bên cạnh.
+ * min-w-0 vì ô con của grid mặc định min-width:auto nên overflow-hidden không có tác dụng nếu thiếu.
+ */
+const numCellCls = 'text-right pr-2 pt-1.5 min-w-0 overflow-hidden whitespace-nowrap tabular-nums';
+
 /** Hiển thị tiền VND: làm tròn về đồng, phân cách hàng nghìn bằng dấu chấm */
-const formatVnd = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
 
 /** Tạo dòng phiếu nhập mới từ hàng hóa (SL 1, đơn giá mặc định = giá vốn, nếu chưa có thì giá bán) */
 function buildRowFromProduct(prod: BackendProduct): CreatePurchaseItemRow {
@@ -161,6 +168,7 @@ const toBaseQty = (row: CreatePurchaseItemRow, qty: number) => qty * (row.rate ?
 const toBasePrice = (row: CreatePurchaseItemRow, price: number) => Math.round((price / (row.rate ?? 1)) * 10000) / 10000;
 
 const COPY_CODE_PREFIX = 'Copy_';
+const MAX_PURCHASE_QTY = MAX_QUANTITY; // 10^12 — mốc số lượng dùng chung
 
 /**
  * Dòng phiếu từ dòng phiếu đặt hàng nhập (bổ sung tồn / giá vốn / ảnh từ danh mục).
@@ -336,15 +344,17 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       ['110px', 110], // Mã hàng
       ['minmax(170px,1fr)', 170], // Tên hàng
       ['70px', 70], // ĐVT
-      ...(columns.stock ? ([['90px', 90]] as [string, number][]) : []),
-      ...(columns.costPrice ? ([['100px', 100]] as [string, number][]) : []),
-      ...(columns.salePrice ? ([['100px', 100]] as [string, number][]) : []),
-      ...(isFromPo ? ([['90px', 90]] as [string, number][]) : []), // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
-      ['90px', 90], // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
-      ...(isOrder ? [] : ([['80px', 80], ['90px', 90]] as [string, number][])), // SL lỗi, SL nhập kho
-      ['110px', 110], // Đơn giá
-      ['90px', 90], // Giảm giá
-      ['140px', 140], // Thành tiền (đủ cho 999.999.999.999; số dài hơn thu nhỏ chữ)
+      // Cột chỉ hiển thị cũng phải đủ rộng cho mốc 10^12; dài hơn thì cắt gọn + rê chuột xem đủ (numCellCls)
+      ...(columns.stock ? ([['130px', 130]] as [string, number][]) : []),
+      ...(columns.costPrice ? ([['150px', 150]] as [string, number][]) : []),
+      ...(columns.salePrice ? ([['150px', 150]] as [string, number][]) : []),
+      ...(isFromPo ? ([['130px', 130]] as [string, number][]) : []), // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
+      // Các cột số: đủ rộng cho mốc tối đa 10^12 ("1.000.000.000.000" – 17 ký tự) để không cắt mất đầu số
+      ['150px', 150], // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
+      ...(isOrder ? [] : ([['120px', 120], ['120px', 120]] as [string, number][])), // SL lỗi, SL nhập kho
+      ['150px', 150], // Đơn giá
+      ['130px', 130], // Giảm giá
+      ['180px', 180], // Thành tiền (đủ cho dạng mũ không làm tròn, vd 9,876533923921E+24)
     ];
     return {
       gridTemplate: cols.map((c) => c[0]).join(' '),
@@ -1133,6 +1143,29 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
   };
 
+  // ─── Validate giới hạn số lượng & tiền tránh tràn DB (NUMERIC(18,4)/(18,2)) ─
+  const validateAmountLimits = (): string | null => {
+    for (const row of items) {
+      if (row.quantity + (row.defectQuantity ?? 0) > MAX_PURCHASE_QTY) {
+        return `Số lượng của ${row.productCode} không được vượt quá ${MAX_PURCHASE_QTY.toLocaleString('vi-VN')}`;
+      }
+      if (row.unitPrice > MAX_UNIT_PRICE) {
+        return `Đơn giá nhập của ${row.productCode} không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} đ`;
+      }
+    }
+    // Tổng tiền/aggregate dùng mốc 10^24 — so sánh bằng chuỗi chữ số, không qua Number để không mất độ chính xác
+    if (
+      digitStringExceeds(Math.round(totalGoods).toString(), MAX_AGGREGATE_AMOUNT_DIGITS) ||
+      digitStringExceeds(Math.round(finalPayable).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)
+    ) {
+      return 'Tổng tiền phiếu vượt quá giới hạn tối đa cho phép (10^24 đ)';
+    }
+    if (!isOrder && digitStringExceeds(Math.round(paidAmount).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)) {
+      return 'Tiền trả nhà cung cấp vượt quá giới hạn tối đa cho phép (10^24 đ)';
+    }
+    return null;
+  };
+
   // ─── Lưu phiếu đặt hàng nhập (mode order) ────────────────────────────────────
   const executeSaveOrder = async (targetStatus: 'DRAFT' | 'ORDERED') => {
     if (items.length === 0) {
@@ -1283,6 +1316,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
 
     if (warnZeroReceived()) return;
+    const receiptLimitErr = validateAmountLimits();
+    if (receiptLimitErr) {
+      showToast(receiptLimitErr, 'warning');
+      return;
+    }
 
     // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (giới hạn trùng backend MoneyLimits)
     const receiptAmountError = documentAmountError(totalGoods, 'phiếu nhập hàng');
@@ -1406,6 +1444,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
     // Nhập theo phiếu đặt: SL giao vượt SL còn phải nhập bị chặn hẳn ở warnZeroReceived (không còn "Vẫn nhập hàng")
     if (warnZeroReceived()) return;
+    const receiptLimitErr = validateAmountLimits();
+    if (receiptLimitErr) {
+      showToast(receiptLimitErr, 'warning');
+      return;
+    }
 
     setConfirmModal({
       isOpen: true,
@@ -1918,21 +1961,21 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
                         {/* Tồn kho */}
                         {columns.stock && (
-                          <div className="text-right pr-2 pt-1.5 text-[#15171a]">
+                          <div className={`${numCellCls} text-[#15171a]`} title={row.currentStock.toLocaleString('vi-VN')}>
                             {row.currentStock.toLocaleString('vi-VN')}
                           </div>
                         )}
 
                         {/* Giá vốn */}
                         {columns.costPrice && (
-                          <div className="text-right pr-2 pt-1.5 text-[#15171a]">
+                          <div className={`${numCellCls} text-[#15171a]`} title={formatMoneyFull(row.costPrice)}>
                             {formatCost(row.costPrice)}
                           </div>
                         )}
 
                         {/* Giá bán */}
                         {columns.salePrice && (
-                          <div className="text-right pr-2 pt-1.5 text-[#15171a]">
+                          <div className={`${numCellCls} text-[#15171a]`} title={formatMoneyFull(row.salePrice)}>
                             {formatVnd(row.salePrice)}
                           </div>
                         )}
@@ -1944,13 +1987,19 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                             <div className="px-1">
                               <NumberInput
                                 value={row.remainingQty ?? 0}
+                                max={MAX_PURCHASE_QTY}
+                                blockOnExceed
+                                maxDigits={MAX_QUANTITY_DIGITS}
                                 onChange={(v) => handleUpdateOrderedInPo(row.productId, v)}
                                 title="SL đặt trên phiếu đặt"
                                 className="w-full !border-amber-400"
                               />
                             </div>
                           ) : (
-                            <div className="text-right pr-2 pt-1.5 text-[#677484] tabular-nums">
+                            <div
+                              className={`${numCellCls} text-[#677484]`}
+                              title={row.remainingQty !== undefined ? formatQty(row.remainingQty) : undefined}
+                            >
                               {row.remainingQty !== undefined ? formatQty(row.remainingQty) : '—'}
                             </div>
                           ))}
@@ -1960,12 +2009,18 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                           {isOrder ? (
                             <NumberInput
                               value={row.quantity}
+                              max={MAX_PURCHASE_QTY}
+                              blockOnExceed
+                              maxDigits={MAX_QUANTITY_DIGITS}
                               onChange={(v) => handleUpdateQuantity(row.productId, v)}
                               className="w-full"
                             />
                           ) : (
                             <NumberInput
                               value={deliveredOf(row)}
+                              max={MAX_PURCHASE_QTY}
+                              blockOnExceed
+                              maxDigits={MAX_QUANTITY_DIGITS}
                               onChange={(v) => handleUpdateDelivered(row.productId, v)}
                               title="Số lượng nhà cung cấp giao tới, gồm cả hàng lỗi"
                               className="w-full"
@@ -1979,13 +2034,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                             <div className="px-1">
                               <NumberInput
                                 value={row.defectQuantity ?? 0}
+                                max={MAX_PURCHASE_QTY}
+                                blockOnExceed
+                                maxDigits={MAX_QUANTITY_DIGITS}
                                 onChange={(v) => handleUpdateDefect(row.productId, v)}
                                 title="Hàng lỗi trả lại NCC: không vào tồn kho, không tính tiền. Không lớn hơn SL giao"
                                 className={`w-full ${(row.defectQuantity ?? 0) > 0 ? "!border-[#fb2c36] text-[#fb2c36] font-semibold" : ""}`}
                               />
                             </div>
                             <div
-                              className="text-right pr-2 pt-1.5 font-semibold text-[#15171a] tabular-nums"
+                              className={` font-semibold text-[#15171a]`}
                               title="SL nhập kho = SL giao − SL lỗi: cộng vào tồn kho và tính tiền trả NCC"
                             >
                               {formatQty(row.quantity)}
@@ -2005,6 +2063,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                           ) : (
                             <NumberInput
                               value={row.unitPrice}
+                              max={MAX_UNIT_PRICE}
+                              blockOnExceed
+                              maxDigits={MAX_UNIT_PRICE_DIGITS}
                               onChange={(v) => handleUpdatePrice(row.productId, v)}
                               title={
                                 priceAboveSale
@@ -2042,9 +2103,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                         {/* min-w-0 + overflow-hidden: số dài không tràn ra ngoài ô; quá 15 ký tự thì thu nhỏ chữ, rê chuột xem đủ */}
                         <div className="px-1 min-w-0">
                           <div
-                            title={lineTotalText}
+                            title={formatMoneyFull(row.lineTotal)}
                             className={`h-8 px-2 flex items-center justify-end rounded-[8px] border border-slate-300 bg-white text-[#15171a] overflow-hidden whitespace-nowrap tabular-nums ${
-                              lineTotalText.length > 15 ? 'text-[11px]' : ''
+                              lineTotalText.length > 20 ? 'text-[11px]' : ''
                             }`}
                           >
                             {lineTotalText}
@@ -2331,6 +2392,10 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                     <NumberInput
                       inputRef={paidInputRef}
                       value={paidAmount}
+                      max={MAX_PAYMENT_AMOUNT}
+                      blockOnExceed
+                      maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
+                      errorMessage={`Tiền trả nhà cung cấp không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} đ.`}
                       onChange={setPaidAmount}
                       className="w-44"
                     />

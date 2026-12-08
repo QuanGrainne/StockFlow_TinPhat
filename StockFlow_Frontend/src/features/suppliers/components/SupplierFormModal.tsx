@@ -21,6 +21,7 @@ import { supplierService } from '../services/supplierService';
 import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import SupplierProductsTab, { type SupplierProductRow } from './SupplierProductsTab';
+import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS , MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 
 interface SupplierFormModalProps {
   isOpen: boolean;
@@ -204,6 +205,10 @@ export default function SupplierFormModal({
     if (invalid) {
       setErrorMessage(invalid.error);
       setTab(invalid.tab);
+      return;
+    }
+    if (isEditing && digitStringExceeds(Math.trunc(Math.abs(payableAmount)).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)) {
+      setErrorMessage('Nợ đầu kỳ không được vượt quá 10^24 VNĐ.');
       return;
     }
 
@@ -529,7 +534,7 @@ export default function SupplierFormModal({
                   </div>
                   <div>
                     <label className={labelCls}>Giá trị đơn tối thiểu (đ)</label>
-                    <NumberInput value={minOrderValue} onChange={setMinOrderValue} className="w-full" />
+                    <NumberInput value={minOrderValue} onChange={setMinOrderValue} max={MAX_PAYMENT_AMOUNT} blockOnExceed maxDigits={MAX_PAYMENT_AMOUNT_DIGITS} className="w-full" />
                   </div>
                 </div>
               </div>

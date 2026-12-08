@@ -8,6 +8,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Features.Orders.DTOs;
 using StockFlow.Application.Features.Products.Helpers;
@@ -47,11 +48,13 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
                 .GreaterThan(0).WithMessage("Số lượng sản phẩm phải lớn hơn 0 (POS-005, POS-006).")
                 .LessThanOrEqualTo(100000).WithMessage("Số lượng sản phẩm vượt quá giới hạn 100.000 (POS-008).");
 
+            item.RuleFor(i => i.OriginalPrice)
+                .GreaterThanOrEqualTo(0).WithMessage("Đơn giá gốc không được âm (POS-011).")
+                .MustBeValidUnitPrice();
+
             item.RuleFor(i => i.UnitPrice)
                 .GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm (POS-011).")
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
-            item.RuleFor(i => i.OriginalPrice)
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
+                .MustBeValidUnitPrice();
         });
 
         // Tổng tiền lớn: trước đây vượt cột numeric(18,2) → lỗi 500; nay báo rõ giới hạn
@@ -63,15 +66,15 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
 
         RuleFor(x => x.Request.DiscountAmount)
             .GreaterThanOrEqualTo(0).WithMessage("Số tiền giảm giá đơn hàng không được âm (AMT-005).")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Số tiền giảm giá vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .MustBeValidDiscountAmount();
 
         RuleFor(x => x.Request.PaidAmount)
             .GreaterThanOrEqualTo(0).WithMessage("Số tiền thanh toán trước không được âm (PAY-005).")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Số tiền khách trả vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .MustBeValidPaymentAmount();
 
         RuleFor(x => x.Request.DeliveryFee)
             .GreaterThanOrEqualTo(0).WithMessage("Phí giao hàng không được âm.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Phí giao hàng vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
+            .MustBeValidAggregateAmount();
     }
 }
 
@@ -366,6 +369,13 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
         if (finalTotal == 0 && req.Status.ToUpper() != "DRAFT" && serverSubTotal > 0 && orderDiscountAmount == 0)
         {
             return Result<PosOrderResultDto>.Failure("Tổng giá trị đơn hàng không hợp lệ (AMT-013).");
+        }
+
+        // Chặn trên tổng tiền hóa đơn sau khi tính server-side (AMT-013), tránh tràn số khi lưu TrxOrder.
+        if (serverSubTotal > MoneyValidationConstants.MaxAggregateAmount || finalTotal > MoneyValidationConstants.MaxAggregateAmount)
+        {
+            return Result<PosOrderResultDto>.Failure(
+                $"Tổng giá trị đơn hàng vượt quá giới hạn tối đa cho phép ({MoneyValidationConstants.MaxAggregateAmount:N0} đ).");
         }
 
         // 6. Kiểm tra tồn kho thực tế tại kho xuất (POS-014, POS-017, INV-005 -> INV-010)

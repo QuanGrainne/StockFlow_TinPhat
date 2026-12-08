@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Products.DTOs;
 using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Domain.Entities;
@@ -74,6 +75,14 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
         if (string.IsNullOrWhiteSpace(req.Name))
         {
             return Result.Failure<ProductDto>("Tên hàng hóa không được để trống.");
+        }
+
+        var numericError = ProductNumericLimits.Validate(
+            req.CostPrice, req.StandardPrice, req.InitialStock,
+            req.MinSafeStock, req.MaxSafeStock, req.ReorderPoint, req.Weight);
+        if (numericError != null)
+        {
+            return Result.Failure<ProductDto>(numericError);
         }
 
         // Lưu ảnh thành file trên máy chủ trước khi ghi DB (ảnh không hợp lệ thì dừng, chưa ghi gì)

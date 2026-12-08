@@ -32,7 +32,7 @@ public record CreditLimitChangeOutcome(
         CreditLimitChangeStatus.NotFound => $"Không tìm thấy khách hàng #{PartnerId}.",
         CreditLimitChangeStatus.WalkIn => "Khách lẻ không được ghi nợ nên không có hạn mức.",
         CreditLimitChangeStatus.Unchanged => "Hạn mức mới trùng với hạn mức hiện tại.",
-        CreditLimitChangeStatus.OutOfRange => "Hạn mức phải trong khoảng 0 – 999.999.999.999 đ.",
+        CreditLimitChangeStatus.OutOfRange => $"Hạn mức phải trong khoảng 0 – {CustomerCreditPolicy.MaxCreditLimit:N0} đ.",
         CreditLimitChangeStatus.BelowDebt =>
             $"Hạn mức mới ({NewLimit.ToString("N0", Vi)} đ) thấp hơn dư nợ hiện tại ({CurrentDebt.ToString("N0", Vi)} đ). Không được hạ hạn mức xuống dưới dư nợ.",
         _ => string.Empty,

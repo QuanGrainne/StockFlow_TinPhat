@@ -7,6 +7,7 @@ import React, { useMemo, useState } from 'react';
 import { Info, Loader2, X } from 'lucide-react';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
+import { digitStringExceeds, formatMoneyDisplay, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { supplierService } from '../services/supplierService';
 import { Supplier, SupplierOpenReceipt, SupplierPaymentResult } from '../types';
 
@@ -18,7 +19,7 @@ interface SupplierPaymentModalProps {
   onSuccess: (result: SupplierPaymentResult) => void;
 }
 
-const fmt = (v: number) => Math.round(v).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v);
 
 /** Phân bổ số tiền vào các phiếu còn nợ theo thứ tự cũ nhất trước */
 function allocateFifo(amount: number, receipts: SupplierOpenReceipt[]): Record<number, number> {
@@ -87,6 +88,10 @@ export default function SupplierPaymentModal({
   const handleSubmit = async () => {
     if (amount <= 0) {
       setError('Số tiền thanh toán phải lớn hơn 0.');
+      return;
+    }
+    if (digitStringExceeds(Math.trunc(amount).toString(), MAX_PAYMENT_AMOUNT_DIGITS)) {
+      setError(`Số tiền thanh toán không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} VNĐ.`);
       return;
     }
     if (amount > currentPayable) {
@@ -185,7 +190,15 @@ export default function SupplierPaymentModal({
             <div className="hidden md:block" />
             <div>
               <label className={labelCls}>Số tiền</label>
-              <NumberInput value={amount} onChange={handleAmountChange} className="w-full h-9" />
+              <NumberInput
+                value={amount}
+                onChange={handleAmountChange}
+                max={MAX_PAYMENT_AMOUNT}
+              blockOnExceed
+              maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
+                errorMessage="Số tiền thanh toán không được vượt quá 10^24 VNĐ."
+                className="w-full h-9"
+              />
             </div>
             <div>
               <label className={labelCls}>Nợ còn</label>
@@ -273,6 +286,9 @@ export default function SupplierPaymentModal({
                           <td className="py-1.5 px-3">
                             <NumberInput
                               value={pay}
+                              max={MAX_PAYMENT_AMOUNT}
+                              blockOnExceed
+                              maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
                               onChange={(v) => handleAllocationChange(r, v)}
                               className="w-full"
                             />

@@ -34,8 +34,9 @@ import {
   PAY_METHOD_LABEL,
 } from "../utils/salesBookingUtils";
 import { printSalesBooking } from "../utils/printSalesBooking";
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const fmt = (v: number) => Math.round(v || 0).toLocaleString("vi-VN");
+const fmt = (v: number) => formatMoneyDisplay(v || 0);
 const qty = (v: number) =>
   (v || 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 

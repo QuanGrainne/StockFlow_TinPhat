@@ -13,6 +13,7 @@ import { formatDateTimeVN } from '@/lib/utils/date';
 import { documentLinkHref, toLinkDate } from '@/lib/navigation/documentLink';
 import { DocumentCodeLink } from '@/components/links/EntityLinks';
 import type { DebtVoucherDetail, DebtVoucherLine } from './types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 interface Props {
   code: string;
@@ -24,7 +25,7 @@ interface Props {
   onChanged?: () => void;
 }
 
-const fmt = (v: number) => Math.round(v).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v);
 const METHOD_LABEL: Record<string, string> = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển khoản' };
 
 function LineDocument({ line }: { line: DebtVoucherLine }) {

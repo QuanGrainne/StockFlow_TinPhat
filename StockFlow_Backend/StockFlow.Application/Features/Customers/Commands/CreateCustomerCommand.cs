@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.DTOs;
 using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Domain.Entities;
@@ -71,11 +72,12 @@ public class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCo
                 .Matches(@"^[a-zA-Z0-9\-_]+$").WithMessage("Mã khách hàng chỉ được chứa chữ cái, số và dấu gạch.");
         });
 
-        // VR-09: Hạn mức tín dụng (Không âm)
+        // VR-09: Hạn mức tín dụng (Không âm, không vượt giới hạn tối đa — nhất quán với UpdateCustomerCreditLimitCommand)
         When(x => x.Request.CreditLimit.HasValue, () =>
         {
             RuleFor(x => x.Request.CreditLimit!.Value)
-                .GreaterThanOrEqualTo(0).WithMessage("Hạn mức tín dụng không được âm.");
+                .GreaterThanOrEqualTo(0).WithMessage("Hạn mức tín dụng không được âm.")
+                .MustBeValidAggregateAmount();
         });
 
         // VR-10: Trạng thái (ACTIVE hoặc INACTIVE)

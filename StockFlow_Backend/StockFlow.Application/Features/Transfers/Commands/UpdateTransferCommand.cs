@@ -6,6 +6,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Transfers.DTOs;
 using StockFlow.Application.Features.Transfers.Helpers;
 using StockFlow.Application.Features.Transfers.Queries;
@@ -68,6 +69,16 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
         if (req.Items.Any(it => it.TransferPrice < 0))
         {
             return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");
+        }
+
+        if (req.Items.Any(it => it.TransferPrice > MoneyValidationConstants.MaxUnitPrice))
+        {
+            return Result.Failure<TransferDetailDto>($"Giá chuyển không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} đ.");
+        }
+
+        if (req.Items.Any(it => it.Quantity > MoneyValidationConstants.MaxQuantity))
+        {
+            return Result.Failure<TransferDetailDto>($"Số lượng chuyển không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
         }
 
         transfer.DestWarehouseId = req.DestWarehouseId;

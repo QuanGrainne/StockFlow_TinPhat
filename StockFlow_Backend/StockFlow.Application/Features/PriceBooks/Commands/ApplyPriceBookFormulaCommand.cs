@@ -162,6 +162,8 @@ public class ApplyPriceBookFormulaCommandHandler : IRequestHandler<ApplyPriceBoo
                 pb.FormulaValue,
                 pb.FormulaUnit
             );
+            var priceError = PriceBookFormulaRules.ValidateResultPrice(calculatedPrice, p.ProductCode ?? $"#{p.ProductId}", pb.PriceBookName);
+            if (priceError != null) return Result.Failure(priceError);
 
             if (existingMap.TryGetValue(p.ProductId, out var item))
             {

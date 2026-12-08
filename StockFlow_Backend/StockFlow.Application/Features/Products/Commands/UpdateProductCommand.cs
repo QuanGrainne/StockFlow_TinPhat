@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Products.DTOs;
 using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Domain.Entities;
@@ -39,6 +40,14 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
         }
 
         var req = command.Request;
+
+        var numericError = ProductNumericLimits.Validate(
+            req.CostPrice, req.StandardPrice, req.InitialStock,
+            req.MinSafeStock, req.MaxSafeStock, req.ReorderPoint, req.Weight);
+        if (numericError != null)
+        {
+            return Result.Failure<ProductDto>(numericError);
+        }
 
         // Lưu ảnh thành file trước mọi thay đổi (handler có SaveChanges giữa chừng khi tạo nhóm hàng/đơn vị mới)
         ImageStoreResult? image = null;

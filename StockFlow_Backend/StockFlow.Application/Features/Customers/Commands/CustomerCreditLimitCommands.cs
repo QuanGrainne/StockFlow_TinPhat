@@ -22,7 +22,7 @@ public class UpdateCustomerCreditLimitCommandValidator : AbstractValidator<Updat
     {
         RuleFor(x => x.Request.NewLimit)
             .InclusiveBetween(0, CustomerCreditPolicy.MaxCreditLimit)
-            .WithMessage("Hạn mức phải trong khoảng 0 – 999.999.999.999 đ.");
+            .WithMessage($"Hạn mức phải trong khoảng 0 – {CustomerCreditPolicy.MaxCreditLimit:N0} đ.");
         RuleFor(x => x.Request.Reason)
             .Must(r => !string.IsNullOrWhiteSpace(r)).WithMessage("Vui lòng nhập lý do điều chỉnh hạn mức.")
             .MaximumLength(500).WithMessage("Lý do tối đa 500 ký tự.");
@@ -43,7 +43,7 @@ public class BatchUpdateCustomerCreditLimitCommandValidator : AbstractValidator<
         RuleFor(x => x.Request.Value)
             .InclusiveBetween(0, CustomerCreditPolicy.MaxCreditLimit)
             .When(x => x.Request.Mode == CreditLimitBatchModes.Set)
-            .WithMessage("Hạn mức phải trong khoảng 0 – 999.999.999.999 đ.");
+            .WithMessage($"Hạn mức phải trong khoảng 0 – {CustomerCreditPolicy.MaxCreditLimit:N0} đ.");
         RuleFor(x => x.Request.Value)
             .Must(v => v != 0 && v > -100 && v <= 1000)
             .When(x => x.Request.Mode == CreditLimitBatchModes.Percent)
