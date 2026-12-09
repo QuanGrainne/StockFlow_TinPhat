@@ -76,6 +76,14 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
             return Result.Failure<PriceBookDto>("Không tìm thấy bảng giá cần sửa.");
         }
 
+        if (pb.IsDefault && !string.IsNullOrWhiteSpace(request.FormulaBaseType))
+        {
+            return Result.Failure<PriceBookDto>("Bảng giá chung mặc định không thể áp dụng công thức từ bảng giá khác.");
+        }
+
+        var dupError = await PriceBookFormulaRules.ValidateUniqueNameAsync(_context, request.PriceBookName, pb.PriceBookId, cancellationToken);
+        if (dupError != null) return Result.Failure<PriceBookDto>(dupError);
+
         // Bảng giá chung: luôn áp dụng, toàn hệ thống, mọi khách (POS dùng làm bảng giá mặc định)
         var branchType = pb.IsDefault ? PriceBookScope.All : PriceBookScope.NormalizeType(request.ScopeBranchType);
         var customerType = pb.IsDefault ? PriceBookScope.All : PriceBookScope.NormalizeType(request.ScopeCustomerType);
@@ -137,7 +145,12 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
                     _context.DtlPriceBookItems.RemoveRange(oldItems);
                     await _context.SaveChangesAsync(cancellationToken);
 
-                    await ApplyFormulaForBook(pb, targetProductIds, cancellationToken);
+                    var applyError = await ApplyFormulaForBook(pb, targetProductIds, cancellationToken);
+                    if (applyError != null)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return Result.Failure<PriceBookDto>(applyError);
+                    }
                 }
             }
 
@@ -152,7 +165,7 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
         return Result.Success(await PriceBookDtoBuilder.BuildAsync(_context, pb, cancellationToken));
     }
 
-    private async Task ApplyFormulaForBook(MstPriceBook priceBook, List<int>? targetProductIds, CancellationToken cancellationToken)
+    private async Task<string?> ApplyFormulaForBook(MstPriceBook priceBook, List<int>? targetProductIds, CancellationToken cancellationToken)
     {
         var productsQuery = _context.MstProducts
             .Include(p => p.TrxInventoryBalances)
@@ -259,6 +272,8 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
                 priceBook.FormulaValue,
                 priceBook.FormulaUnit
             );
+            var priceError = PriceBookFormulaRules.ValidateResultPrice(calculatedPrice, p.ProductCode ?? $"#{p.ProductId}", priceBook.PriceBookName);
+            if (priceError != null) return priceError;
 
             priceItems.Add(new DtlPriceBookItem
             {
@@ -274,5 +289,6 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
             await _context.DtlPriceBookItems.AddRangeAsync(priceItems, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
         }
+        return null;
     }
 }

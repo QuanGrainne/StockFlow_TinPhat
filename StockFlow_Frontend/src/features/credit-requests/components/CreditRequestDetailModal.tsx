@@ -16,6 +16,7 @@ import { message } from 'antd';
 import { Check, Loader2, X } from 'lucide-react';
 import { InvoicePreviewModal } from '@/features/orders';
 import { PartnerLink } from '@/components/links/EntityLinks';
+import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
 
 import {
   InvoiceCodeLink,
@@ -138,7 +139,7 @@ function DetailModalBody({
 
   const pending = req?.status === 'PENDING';
   const rejectMissingReason = decision === 'REJECT' && !notes.trim();
-  // E62.1: hạn mức mới không thấp hơn hạn mức hiện tại
+  // E62.1: hạn mức mới không thấp hơn hạn mức hiện tại; không vượt mốc tổng công nợ/aggregate (10^24)
   const limitError =
     !req || decision === 'REJECT'
       ? null
@@ -146,7 +147,9 @@ function DetailModalBody({
         ? 'Vui lòng nhập mức duyệt.'
         : approvedLimit < req.currentCreditLimit
           ? `Hạn mức mới thấp hơn hạn mức hiện tại của khách hàng (${formatVnd(req.currentCreditLimit)} đ) (E62.1).`
-          : null;
+          : digitStringExceeds(Math.trunc(approvedLimit).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)
+            ? 'Hạn mức mới không được vượt quá 10^24 VNĐ.'
+            : null;
 
   const submit = async () => {
     if (!req) return;

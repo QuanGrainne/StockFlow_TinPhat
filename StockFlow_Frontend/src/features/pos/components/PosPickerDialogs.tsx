@@ -16,8 +16,9 @@ import { salesBookingService } from '@/features/sales-bookings/services/salesBoo
 import type { SalesBookingListItem } from '@/features/sales-bookings/types';
 import { BOOKING_STATUS } from '@/features/sales-bookings/utils/salesBookingUtils';
 import { formatDateTimeVN } from '@/lib/utils/date';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const fmt = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const fmt = (n: number) => formatMoneyDisplay(n || 0);
 const pad = (n: number) => String(n).padStart(2, '0');
 /** YYYY-MM-DD của hôm nay lùi n ngày */
 const daysAgo = (n: number) => {

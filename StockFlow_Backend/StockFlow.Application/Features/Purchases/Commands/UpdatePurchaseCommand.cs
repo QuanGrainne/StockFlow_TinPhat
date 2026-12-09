@@ -11,6 +11,7 @@ using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Application.Features.Purchases.Helpers;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Purchases.Commands;
@@ -89,6 +90,8 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 {
                     return Result.Failure<PurchaseDetailDto>($"Đơn giá nhập của sản phẩm ID #{item.ProductId} không được âm.");
                 }
+                var limitError = PurchasePricing.ValidateLineLimits(item.ProductId, item.Quantity, item.DefectQuantity, item.UnitPrice);
+                if (limitError != null) return Result.Failure<PurchaseDetailDto>(limitError);
             }
             // Tổng tiền lớn: báo rõ giới hạn (cột tiền numeric(18,2))
             if (!MoneyLimits.TotalIsWithin(req.Items.Select(i => (i.Quantity, i.UnitPrice))))
@@ -163,6 +166,12 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
             _context.DtlGoodsReceiptItems.RemoveRange(oldItems);
 
             var pricing = PurchasePricing.Compute(req.Items, req.DiscountAmount);
+            var totalLimitError = PurchasePricing.ValidateTotalAmount(pricing.GoodsTotal, pricing.NetTotal);
+            if (totalLimitError != null)
+            {
+                if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                return Result.Failure<PurchaseDetailDto>(totalLimitError);
+            }
             receipt.DiscountAmount = pricing.DiscountApplied;
             var newItems = new List<DtlGoodsReceiptItem>();
             // SL đặt từng mặt hàng nếu phiếu nhập theo phiếu đặt → ghi vào ordered_qty
@@ -187,7 +196,18 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 }
 
                 var newNetTotal = PurchaseItemMapper.NetTotal(newItems);
-                partner.CurrentPayable = (partner.CurrentPayable ?? 0) + (newNetTotal - oldNetTotal);
+                var debtDelta = newNetTotal - oldNetTotal;
+                var payableError = PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, debtDelta);
+                if (payableError != null)
+                {
+                    if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                    return Result.Failure<PurchaseDetailDto>(payableError);
+                }
+                partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtDelta;
+
+                // Mặt hàng mới thêm vào phiếu đã nhập: ghi nhận NCC có bán mặt hàng đó (BUG-03)
+                await ProductSupplierLinks.EnsureFromReceiptAsync(_context, partner.PartnerId,
+                    newItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
             }
 
             await _context.SaveChangesAsync(cancellationToken);

@@ -12,6 +12,7 @@ import { Info, Loader2, X } from 'lucide-react';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import type { DebtPartnerKind } from './DebtAdjustModal';
 import type { DebtRefundPayload, DebtRefundResult } from './types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 const TEXT: Record<DebtPartnerKind, { title: string; owed: string; after: string; amount: string; date: string; voucher: string; hint: string }> = {
   supplier: {
@@ -45,7 +46,7 @@ interface Props {
   onSuccess: (result: DebtRefundResult) => void;
 }
 
-const fmt = (v: number) => Math.round(v).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v);
 const inputCls =
   'w-full h-9 px-3 rounded-[8px] border border-slate-300 bg-white text-[13px] focus:border-[#0070f4] focus:outline-none';
 

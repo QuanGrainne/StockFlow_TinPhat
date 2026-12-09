@@ -48,9 +48,11 @@ public static class PurchaseOrderHelper
         if (items == null || items.Count == 0) return "Phiếu đặt hàng nhập phải có ít nhất 1 mặt hàng.";
         if (items.Any(i => i.Quantity <= 0)) return "Số lượng đặt phải lớn hơn 0.";
         if (items.Any(i => i.UnitPrice < 0)) return "Đơn giá không được âm.";
-        // Tổng tiền lớn: trước đây vượt cột numeric(18,2) → lỗi 500; nay báo rõ giới hạn
-        if (!MoneyLimits.TotalIsWithin(items.Select(i => (i.Quantity, i.UnitPrice))))
-            return MoneyLimits.TotalTooLargeMessage("phiếu đặt hàng nhập");
+        // Chặn số vô lý / tràn cột numeric trước khi ghi DB (trước đây lỗi 500, nay báo rõ giới hạn)
+        if (items.Any(i => i.Quantity > PurchasePricing.MaxQuantity))
+            return $"Số lượng đặt mỗi dòng không được vượt quá {PurchasePricing.MaxQuantity:N0}.";
+        if (items.Any(i => i.UnitPrice > PurchasePricing.MaxUnitPrice))
+            return $"Đơn giá đặt không được vượt quá {PurchasePricing.MaxUnitPrice:N0} đ.";
         if (items.GroupBy(i => i.ProductId).Any(g => g.Count() > 1)) return "Một mặt hàng chỉ được xuất hiện 1 dòng trong phiếu.";
         return null;
     }

@@ -59,6 +59,7 @@ import { supplierService } from '@/features/suppliers/services/supplierService';
 import { Supplier } from '@/features/suppliers/types';
 import { getDateRangeForPreset } from '@/lib/utils/date';
 import PurchaseCostingTable from '@/features/purchases/components/PurchaseCostingTable';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // PurchaseStatus, PurchaseFilterState: xem features/purchases/types/filterTypes.ts
@@ -73,7 +74,7 @@ type PriceSettingItem = {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const currencyFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const currencyFormatter = { format: (n: number) => formatMoneyDisplay(n || 0) };
 
 /** Giảm giá trên 1 đơn vị của dòng hàng (VND) */
 function lineDiscountPerUnit(item: Pick<PurchaseItem, 'unitPrice' | 'discountPercent'>): number {

@@ -184,7 +184,9 @@ public class GetSupplierByIdQueryHandler : IRequestHandler<GetSupplierByIdQuery,
             DebtLedger: ledger,
             CreatedAt: partner.CreatedAt,
             CreatedByName: createdByName,
-            OpenReceipts: openReceipts
+            OpenReceipts: openReceipts,
+            Profile: SupplierProfileRules.ToDto(partner),
+            Products: await ProductSupplierLinks.LoadAsync(_context, partner.PartnerId, cancellationToken)
         );
 
         return Result.Success(detailDto);

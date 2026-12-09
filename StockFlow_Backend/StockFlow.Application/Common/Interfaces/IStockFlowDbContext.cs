@@ -15,6 +15,8 @@ public interface IStockFlowDbContext
     DbSet<SecPermission> SecPermissions { get; }
     DbSet<MstProduct> MstProducts { get; }
     DbSet<MstProductCategory> MstProductCategories { get; }
+    // Mặt hàng NCC có bán (gợi ý NCC khi đặt hàng nhập, BUG-03)
+    DbSet<MstProductSupplier> MstProductSuppliers { get; }
     DbSet<MstUnit> MstUnits { get; }
     DbSet<TrxInventoryBalance> TrxInventoryBalances { get; }
     DbSet<TrxInventoryTransaction> TrxInventoryTransactions { get; }

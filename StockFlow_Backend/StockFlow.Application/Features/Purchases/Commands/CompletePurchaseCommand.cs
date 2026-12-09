@@ -10,6 +10,7 @@ using StockFlow.Application.Common.Inventory;
 using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.Purchases.Helpers;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Purchases.Commands;
@@ -123,6 +124,13 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             }
 
             // 2. Xử lý thanh toán & Công nợ
+            var totalLimitError = PurchasePricing.ValidateTotalAmount(totalAmount, totalAmount);
+            if (totalLimitError != null)
+            {
+                if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                return Result.Failure<PurchaseDetailDto>(totalLimitError);
+            }
+
             // Tiền đã trả trước NCC theo phiếu đặt trừ vào phiếu nhập trước, tiền trả thêm lúc nhập tính sau
             decimal depositApplied = receipt.PurchaseOrderId.HasValue
                 ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, receipt.PurchaseOrderId.Value, receipt.GrId, totalAmount, cancellationToken)
@@ -152,8 +160,18 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             // Phần trả trước đã trừ công nợ lúc trả nên cộng lại ở đây (nợ tăng = tiền hàng − tiền trả thêm lúc nhập)
             if (debtAmount + depositApplied > 0 && receipt.Partner != null)
             {
+                var payableError = PurchasePricing.ValidatePayableIncrease(receipt.Partner.CurrentPayable, debtAmount + depositApplied);
+                if (payableError != null)
+                {
+                    if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                    return Result.Failure<PurchaseDetailDto>(payableError);
+                }
                 receipt.Partner.CurrentPayable = (receipt.Partner.CurrentPayable ?? 0) + debtAmount + depositApplied;
             }
+
+            // Mặt hàng NCC chưa có trong danh sách "Mặt hàng cung cấp" thì thêm vào (gợi ý NCC khi đặt hàng, BUG-03)
+            await ProductSupplierLinks.EnsureFromReceiptAsync(_context, receipt.PartnerId,
+                receipt.DtlGoodsReceiptItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
 
             // 3. Đổi trạng thái sang COMPLETED và cập nhật người xác nhận
             receipt.Status = "COMPLETED";

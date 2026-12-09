@@ -51,6 +51,38 @@ public partial class MstBusinessPartner
     /// <summary>Chi nhánh (kho) đang làm việc lúc tạo hồ sơ</summary>
     public int? CreatedWarehouseId { get; set; }
 
+    /// <summary>Hồ sơ NCC: người liên hệ</summary>
+    public string? ContactName { get; set; }
+
+    /// <summary>Hồ sơ NCC: số điện thoại người liên hệ</summary>
+    public string? ContactPhone { get; set; }
+
+    /// <summary>Mã số thuế (10 số, hoặc 13 số với chi nhánh)</summary>
+    public string? TaxCode { get; set; }
+
+    /// <summary>Nhóm NCC: RAW_MATERIAL / PACKAGING / FINISHED_GOODS / SERVICE / OTHER</summary>
+    public string? SupplierGroup { get; set; }
+
+    /// <summary>Hạn thanh toán: số ngày công nợ được NCC cho nợ</summary>
+    public int? PaymentTermDays { get; set; }
+
+    /// <summary>Hình thức thanh toán mặc định: CASH / BANK_TRANSFER</summary>
+    public string? DefaultPaymentMethod { get; set; }
+
+    public string? BankName { get; set; }
+
+    public string? BankAccountNo { get; set; }
+
+    public string? BankAccountHolder { get; set; }
+
+    /// <summary>Số ngày giao hàng mặc định của NCC (dùng khi mặt hàng chưa khai báo riêng)</summary>
+    public int? DefaultLeadTimeDays { get; set; }
+
+    /// <summary>Giá trị đơn tối thiểu NCC nhận (chưa VAT)</summary>
+    public decimal? MinOrderValue { get; set; }
+
+    public virtual ICollection<MstProductSupplier> MstProductSuppliers { get; set; } = new List<MstProductSupplier>();
+
     public virtual ICollection<TrxCreditLimitRequest> TrxCreditLimitRequests { get; set; } = new List<TrxCreditLimitRequest>();
 
     public virtual ICollection<TrxFinancialTransaction> TrxFinancialTransactions { get; set; } = new List<TrxFinancialTransaction>();

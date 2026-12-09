@@ -31,15 +31,15 @@ public class UpdateDebtWarningSettingsCommandHandler : IRequestHandler<UpdateDeb
 
         if (dto.EnableDebtAmountWarning && dto.DebtAmountThreshold <= 0)
             return Result<DebtWarningSettingDto>.Failure("Số tiền nợ cảnh báo phải lớn hơn 0.");
-        if (dto.DebtAmountThreshold < 0 || dto.DebtAmountThreshold > 999_999_999_999m)
-            return Result<DebtWarningSettingDto>.Failure("Số tiền nợ cảnh báo không hợp lệ.");
+        if (dto.DebtAmountThreshold < 0 || dto.DebtAmountThreshold > CustomerCreditPolicy.MaxCreditLimit)
+            return Result<DebtWarningSettingDto>.Failure($"Số tiền nợ cảnh báo phải trong khoảng 0 – {CustomerCreditPolicy.MaxCreditLimit:N0} đ.");
         if (dto.EnableDebtDaysWarning && dto.DebtDaysThreshold <= 0)
             return Result<DebtWarningSettingDto>.Failure("Số ngày nợ cảnh báo phải lớn hơn 0.");
         if (dto.DebtDaysThreshold < 0 || dto.DebtDaysThreshold > 3650)
             return Result<DebtWarningSettingDto>.Failure("Số ngày nợ cảnh báo phải trong khoảng 0 – 3650 ngày.");
 
         if (dto.DefaultCreditLimit is < 0 or > CustomerCreditPolicy.MaxCreditLimit)
-            return Result<DebtWarningSettingDto>.Failure("Hạn mức mặc định phải trong khoảng 0 – 999.999.999.999 đ.");
+            return Result<DebtWarningSettingDto>.Failure($"Hạn mức mặc định phải trong khoảng 0 – {CustomerCreditPolicy.MaxCreditLimit:N0} đ.");
 
         var from = dto.DebtDaysFrom?.Trim().ToUpperInvariant();
         if (from != MstDebtWarningSetting.FromFirstDebt && from != MstDebtWarningSetting.FromLastTransaction)

@@ -10,10 +10,11 @@ import { message, QRCode } from 'antd';
 import { AlertTriangle, CheckCircle2, Clock, Copy, Loader2, RefreshCcw, X } from 'lucide-react';
 import { payosService } from '../services/payosService';
 import type { PayosPayment } from '../types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 const POLL_MS = 3000;
 
-const fmt = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const fmt = (n: number) => formatMoneyDisplay(n || 0);
 const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 const ALREADY_PAID = '[PAYOS_ALREADY_PAID]';
 const errText = (err: unknown, fallback: string) =>

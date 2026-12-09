@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Application.Features.Production.Helpers;
 using StockFlow.Domain.Entities;
@@ -34,7 +35,8 @@ public class CreateMaterialIssueCommandValidator : AbstractValidator<CreateMater
             item.RuleFor(i => i.Quantity)
                 .GreaterThanOrEqualTo(0).WithMessage(ProductionMessages.InvalidIssueQuantity)
                 .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng thực xuất có tối đa 2 chữ số thập phân.");
+                .WithMessage("Số lượng thực xuất có tối đa 2 chữ số thập phân.")
+                .MustBeValidQuantity();
         });
     }
 }
