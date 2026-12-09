@@ -132,6 +132,9 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             }
 
             // Tiền đã trả trước NCC theo phiếu đặt trừ vào phiếu nhập trước, tiền trả thêm lúc nhập tính sau
+            // Tiền trả thừa ở phiếu nhập khác cùng phiếu đặt (VD phiếu đã sửa giảm SL) gom về phiếu đặt trước khi trừ
+            if (receipt.PurchaseOrderId.HasValue)
+                await PurchaseOrderDeposit.ReclaimExcessAsync(_context, receipt.PurchaseOrderId.Value, receipt.GrId, cancellationToken);
             decimal depositApplied = receipt.PurchaseOrderId.HasValue
                 ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, receipt.PurchaseOrderId.Value, receipt.GrId, totalAmount, cancellationToken)
                 : 0;

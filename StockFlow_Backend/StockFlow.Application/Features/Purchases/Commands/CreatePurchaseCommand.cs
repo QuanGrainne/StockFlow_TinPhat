@@ -303,6 +303,9 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
 
                 // D. Thanh toán & Công nợ Nhà cung cấp
                 // Tiền đã trả trước NCC theo phiếu đặt trừ vào phiếu nhập trước, tiền trả thêm lúc nhập tính sau
+                // Tiền trả thừa ở phiếu nhập khác cùng phiếu đặt (VD phiếu đã sửa giảm SL) gom về phiếu đặt trước khi trừ
+                if (purchaseOrder != null)
+                    await PurchaseOrderDeposit.ReclaimExcessAsync(_context, purchaseOrder.PoId, goodsReceipt.GrId, cancellationToken);
                 var depositApplied = purchaseOrder != null
                     ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, purchaseOrder.PoId, goodsReceipt.GrId, totalAmount, cancellationToken)
                     : 0;

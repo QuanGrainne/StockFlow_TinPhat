@@ -2043,7 +2043,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                               />
                             </div>
                             <div
-                              className={` font-semibold text-[#15171a]`}
+                              className="self-center text-right pr-2 font-semibold text-[#15171a]"
                               title="SL nhập kho = SL giao − SL lỗi: cộng vào tồn kho và tính tiền trả NCC"
                             >
                               {formatQty(row.quantity)}
