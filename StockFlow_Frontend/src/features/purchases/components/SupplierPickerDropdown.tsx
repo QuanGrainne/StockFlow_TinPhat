@@ -8,7 +8,7 @@
 // Các NCC khác vẫn chọn được ở nhóm "Nhà cung cấp khác" (NCC mới chưa khai báo mặt hàng).
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Loader2, Star } from 'lucide-react';
+import { Building2, Loader2, PackageCheck, Star } from 'lucide-react';
 import { supplierService } from '@/features/suppliers/services/supplierService';
 import type { Supplier, SupplierSortMode, SupplierSuggestion, SupplierSuggestionLine } from '@/features/suppliers/types';
 
@@ -209,32 +209,50 @@ export function SupplierPickerDropdown({ suppliers, keyword, items, onSelect }: 
         </div>
       )}
 
+      {/* Hai nhóm tách bạch: "có mặt hàng" nền xanh + vạch trái màu chính; "khác" nền xám, chữ nhạt */}
       {suggested.length > 0 && (
-        <>
-          <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-[#677484]">
-            Nhà cung cấp có mặt hàng ({suggested.length})
+        <div>
+          <div className="px-3 py-1.5 flex items-center gap-1.5 bg-[#e8f2ff] border-b border-[#cfe3fb] text-[11px] font-bold uppercase tracking-wide text-[#0071BA]">
+            <PackageCheck size={14} />
+            Nhà cung cấp có mặt hàng
+            <span className="ml-auto px-1.5 rounded-full bg-[#0071BA] text-white text-[10px] normal-case">{suggested.length}</span>
           </div>
-          {suggested.map(({ sg, supplier }) => renderSuggestion(sg, supplier))}
-        </>
+          <div className="border-l-[3px] border-[#0071BA]">
+            {suggested.map(({ sg, supplier }) => renderSuggestion(sg, supplier))}
+          </div>
+        </div>
       )}
 
       {others.length > 0 && (
-        <>
+        <div>
           {productIdsKey && (
-            <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wide text-[#677484] border-t border-slate-100">
-              Nhà cung cấp khác
-            </div>
+            <>
+              {suggested.length > 0 && <div className="h-2 bg-slate-100 border-y border-slate-200" />}
+              <div className="px-3 py-1.5 bg-slate-50 border-b border-slate-200">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#677484]">
+                  <Building2 size={14} />
+                  Nhà cung cấp khác
+                </div>
+                <div className="text-[10px] text-[#8a96a3] leading-snug">
+                  Chưa khai báo hoặc chưa từng giao các mặt hàng trong phiếu
+                </div>
+              </div>
+            </>
           )}
           {others.map((s) => (
-            <div key={s.id} onClick={() => onSelect(s)} className="px-3 py-1.5 cursor-pointer hover:bg-[#eff6ff]">
-              <div className="text-[13px] text-[#15171a]">{s.name}</div>
-              <div className="text-[11px] text-[#677484]">
+            <div
+              key={s.id}
+              onClick={() => onSelect(s)}
+              className={`px-3 py-1.5 cursor-pointer hover:bg-[#eff6ff] ${productIdsKey ? 'border-l-[3px] border-transparent' : ''}`}
+            >
+              <div className={`text-[13px] ${productIdsKey ? 'text-[#4a5563]' : 'text-[#15171a]'}`}>{s.name}</div>
+              <div className="text-[11px] text-[#8a96a3]">
                 {s.code}
                 {s.phone ? ` • ${s.phone}` : ''}
               </div>
             </div>
           ))}
-        </>
+        </div>
       )}
 
       {suggested.length === 0 && others.length === 0 && (
