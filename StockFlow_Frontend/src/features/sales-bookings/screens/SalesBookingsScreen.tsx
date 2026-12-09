@@ -52,11 +52,25 @@ export default function SalesBookingsScreen() {
   const searchParams = useSearchParams();
   const [docLink] = useState(() => readDocumentLink(searchParams));
   const [openId] = useState(() => Number(searchParams.get('open')) || null);
+  // ?product=<mã hàng>&wh=<id kho>: bấm số "Khách đặt" ở danh mục hàng hóa → các đơn đặt (Phiếu tạm, đang giữ hàng)
+  // có mặt hàng đó tại chi nhánh đó (không có wh = mọi chi nhánh), toàn thời gian — khớp cách tính "Khách đặt"
+  const [productFilter, setProductFilter] = useState(() => searchParams.get('product')?.trim() || '');
+  const [productWarehouseId] = useState(() => Number(searchParams.get('wh')) || null);
+  const [openedFromProductLink] = useState(() => Boolean(searchParams.get('product')));
 
   const [sidebar, setSidebar] = useState<SalesBookingSidebarState>(() =>
     docLink
       ? { ...defaultSidebar(activeWarehouse.warehouseId), warehouseIds: [], timeRange: 'all_time', dateFrom: '', dateTo: '', statuses: [...BOOKING_STATUS_OPTIONS] }
-      : defaultSidebar(activeWarehouse.warehouseId)
+      : productFilter
+        ? {
+            ...defaultSidebar(activeWarehouse.warehouseId),
+            warehouseIds: productWarehouseId ? [productWarehouseId] : [],
+            timeRange: 'all_time',
+            dateFrom: '',
+            dateTo: '',
+            statuses: ['DRAFT'],
+          }
+        : defaultSidebar(activeWarehouse.warehouseId)
   );
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [searchInput, setSearchInput] = useState(() => docLink?.code ?? '');
@@ -70,13 +84,13 @@ export default function SalesBookingsScreen() {
   const [merging, setMerging] = useState(false);
 
   useEffect(() => {
-    if (!docLink && !openId) return;
+    if (!docLink && !openId && !openedFromProductLink) return;
     // Link chỉ dùng 1 lần: gỡ tham số khỏi URL để F5 không nạp lại
     window.history.replaceState(null, '', window.location.pathname);
     const rowId = docLink?.id ?? openId;
     if (!rowId) return;
     return scrollToWhenReady(`[data-doc-row="${rowId}"]`);
-  }, [docLink, openId]);
+  }, [docLink, openId, openedFromProductLink]);
 
   // Quay lại từ tab Bán hàng (đặt / giao hàng ở tab khác) → tải lại danh sách
   useEffect(() => {
@@ -97,8 +111,9 @@ export default function SalesBookingsScreen() {
       fromDate: sidebar.dateFrom || undefined,
       toDate: sidebar.dateTo || undefined,
       search: search || undefined,
+      productSearch: productFilter || undefined,
     }),
-    [sidebar, search]
+    [sidebar, search, productFilter]
   );
 
   // Bỏ hết trạng thái → không có đơn nào (API coi rỗng là "tất cả")
@@ -178,6 +193,24 @@ export default function SalesBookingsScreen() {
           <h1 className="text-[20px] font-bold text-[#15171a] leading-7 tracking-tight whitespace-nowrap">Đặt hàng</h1>
           <div className="relative flex-1">
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
+            {/* Đang lọc theo mặt hàng (mở từ số "Khách đặt" ở danh mục hàng hóa): nhãn trong ô tìm, bấm × để bỏ lọc */}
+            {productFilter && (
+              <span className="absolute left-7 top-1/2 -translate-y-1/2 inline-flex items-center gap-1 max-w-[150px] h-6 pl-2 pr-1 rounded-full bg-[#0071BA] text-white text-[12px] font-semibold">
+                <span className="truncate" title={`Đơn đặt có hàng ${productFilter}`}>{productFilter}</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProductFilter('');
+                    setPage(1);
+                  }}
+                  className="shrink-0 rounded-full hover:bg-white/20 p-0.5 cursor-pointer"
+                  title="Bỏ lọc theo hàng hóa"
+                  aria-label="Bỏ lọc theo hàng hóa"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            )}
             <input
               type="text"
               value={searchInput}
@@ -186,7 +219,7 @@ export default function SalesBookingsScreen() {
                 setPage(1);
               }}
               placeholder="Theo mã phiếu đặt, khách hàng, điện thoại"
-              className="w-full h-8 pl-8 pr-8 rounded-full bg-[#f7f8f9] border border-slate-200 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] focus:bg-white transition"
+              className={`w-full h-8 ${productFilter ? 'pl-[190px]' : 'pl-8'} pr-8 rounded-full bg-[#f7f8f9] border border-slate-200 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] focus:bg-white transition`}
             />
             {searchInput && (
               <button

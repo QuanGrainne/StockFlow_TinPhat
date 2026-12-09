@@ -218,6 +218,16 @@ public class UpdatePurchaseTests
         var (db, grId) = ReceiptSetup.Draft();
         await AssertRejected(db, grId, Req(productId: 999), "Một số sản phẩm trong danh sách không tồn tại trong danh mục.");
     }
+
+    [Fact(DisplayName = "UpdatePurchase/AmountLimit01 – sửa đơn giá vượt giới hạn: bị từ chối rõ ràng")]
+    [Trait("Function", Function)][Trait("Type", "A")]
+    public async Task AmountLimit01_UnitPriceTooLarge_ReturnsError()
+    {
+        var (db, grId) = ReceiptSetup.Draft();
+        await AssertRejected(
+            db, grId, Req(qty: 1, price: StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.MaxUnitPrice + 1m),
+            $"Đơn giá nhập của sản phẩm ID #{TestData.PTest} không được vượt quá {StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.MaxUnitPrice:N0} đ.");
+    }
 }
 
 /// <summary>Report 5.1 – sheet CompletePurchase (LucDT): hoàn thành phiếu tạm – tồn, giá vốn BQ (BR-29), thẻ kho, công nợ NCC.</summary>

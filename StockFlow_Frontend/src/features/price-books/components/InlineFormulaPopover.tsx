@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { ChevronDown, ChevronUp, Check, Search } from 'lucide-react';
 import { PriceBook, PriceBookMatrixItem } from '../types';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 
 interface InlineFormulaPopoverProps {
   placement?: 'above' | 'below';
@@ -22,6 +23,9 @@ interface InlineFormulaPopoverProps {
   }) => Promise<void>;
 }
 
+const MAX_FORMULA_VND = MAX_UNIT_PRICE; // 10^12 — mốc đơn giá tối đa dùng chung
+const MAX_FORMULA_INCREASE_PERCENT = 1000;
+
 export default function InlineFormulaPopover({
   isOpen,
   onClose,
@@ -39,6 +43,19 @@ export default function InlineFormulaPopover({
   const [unit, setUnit] = useState<'VND' | 'PERCENT'>(priceBook.formulaUnit === 'VND' ? 'VND' : 'PERCENT');
   const [applyToAll, setApplyToAll] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Chặn ký tự ngay lúc gõ khi vượt MAX_FORMULA_VND (chỉ áp dụng khi đơn vị là VND, không áp dụng cho %)
+  const valueInputRef = useRef<HTMLInputElement | null>(null);
+  const valuePendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (valuePendingCaret.current !== null && valueInputRef.current) {
+      const formatted = value === '' ? '' : typeof value === 'number' ? value.toLocaleString('vi-VN') : String(value);
+      const pos = indexAfterNDigits(formatted, valuePendingCaret.current);
+      valueInputRef.current.setSelectionRange(pos, pos);
+      valuePendingCaret.current = null;
+    }
+  }, [value]);
 
   // Searchable base selector state
   const [isBaseDropdownOpen, setIsBaseDropdownOpen] = useState(false);
@@ -97,7 +114,29 @@ export default function InlineFormulaPopover({
   if (!isOpen) return null;
 
   const handleConfirm = async () => {
+    setErrorMsg(null);
+    if (baseType === 'PRICE_BOOK' && !basePriceBookId) {
+      setErrorMsg('Vui lòng chọn bảng giá nguồn cho công thức.');
+      return;
+    }
     const numVal = typeof value === 'number' ? value : 0;
+    if (!Number.isFinite(numVal) || numVal < 0) {
+      setErrorMsg('Giá trị điều chỉnh không được âm.');
+      return;
+    }
+    if (unit === 'PERCENT') {
+      if (operator === '-' && numVal > 100) {
+        setErrorMsg('Tỷ lệ giảm theo phần trăm không được vượt quá 100%.');
+        return;
+      }
+      if (operator !== '-' && numVal > MAX_FORMULA_INCREASE_PERCENT) {
+        setErrorMsg(`Tỷ lệ tăng theo phần trăm không được vượt quá ${MAX_FORMULA_INCREASE_PERCENT.toLocaleString('vi-VN')}%.`);
+        return;
+      }
+    } else if (numVal > MAX_FORMULA_VND) {
+      setErrorMsg(`Giá trị điều chỉnh theo VND không được vượt quá ${MAX_FORMULA_VND.toLocaleString('vi-VN')} đ.`);
+      return;
+    }
     if (applyToAll) {
       setLoading(true);
       try {
@@ -109,10 +148,16 @@ export default function InlineFormulaPopover({
           formulaUnit: unit,
         });
         onClose();
+      } catch (err: unknown) {
+        setErrorMsg(err instanceof Error && err.message ? err.message : 'Không áp dụng được công thức.');
       } finally {
         setLoading(false);
       }
     } else {
+      if (calculatedPrice > MAX_FORMULA_VND) {
+        setErrorMsg(`Đơn giá sau tính toán không được vượt quá ${MAX_FORMULA_VND.toLocaleString('vi-VN')} đ.`);
+        return;
+      }
       onApplySingle(calculatedPrice);
       onClose();
     }
@@ -129,6 +174,12 @@ export default function InlineFormulaPopover({
           Đặt giá theo công thức
         </span>
       </div>
+
+      {errorMsg && (
+        <div className="mt-2.5 rounded bg-rose-50 border border-rose-200 px-2.5 py-1.5 text-[11px] text-rose-700">
+          {errorMsg}
+        </div>
+      )}
 
       {/* Giá mới preview */}
       <div className="mt-3 flex items-center justify-between">
@@ -251,12 +302,32 @@ export default function InlineFormulaPopover({
         {/* Value and Unit */}
         <div className="flex items-center rounded bg-[#f0f2f5] px-2 h-8 border border-transparent focus-within:border-[#0071BA] focus-within:bg-white flex-1 min-w-[100px]">
           <input
+            ref={valueInputRef}
             type="text"
             inputMode="numeric"
-            value={value === '' ? '' : value.toLocaleString('vi-VN')}
+            value={value === '' ? '' : unit === 'PERCENT' ? value : value.toLocaleString('vi-VN')}
             onChange={e => {
-              const raw = e.target.value.replace(/[^0-9]/g, '');
-              setValue(raw === '' ? '' : Number(raw));
+              setErrorMsg(null);
+              if (unit === 'PERCENT') {
+                let normalized = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                const parts = normalized.split('.');
+                if (parts.length > 2) normalized = `${parts[0]}.${parts.slice(1).join('')}`;
+                if (parts[1] && parts[1].length > 2) normalized = `${parts[0]}.${parts[1].slice(0, 2)}`;
+                if (normalized === '') {
+                  setValue('');
+                } else {
+                  const parsed = parseFloat(normalized);
+                  const maxPct = operator === '-' ? 100 : MAX_FORMULA_INCREASE_PERCENT;
+                  setValue(isNaN(parsed) ? '' : Math.min(parsed, maxPct));
+                }
+              } else {
+                // Giá trị VND: chặn ngay ký tự khiến vượt MAX_FORMULA_VND (= MAX_UNIT_PRICE), không đợi blur/submit
+                const result = guardUnitPriceKeystroke(e.target, typeof value === 'number' ? value : 0, MAX_UNIT_PRICE_DIGITS);
+                if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
+                const raw = e.target.value.replace(/\D/g, '');
+                valuePendingCaret.current = result.digitsBeforeCaret;
+                setValue(raw === '' ? '' : result.numericValue);
+              }
             }}
             placeholder="0"
             className="w-full bg-transparent text-right text-xs font-semibold text-slate-800 outline-none pr-1.5"

@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 
 namespace StockFlow.Application.Features.Customers.Helpers;
 
@@ -16,7 +17,8 @@ public static class CustomerCreditPolicy
     /// <summary>Giá trị dùng khi chưa có dòng thiết lập trong DB.</summary>
     public const decimal DefaultCreditLimit = 200_000_000m;
 
-    public const decimal MaxCreditLimit = 999_999_999_999m;
+    /// <summary>credit_limit/current_debt/current_payable là "tổng công nợ" — thuộc nhóm aggregate, 10^24.</summary>
+    public const decimal MaxCreditLimit = MoneyValidationConstants.MaxAggregateAmount;
 
     public const string WalkInCustomerCode = "KH00000";
 

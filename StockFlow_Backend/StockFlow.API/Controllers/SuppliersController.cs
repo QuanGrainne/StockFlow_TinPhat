@@ -6,6 +6,7 @@ using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Application.Common;
 using StockFlow.Application.Features.Suppliers.Queries;
 using StockFlow.API.Authorization;
+using StockFlow.Domain.Services;
 
 using StockFlow.Application.Features.WarehousePermissions.DTOs;
 using StockFlow.Application.Features.WarehousePermissions.Queries;
@@ -44,6 +45,40 @@ public class SuppliersController : ControllerBase
             return BadRequest(new { message = result.Error });
         }
         return Ok(result.Value);
+    }
+
+    /// <summary>
+    /// Các cặp NCC – mặt hàng NCC đã từng giao (từ phiếu nhập hoàn thành): màn Nhập hàng / Đặt hàng nhập
+    /// dùng để xếp NCC phù hợp với hàng trong phiếu lên đầu và ưu tiên hàng của NCC đang chọn khi tìm hàng.
+    /// </summary>
+    [HttpGet("product-links")]
+    [ProducesResponseType(typeof(List<SupplierProductLinkDto>), StatusCodes.Status200OK)]
+    [RequirePermission("PARTNER_READ")]
+    [RequireFeature("feat-suppliers", "feat-purchase", "feat-purchase-orders", "feat-purchase-returns")]
+    public async Task<IActionResult> GetSupplierProductLinks()
+    {
+        var result = await _mediator.Send(new GetSupplierProductLinksQuery());
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
+    }
+
+    /// <summary>
+    /// Gợi ý NCC cho các mặt hàng đang lập phiếu (BUG-03): mọi NCC có mặt hàng, kèm giá nhập, số lần mua 12 tháng,
+    /// tỷ lệ lỗi, số ngày giao. sort = recommended (mặc định, 60% giá + 40% số lần mua) | price | purchases.
+    /// </summary>
+    [HttpGet("suggestions")]
+    [ProducesResponseType(typeof(List<SupplierSuggestionDto>), StatusCodes.Status200OK)]
+    [RequirePermission("PARTNER_READ")]
+    [RequireFeature("feat-suppliers", "feat-purchase", "feat-purchase-orders", "feat-purchase-returns")]
+    public async Task<IActionResult> GetSupplierSuggestions([FromQuery] List<int>? productIds, [FromQuery] string? sort)
+    {
+        var mode = sort?.Trim().ToLowerInvariant() switch
+        {
+            "price" => SupplierSortMode.LowestPrice,
+            "purchases" => SupplierSortMode.MostPurchased,
+            _ => SupplierSortMode.Recommended,
+        };
+        var result = await _mediator.Send(new GetSupplierSuggestionsQuery(productIds ?? new List<int>(), mode));
+        return result.IsSuccess ? Ok(result.Value) : BadRequest(new { message = result.Error });
     }
 
     /// <summary>

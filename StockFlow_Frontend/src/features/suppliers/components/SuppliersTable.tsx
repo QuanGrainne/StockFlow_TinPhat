@@ -9,8 +9,9 @@ import { ChevronLeft, ChevronRight, Inbox, RefreshCw } from 'lucide-react';
 import { Supplier, SupplierDetail, WarehouseOption } from '../types';
 import SupplierExpandedRow from './SupplierExpandedRow';
 import { getSupplierStatusBadge } from '../utils/status';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const currencyFormatter = new Intl.NumberFormat('vi-VN');
+const currencyFormatter = { format: (n: number) => formatMoneyDisplay(n || 0) };
 const COLUMN_COUNT = 9;
 
 interface SuppliersTableProps {

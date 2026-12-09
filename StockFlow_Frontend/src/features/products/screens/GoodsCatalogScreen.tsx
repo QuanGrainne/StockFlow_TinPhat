@@ -4,7 +4,8 @@
 // Hỗ trợ cả TỰ NHẬP (free text) và TỰ CHỌN (dropdown suggestions) cho tất cả các trường dữ liệu
 
 import { tabSession } from '@/lib/auth/tabSession';
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { readDocumentLink, scrollToWhenReady } from '@/lib/navigation/documentLink';
 import {
@@ -102,6 +103,8 @@ import {
   unitSuggestionsOf,
   type UnitSuggestion,
 } from '../utils/sameTypeGroups';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, MAX_QUANTITY_DIGITS, digitStringExceeds, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
+import { GuardedNumberField } from '@/components/inputs/GuardedNumberField';
 
 // T19 lát 1: re-export để các file đang import từ màn hình này (GoodsItem...) không phải sửa.
 export type { GoodsItem, GoodsVariantItem, GoodsUnitConversion, GoodsAttributeDef } from '../types/goodsCatalog';
@@ -210,12 +213,11 @@ function toApiUnitConfig(units: GoodsUnitConversion[], attributes: GoodsAttribut
   };
 }
 
+// currentRole (prop) giữ lại cho nơi gọi nhưng không còn dùng: màn không gán cứng quyền theo vai trò
+// (quyền do Phân quyền chức năng + backend quyết định)
 export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   onNavigate,
-  currentRole = 'warehouse',
 }) => {
-  // Phân quyền theo vai trò (Role-Based Access Control - RBAC)
-  const role = (currentRole || 'WAREHOUSE').toUpperCase();
 
   const [goods, setGoods] = useState<GoodsItem[]>(() => {
     if (typeof window !== 'undefined') {
@@ -509,6 +511,27 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [formWarehouse, setFormWarehouse] = useState('');
   const [formCostPrice, setFormCostPrice] = useState<number | string>(0);
   const [formStandardPrice, setFormStandardPrice] = useState<number | string>(0);
+  // Chặn ký tự ngay lúc gõ khi vượt MAX_UNIT_PRICE (Giá vốn/Giá bán): ref ô nhập + vị trí con trỏ cần khôi phục sau re-render
+  const formCostPriceRef = useRef<HTMLInputElement | null>(null);
+  const formCostPricePendingCaret = useRef<number | null>(null);
+  const formStandardPriceRef = useRef<HTMLInputElement | null>(null);
+  const formStandardPricePendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (formCostPricePendingCaret.current !== null && formCostPriceRef.current) {
+      const formatted = formatNumberWithCommas(formCostPrice);
+      const pos = indexAfterNDigits(formatted, formCostPricePendingCaret.current);
+      formCostPriceRef.current.setSelectionRange(pos, pos);
+      formCostPricePendingCaret.current = null;
+    }
+  }, [formCostPrice]);
+  useLayoutEffect(() => {
+    if (formStandardPricePendingCaret.current !== null && formStandardPriceRef.current) {
+      const formatted = formatNumberWithCommas(formStandardPrice);
+      const pos = indexAfterNDigits(formatted, formStandardPricePendingCaret.current);
+      formStandardPriceRef.current.setSelectionRange(pos, pos);
+      formStandardPricePendingCaret.current = null;
+    }
+  }, [formStandardPrice]);
   const [formStockQuantity, setFormStockQuantity] = useState<number | string>(0);
   const [formMinSafe, setFormMinSafe] = useState<number | string>(0);
   const [formMaxSafe, setFormMaxSafe] = useState<number | string>(999999999);
@@ -1081,11 +1104,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     stockCardWarehouses[0]?.warehouseId;
 
   // Quyền hạn RBAC
-  const canViewCostPrice = role === 'ADMIN' || role === 'MANAGER';
-  const canViewSellingPrice = role === 'ADMIN' || role === 'MANAGER' || role === 'SALES';
-  const canManageMaster = role === 'ADMIN' || role === 'MANAGER' || role === 'WAREHOUSE';
+  // Giá vốn: không còn gán cứng theo vai trò (trước đây chỉ Admin / Quản lý) — ai vào được màn Hàng hóa đều xem được,
+  // thống nhất với màn Nhập hàng / Thẻ kho (vai trò nào vào màn do Phân quyền chức năng quyết định).
+  // Không gán cứng quyền theo vai trò (trước đây: chỉ Admin/Quản lý/Bán hàng thấy giá bán ở gợi ý tìm kiếm; chỉ
+  // Admin/Quản lý/Thủ kho thấy nút Thêm mới). Vào được màn này = có chức năng "Danh mục hàng hóa" trong Phân quyền,
+  // backend suy ra quyền GOODS tương ứng và tự kiểm khi tạo / sửa (RequirePermission).
   const canDelete = true; // Mở nút xóa với cơ chế kiểm tra thông minh theo nghiệp vụ
-  const canViewStockCard = role === 'ADMIN' || role === 'MANAGER' || role === 'WAREHOUSE';
 
   // Hàm sinh bảng hàng cùng loại trong modal: (giá trị thuộc tính của hàng này + giá trị mới) × đơn vị tính.
   // Giá trị đã là hàng riêng khác trong nhóm (ctx.siblings) không sinh dòng: sửa ở chính hàng đó.
@@ -1123,7 +1147,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         code: existing?.code || (u.isBase ? parentCode || '' : ''),
         barcode: existing?.barcode || '',
         costPrice: Math.round(cost * u.conversionRate),
-        salePrice: existing ? existing.salePrice : Math.round(price * u.conversionRate),
+        // Đơn vị cơ bản: giá bán = Giá bán của hàng (bảng giá chung, cũng là giá màn Bán hàng dùng), không lấy số chụp cũ
+        // trong variants_json. Đơn vị quy đổi giữ giá đã thiết lập riêng (Thiết lập giá cũng ghi vào đây).
+        salePrice: u.isBase ? Math.round(price) : existing ? existing.salePrice : Math.round(price * u.conversionRate),
         stock: u.isBase ? stock : Math.floor(stock / u.conversionRate),
       });
     });
@@ -1518,12 +1544,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormVariants(variants);
     const baseU = units.find((u) => u.isBase);
     if (baseU) setFormUom(baseU.name);
+    // Giá dòng đơn vị cơ bản = Giá bán của hàng
+    const basePrice = variants.find((v) => v.conversionRate === 1)?.salePrice;
+    if (basePrice !== undefined) setFormStandardPrice(Math.round(basePrice));
     if (savedToDb && editingItem) {
       // Đã lưu DB: cập nhật mốc so sánh của form và dòng trong danh sách để không phải lưu thêm lượt nữa
+      const standardPrice = basePrice !== undefined ? Math.round(basePrice) : editingItem.standardPrice;
       setEditInitialSnapshot((prev: Record<string, unknown> | null) =>
-        prev ? { ...prev, units, attributes: attrs, variants, uom: baseU?.name ?? prev.uom } : prev
+        prev ? { ...prev, units, attributes: attrs, variants, uom: baseU?.name ?? prev.uom, standardPrice } : prev
       );
-      const patch = { units, attributes: attrs, variants, uom: baseU?.name ?? editingItem.uom };
+      const patch = { units, attributes: attrs, variants, uom: baseU?.name ?? editingItem.uom, standardPrice };
       setEditingItem({ ...editingItem, ...patch });
       setGoods((prev) => prev.map((g) => (g.id === editingItem.id ? { ...g, ...patch } : g)));
     }
@@ -1549,8 +1579,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const ownRows = split.ownRows.map((r) =>
       r.code.trim() ? r : { ...r, code: r.conversionRate === 1 ? editingItem.code : nextCode() }
     );
+    // Giá dòng đơn vị cơ bản là Giá bán của hàng: sửa trong bảng thì lưu luôn (backend đồng bộ bảng giá chung)
+    const basePrice = ownRows.find((r) => r.conversionRate === 1)?.salePrice;
+    const priceChanged = basePrice !== undefined && Math.round(basePrice) !== Math.round(editingItem.standardPrice || 0);
     await productService.updateProduct(id, {
       ...(extra?.name ? { name: extra.name } : {}),
+      ...(priceChanged ? { standardPrice: Math.round(basePrice) } : {}),
       variantsJson: buildVariantsJson({
         units,
         attributes: split.ownAttributes,
@@ -1891,6 +1925,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     }
     if (isProductCodeDuplicate) {
       alert(`Mã hàng hóa '${formCode.trim().toUpperCase()}' đã tồn tại trong hệ thống.`);
+      return;
+    }
+    if (formCostPrice !== '' && Number(formCostPrice) > MAX_UNIT_PRICE) {
+      alert(`Giá vốn không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.`);
+      return;
+    }
+    if (formStandardPrice !== '' && Number(formStandardPrice) > MAX_UNIT_PRICE) {
+      alert(`Giá bán không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.`);
       return;
     }
 
@@ -2922,12 +2964,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           </div>
                           <div className="text-[12px] text-[#677484] truncate">
                             {row.code}
-                            {canViewSellingPrice && (
-                              <>
-                                <span className="mx-1">•</span>
-                                Giá bán: {(row.salePrice || 0).toLocaleString('vi-VN')}
-                              </>
-                            )}
+                            <span className="mx-1">•</span>
+                            Giá bán: {(row.salePrice || 0).toLocaleString('vi-VN')}
                           </div>
                           <div className="text-[12px] text-[#677484]">
                             Tồn: <span className={actual > 0 ? 'text-[#00b63e] font-semibold' : ''}>{actual.toLocaleString('vi-VN')}</span>
@@ -2946,16 +2984,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
         {/* Right: Actions */}
         <div className="flex flex-wrap items-center gap-2">
-          {canManageMaster && (
-            <button
-              type="button"
-              onClick={handleOpenCreate}
-              className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white font-semibold text-[13px] shadow-xs transition cursor-pointer"
-            >
-              <Plus size={15} className="stroke-[2.5]" />
-              <span>Thêm mới</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleOpenCreate}
+            className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white font-semibold text-[13px] shadow-xs transition cursor-pointer"
+          >
+            <Plus size={15} className="stroke-[2.5]" />
+            <span>Thêm mới</span>
+          </button>
 
           <button
             type="button"
@@ -3186,6 +3222,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         minSafe: inUnit(baseStock.minSafe),
                         costPrice: (baseStock.costPrice ?? 0) * rowRate,
                       };
+                // ĐVT của số tồn trên dòng: dòng đơn vị quy đổi (VD Lốc = 6 ống) hiện theo đơn vị đó, không phải đơn vị cơ bản
+                const rowUom = unit?.unitName ?? item.uom;
                 const isOutOfStock = itemStock.actual <= 0;
                 const isLowStock = !isOutOfStock && itemStock.minSafe > 0 && itemStock.actual < itemStock.minSafe;
 
@@ -3338,11 +3376,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
                       {/* Giá Vốn */}
                       <td className="py-3 px-4 text-right font-mono text-xs text-slate-600">
-                        {canViewCostPrice ? (
-                          formatCost(itemStock.costPrice)
-                        ) : (
-                          <span className="text-slate-300 italic">Bảo mật</span>
-                        )}
+                        {formatCost(itemStock.costPrice)}
                       </td>
 
                       {/* Tồn Kho */}
@@ -3369,6 +3403,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             >
                               {itemStock.actual.toLocaleString('vi-VN')}
                             </span>
+                            {/* ĐVT cơ bản cạnh số tồn (VD "86 lốc") — nhận xét Hội đồng: số lượng phải kèm đơn vị */}
+                            <span className="text-[11px] text-slate-500 whitespace-nowrap">{rowUom}</span>
                           </div>
 
                           {isOutOfStock ? (
@@ -3377,7 +3413,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             </div>
                           ) : isLowStock ? (
                             <div className="inline-flex items-center gap-1 mt-0.5 px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-800 text-[10px] font-bold shadow-2xs">
-                              <span>Tồn thấp ({itemStock.actual}/{itemStock.minSafe})</span>
+                              <span>Tồn thấp ({itemStock.actual}/{itemStock.minSafe} {rowUom})</span>
                             </div>
                           ) : (
                             <div
@@ -3395,9 +3431,22 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                       {/* Khách Đặt */}
                       <td className="py-3 px-4 text-right font-mono text-xs">
                         {itemStock.reserved > 0 ? (
-                          <span className="font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                          // Bấm số khách đặt → màn Đặt hàng lọc các đơn đang giữ hàng này (Phiếu tạm) tại chi nhánh đang xem
+                          <Link
+                            href={`/sales-booking?${new URLSearchParams({
+                              product: item.code,
+                              ...(warehouseFilter && warehouseFilter !== 'ALL' && findFacility(warehouseFilter)?.warehouseId
+                                ? { wh: String(findFacility(warehouseFilter)?.warehouseId) }
+                                : {}),
+                            }).toString()}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            title={`Xem các đơn đặt hàng khách đặt ${item.code}`}
+                            className="inline-block font-bold text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200 whitespace-nowrap hover:underline hover:border-amber-400 cursor-pointer"
+                          >
                             {itemStock.reserved.toLocaleString('vi-VN')}
-                          </span>
+                          </Link>
                         ) : (
                           <span className="text-slate-400">0</span>
                         )}
@@ -3650,7 +3699,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                           Giá vốn tại {warehouseFilter.replace(/^Kho\s*/i, '')}
                                         </div>
                                         <div className="font-mono font-semibold text-slate-800 mt-0.5">
-                                          {canViewCostPrice ? `${formatCost(itemStock.costPrice)} đ` : '***'}
+                                          {`${formatCost(itemStock.costPrice)} đ`}
                                         </div>
                                       </div>
                                       <div>
@@ -3780,9 +3829,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 productId={item.productId ?? (Number(item.id) || undefined)}
                                 productCode={item.code}
                                 productName={item.name}
+                                unitName={item.uom}
                                 warehouses={stockCardWarehouses}
                                 defaultWarehouseId={stockCardDefaultWarehouseId}
-                                canViewCost={canViewCostPrice}
+                                canViewCost
                               />
                             )}
 
@@ -4011,16 +4061,22 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                             </td>
                                             <td className="py-2.5 px-3 text-slate-500">{`1 ${unitName} = ${rhs}`}</td>
                                             <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                                              {(v ? v.salePrice : m.standardPrice || 0).toLocaleString('vi-VN')} đ
+                                              {/* Đơn vị cơ bản: Giá bán của hàng (bảng giá chung, giá màn Bán hàng dùng), không lấy số chụp trong variants_json;
+                                                  đơn vị quy đổi: giá đã thiết lập riêng, chưa có thì giá bán × quy đổi (giống màn Bán hàng) */}
+                                              {(rate === 1 || !v
+                                                ? m.standardPrice || 0
+                                                : v.salePrice > 0
+                                                  ? v.salePrice
+                                                  : Math.round((m.standardPrice || 0) * rate)
+                                              ).toLocaleString('vi-VN')} đ
                                             </td>
                                             <td className="py-2.5 px-3 text-right font-mono text-slate-600">
                                               {/* Giá vốn theo đơn vị = giá vốn hiện tại của hàng tại kho đang xem × quy đổi (không dùng số chụp trong variants_json) */}
-                                              {canViewCostPrice
-                                                ? `${formatCost(getProductStockForWarehouse(m, warehouseFilter).costPrice * rate)} đ`
-                                                : '***'}
+                                              {`${formatCost(getProductStockForWarehouse(m, warehouseFilter).costPrice * rate)} đ`}
                                             </td>
                                             <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-900">
-                                              {unitStock.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}
+                                              {unitStock.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}{' '}
+                                              <span className="font-sans font-normal text-slate-500">{unitName}</span>
                                             </td>
                                             <td className="py-2.5 px-3 text-center">
                                               <button
@@ -4142,7 +4198,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         {first.standardPrice > 0 ? first.standardPrice.toLocaleString('vi-VN') : '---'}
                       </td>
                       <td className={`py-3 px-4 text-right font-mono text-xs text-slate-600 ${edge('mid')}`}>
-                        {canViewCostPrice ? formatCost(stocks[0]?.costPrice ?? 0) : <span className="text-slate-300 italic">Bảo mật</span>}
+                        {formatCost(stocks[0]?.costPrice ?? 0)}
                       </td>
                       <td className={`py-3 px-4 text-right font-mono font-extrabold text-xs ${edge('mid')}`}>
                         <span className={totalActual > 0 ? 'text-slate-900' : 'text-slate-400'}>{totalActual.toLocaleString('vi-VN')}</span>
@@ -4166,16 +4222,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             <span className="text-[11px] text-slate-500">
                               {entry.members.length} hàng cùng loại • Tổng tồn {totalActual.toLocaleString('vi-VN')}
                             </span>
-                            {canManageMaster && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenConfigModal(handleOpenEdit(first))}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-xs font-semibold text-white transition cursor-pointer"
-                              >
-                                <Plus size={13} />
-                                <span>Thêm hàng hóa cùng loại</span>
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleOpenConfigModal(handleOpenEdit(first))}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-xs font-semibold text-white transition cursor-pointer"
+                            >
+                              <Plus size={13} />
+                              <span>Thêm hàng hóa cùng loại</span>
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -4574,19 +4628,30 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             Giá vốn tại {formWarehouse || warehouseFilter} (VNĐ)
                           </label>
                           <input
+                            ref={formCostPriceRef}
                             type="text"
                             inputMode="numeric"
                             value={formatNumberWithCommas(formCostPrice)}
                             onChange={(e) => {
+                              const result = guardUnitPriceKeystroke(e.target, Number(formCostPrice) || 0, MAX_UNIT_PRICE_DIGITS);
+                              if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
                               const raw = e.target.value.replace(/\D/g, '');
-                              setFormCostPrice(raw === '' ? '' : Number(raw));
+                              formCostPricePendingCaret.current = result.digitsBeforeCaret;
+                              setFormCostPrice(raw === '' ? '' : result.numericValue);
                             }}
                             onBlur={() => {
                               if (formCostPrice === '') setFormCostPrice(0);
                             }}
                             placeholder="0"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
+                            className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none focus:border-blue-500 ${
+                              formCostPrice !== '' && Number(formCostPrice) > MAX_UNIT_PRICE ? 'border-rose-500' : 'border-slate-200'
+                            }`}
                           />
+                          {formCostPrice !== '' && Number(formCostPrice) > MAX_UNIT_PRICE && (
+                            <p className="mt-1 text-[11px] font-medium text-rose-600">
+                              Giá vốn không được vượt quá {MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.
+                            </p>
+                          )}
                         </div>
                         <div>
                           <div className="flex items-center justify-between mb-1">
@@ -4610,19 +4675,30 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             </button>
                           </div>
                           <input
+                            ref={formStandardPriceRef}
                             type="text"
                             inputMode="numeric"
                             value={formatNumberWithCommas(formStandardPrice)}
                             onChange={(e) => {
+                              const result = guardUnitPriceKeystroke(e.target, Number(formStandardPrice) || 0, MAX_UNIT_PRICE_DIGITS);
+                              if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
                               const raw = e.target.value.replace(/\D/g, '');
-                              setFormStandardPrice(raw === '' ? '' : Number(raw));
+                              formStandardPricePendingCaret.current = result.digitsBeforeCaret;
+                              setFormStandardPrice(raw === '' ? '' : result.numericValue);
                             }}
                             onBlur={() => {
                               if (formStandardPrice === '') setFormStandardPrice(0);
                             }}
                             placeholder="0"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono font-bold text-blue-700 text-xs focus:outline-none focus:border-blue-500"
+                            className={`w-full h-9 px-3 rounded-lg border font-mono font-bold text-blue-700 text-xs focus:outline-none focus:border-blue-500 ${
+                              formStandardPrice !== '' && Number(formStandardPrice) > MAX_UNIT_PRICE ? 'border-rose-500' : 'border-slate-200'
+                            }`}
                           />
+                          {formStandardPrice !== '' && Number(formStandardPrice) > MAX_UNIT_PRICE && (
+                            <p className="mt-1 text-[11px] font-medium text-rose-600">
+                              Giá bán không được vượt quá {MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.
+                            </p>
+                          )}
                         </div>
                       </div>
                     )}
@@ -4650,18 +4726,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             Tồn kho tại {formWarehouse || warehouseFilter}
                           </label>
                           <div className="relative">
-                            <input
-                              type="text"
-                              inputMode="numeric"
-                              value={formatNumberWithCommas(formStockQuantity)}
-                              onChange={(e) => {
-                                const raw = e.target.value.replace(/\D/g, '');
-                                handleStockQuantityChange(raw === '' ? '' : Number(raw));
-                              }}
+                            <GuardedNumberField
+                              value={formStockQuantity}
+                              onChange={handleStockQuantityChange}
+                              format={formatNumberWithCommas}
+                              errorMessage={`Tồn kho không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                               onBlur={() => {
                                 if (formStockQuantity === '') handleStockQuantityChange(0);
                               }}
-                              placeholder="0"
                               className="w-full h-9 pl-3 pr-8 rounded-lg border border-slate-200 font-mono font-bold text-slate-900 text-xs focus:outline-none focus:border-blue-500"
                             />
                             <Warehouse size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -4669,31 +4741,24 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         </div>
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Định mức tồn thấp nhất</label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={formatNumberWithCommas(formMinSafe)}
-                            onChange={(e) => {
-                              const raw = e.target.value.replace(/\D/g, '');
-                              setFormMinSafe(raw === '' ? '' : Number(raw));
-                            }}
+                          <GuardedNumberField
+                            value={formMinSafe}
+                            onChange={setFormMinSafe}
+                            format={formatNumberWithCommas}
+                            errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
                               if (formMinSafe === '') setFormMinSafe(0);
                             }}
-                            placeholder="0"
                             className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
                           />
                         </div>
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Định mức tồn cao nhất</label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={formatNumberWithCommas(formMaxSafe)}
-                            onChange={(e) => {
-                              const raw = e.target.value.replace(/\D/g, '');
-                              setFormMaxSafe(raw === '' ? '' : Number(raw));
-                            }}
+                          <GuardedNumberField
+                            value={formMaxSafe}
+                            onChange={setFormMaxSafe}
+                            format={formatNumberWithCommas}
+                            errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
                               if (formMaxSafe === '') setFormMaxSafe(999999999);
                             }}
@@ -4783,18 +4848,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <div>
                             <label className="block font-semibold text-slate-700 mb-1">Trọng lượng</label>
                             <div className="flex items-center gap-2">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={formatNumberWithCommas(formWeight)}
-                                onChange={(e) => {
-                                  const raw = e.target.value.replace(/\D/g, '');
-                                  setFormWeight(raw === '' ? '' : Number(raw));
-                                }}
+                              <GuardedNumberField
+                                value={formWeight}
+                                onChange={setFormWeight}
+                                format={formatNumberWithCommas}
+                                errorMessage={`Trọng lượng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                                 onBlur={() => {
                                   if (formWeight === '') setFormWeight(0);
                                 }}
-                                placeholder="0"
                                 className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
                               />
                               <div className="w-24 shrink-0">
@@ -4814,16 +4875,25 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <div className="flex items-center gap-2">
                             <input
                               type="number"
+                              max={MAX_QUANTITY}
                               value={formWidth}
-                              onChange={(e) => setFormWidth(e.target.value)}
+                              onChange={(e) => {
+                                // Chặn ngay: không nhận giá trị vượt mốc 10^12
+                                if (digitStringExceeds(e.target.value.replace(/\D/g, ''), MAX_QUANTITY_DIGITS)) return;
+                                setFormWidth(e.target.value);
+                              }}
                               placeholder="Rộng"
                               className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
                             />
                             <span className="text-slate-400 font-bold">×</span>
                             <input
                               type="number"
+                              max={MAX_QUANTITY}
                               value={formLength}
-                              onChange={(e) => setFormLength(e.target.value)}
+                              onChange={(e) => {
+                                if (digitStringExceeds(e.target.value.replace(/\D/g, ''), MAX_QUANTITY_DIGITS)) return;
+                                setFormLength(e.target.value);
+                              }}
                               placeholder="Dài"
                               className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
                             />
@@ -5495,8 +5565,15 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 value={formatNumberWithCommas(v.salePrice)}
                                 onChange={(e) => {
                                   const raw = e.target.value.replace(/\D/g, '');
+                                  // Dòng đơn vị cơ bản của chính hàng = Giá bán của hàng: bấm Xong thì ô Giá bán đổi theo và
+                                  // lưu luôn giá bán (bảng giá chung, màn Bán hàng cùng nhận giá mới); Bỏ qua thì giữ giá cũ
                                   handleUpdateVariantRow(v.id, 'salePrice', raw === '' ? 0 : Number(raw));
                                 }}
+                                title={
+                                  isOwnRow && v.conversionRate === 1
+                                    ? 'Giá bán của hàng hóa (Bảng giá chung). Sửa ở đây là sửa giá bán của hàng.'
+                                    : undefined
+                                }
                                 className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono font-bold text-blue-700"
                               />
                             </td>
@@ -5578,7 +5655,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           isOpen={!!analyticsItem}
           onClose={() => setAnalyticsItem(null)}
           selectedWarehouse={warehouseFilter !== 'ALL' ? warehouseFilter : 'Toàn hệ thống'}
-          canViewCostPrice={canViewCostPrice}
         />
       )}
 

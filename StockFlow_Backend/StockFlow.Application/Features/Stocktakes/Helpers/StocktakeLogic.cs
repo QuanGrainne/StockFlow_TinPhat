@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Stocktakes.DTOs;
 using StockFlow.Application.Features.Transfers.Helpers;
 using StockFlow.Domain.Entities;
@@ -71,6 +72,8 @@ public static class StocktakeLogic
             return Result.Failure<bool>("Vui lòng chọn ít nhất 1 hàng hóa để kiểm kho.");
         if (lines.Any(l => l.Actual < 0))
             return Result.Failure<bool>("Số lượng thực tế không được âm.");
+        if (lines.Any(l => l.Actual > MoneyValidationConstants.MaxQuantity))
+            return Result.Failure<bool>($"Số lượng thực tế không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
         if (lines.Any(l => l.Reason is { Length: > ReasonMaxLength }))
             return Result.Failure<bool>($"Lý do chênh lệch tối đa {ReasonMaxLength} ký tự.");
 
@@ -198,7 +201,9 @@ public static class StocktakeLogic
     public static StocktakeListDto ToListDto(TrxStocktake t, IReadOnlyDictionary<int, string> userNames)
     {
         var items = t.DtlStocktakeItems;
-        decimal Value(DtlStocktakeItem i, decimal? qty) => Math.Round((qty ?? 0) * (i.UnitCost ?? 0), 0, MidpointRounding.AwayFromZero);
+        // Chặn trên giá trị chênh lệch (SL × giá vốn) để tránh tràn số khi hiển thị / cộng dồn (BR tiền tối đa aggregate).
+        decimal Value(DtlStocktakeItem i, decimal? qty) =>
+            Math.Min(Math.Round((qty ?? 0) * (i.UnitCost ?? 0), 0, MidpointRounding.AwayFromZero), MoneyValidationConstants.MaxAggregateAmount);
         var increase = items.Where(i => (i.Discrepancy ?? 0) > 0).ToList();
         var decrease = items.Where(i => (i.Discrepancy ?? 0) < 0).ToList();
 
@@ -240,7 +245,9 @@ public static class StocktakeLogic
                 ActualQty: i.ActualQty ?? 0,
                 Discrepancy: i.Discrepancy ?? 0,
                 UnitCost: i.UnitCost ?? 0,
-                DiscrepancyValue: Math.Round((i.Discrepancy ?? 0) * (i.UnitCost ?? 0), 0, MidpointRounding.AwayFromZero),
+                DiscrepancyValue: Math.Min(
+                    Math.Round((i.Discrepancy ?? 0) * (i.UnitCost ?? 0), 0, MidpointRounding.AwayFromZero),
+                    MoneyValidationConstants.MaxAggregateAmount),
                 Reason: i.DiscrepancyReason))
             .ToList();
         return new StocktakeDetailDto(ToListDto(t, names), items);

@@ -45,6 +45,8 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
     public virtual DbSet<MstProductImage> MstProductImages { get; set; }
 
+    public virtual DbSet<MstProductSupplier> MstProductSuppliers { get; set; }
+
     public virtual DbSet<MstUnit> MstUnits { get; set; }
 
     public virtual DbSet<MstUnitConversion> MstUnitConversions { get; set; }
@@ -280,13 +282,13 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasMaxLength(20)
                 .HasColumnName("discount_type");
             entity.Property(e => e.DiscountValue)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("discount_value");
             entity.Property(e => e.DiscountAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("discount_amount");
             entity.Property(e => e.LineTotal)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("line_total");
 
             entity.HasOne(d => d.Order).WithMany(p => p.DtlOrderItems)
@@ -593,13 +595,13 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasMaxLength(255)
                 .HasColumnName("address");
             entity.Property(e => e.CreditLimit)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("credit_limit");
             entity.Property(e => e.CurrentDebt)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("current_debt");
             entity.Property(e => e.CurrentPayable)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("current_payable");
             entity.Property(e => e.Email)
                 .HasMaxLength(100)
@@ -625,6 +627,50 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.Phone)
                 .HasMaxLength(20)
                 .HasColumnName("phone");
+            // Hồ sơ nhà cung cấp (07/12/2026, BUG-03): liên hệ, pháp lý, thanh toán, cung ứng
+            entity.Property(e => e.ContactName).HasMaxLength(100).HasColumnName("contact_name");
+            entity.Property(e => e.ContactPhone).HasMaxLength(20).HasColumnName("contact_phone");
+            entity.Property(e => e.TaxCode).HasMaxLength(20).HasColumnName("tax_code");
+            entity.Property(e => e.SupplierGroup).HasMaxLength(30).HasColumnName("supplier_group");
+            entity.Property(e => e.PaymentTermDays).HasColumnName("payment_term_days");
+            entity.Property(e => e.DefaultPaymentMethod).HasMaxLength(20).HasColumnName("default_payment_method");
+            entity.Property(e => e.BankName).HasMaxLength(100).HasColumnName("bank_name");
+            entity.Property(e => e.BankAccountNo).HasMaxLength(30).HasColumnName("bank_account_no");
+            entity.Property(e => e.BankAccountHolder).HasMaxLength(100).HasColumnName("bank_account_holder");
+            entity.Property(e => e.DefaultLeadTimeDays).HasColumnName("default_lead_time_days");
+            entity.Property(e => e.MinOrderValue).HasPrecision(18, 2).HasColumnName("min_order_value");
+        });
+
+        modelBuilder.Entity<MstProductSupplier>(entity =>
+        {
+            entity.HasKey(e => e.ProductSupplierId).HasName("mst_product_suppliers_pkey");
+
+            entity.ToTable("mst_product_suppliers", "stockflow");
+
+            // Mỗi cặp mặt hàng – NCC chỉ một dòng
+            entity.HasIndex(e => new { e.ProductId, e.PartnerId }, "uq_mst_product_suppliers_product_partner").IsUnique();
+            entity.HasIndex(e => e.PartnerId, "ix_mst_product_suppliers_partner_id");
+
+            entity.Property(e => e.ProductSupplierId).HasColumnName("product_supplier_id");
+            entity.Property(e => e.ProductId).HasColumnName("product_id");
+            entity.Property(e => e.PartnerId).HasColumnName("partner_id");
+            entity.Property(e => e.SupplierSku).HasMaxLength(50).HasColumnName("supplier_sku");
+            entity.Property(e => e.QuotedPrice).HasPrecision(18, 2).HasColumnName("quoted_price");
+            entity.Property(e => e.MinOrderQty).HasPrecision(18, 4).HasColumnName("min_order_qty");
+            entity.Property(e => e.LeadTimeDays).HasColumnName("lead_time_days");
+            entity.Property(e => e.IsPreferred).HasDefaultValue(false).HasColumnName("is_preferred");
+            entity.Property(e => e.PriceUpdatedAt).HasColumnType("timestamp without time zone").HasColumnName("price_updated_at");
+            entity.Property(e => e.CreatedAt).HasColumnType("timestamp without time zone").HasColumnName("created_at");
+
+            entity.HasOne(d => d.Product).WithMany(p => p.MstProductSuppliers)
+                .HasForeignKey(d => d.ProductId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_mst_product_suppliers_product_id");
+
+            entity.HasOne(d => d.Partner).WithMany(p => p.MstProductSuppliers)
+                .HasForeignKey(d => d.PartnerId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_mst_product_suppliers_partner_id");
         });
 
         modelBuilder.Entity<MstInventoryLot>(entity =>
@@ -964,7 +1010,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasColumnName("approval_notes");
             entity.Property(e => e.ApprovedBy).HasColumnName("approved_by");
             entity.Property(e => e.CurrentLimit)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("current_limit");
             entity.Property(e => e.PartnerId).HasColumnName("partner_id");
             entity.Property(e => e.Reason)
@@ -975,7 +1021,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasColumnName("request_date");
             entity.Property(e => e.RequestedBy).HasColumnName("requested_by");
             entity.Property(e => e.RequestedLimit)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("requested_limit");
             entity.Property(e => e.SalesOrderId).HasColumnName("sales_order_id");
             // Concurrency token (chỉ cấu hình EF, không đổi DB): UPDATE kèm điều kiện giá trị cũ,
@@ -992,7 +1038,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasMaxLength(20)
                 .HasColumnName("approval_type");
             entity.Property(e => e.ApprovedLimit)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("approved_limit");
             entity.HasIndex(e => e.RequestCode, "uq_trx_credit_limit_requests_request_code").IsUnique();
 
@@ -1023,7 +1069,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.Property(e => e.TxId).HasColumnName("tx_id");
             entity.Property(e => e.Amount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("amount");
             entity.Property(e => e.CreatedBy).HasColumnName("created_by");
             entity.Property(e => e.Description)
@@ -1169,7 +1215,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasColumnName("status");
             entity.Property(e => e.WarehouseId).HasColumnName("warehouse_id");
             entity.Property(e => e.DiscountAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("discount_amount");
 
             entity.Property(e => e.PurchaseOrderId).HasColumnName("purchase_order_id");
@@ -1221,10 +1267,10 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.ExpectedDate)
                 .HasColumnName("expected_date");
             entity.Property(e => e.DiscountAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("discount_amount");
             entity.Property(e => e.TotalAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("total_amount");
             entity.Property(e => e.Notes)
                 .HasMaxLength(500)
@@ -1391,7 +1437,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.DraftKey).HasMaxLength(64).HasColumnName("draft_key");
             entity.Property(e => e.ReferenceCode).HasMaxLength(30).HasColumnName("reference_code");
             entity.HasIndex(e => e.DraftKey, "ix_trx_payos_payments_draft_key");
-            entity.Property(e => e.Amount).HasPrecision(18, 2).HasColumnName("amount");
+            entity.Property(e => e.Amount).HasPrecision(27, 2).HasColumnName("amount");
             entity.Property(e => e.Description).HasMaxLength(50).HasColumnName("description");
             entity.Property(e => e.Status).HasMaxLength(20).HasColumnName("status");
             entity.Property(e => e.CheckoutUrl).HasMaxLength(500).HasColumnName("checkout_url");
@@ -1401,7 +1447,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.AccountName).HasMaxLength(200).HasColumnName("account_name");
             entity.Property(e => e.ExpiredAt).HasColumnType("timestamp without time zone").HasColumnName("expired_at");
             entity.Property(e => e.PaidAt).HasColumnType("timestamp without time zone").HasColumnName("paid_at");
-            entity.Property(e => e.PaidAmount).HasPrecision(18, 2).HasColumnName("paid_amount");
+            entity.Property(e => e.PaidAmount).HasPrecision(27, 2).HasColumnName("paid_amount");
             entity.Property(e => e.PayosReference).HasMaxLength(100).HasColumnName("payos_reference");
             entity.Property(e => e.CreatedBy).HasColumnName("created_by");
             entity.Property(e => e.CreatedAt).HasColumnType("timestamp without time zone").HasColumnName("created_at");
@@ -1503,10 +1549,10 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasColumnType("timestamp without time zone")
                 .HasColumnName("order_date");
             entity.Property(e => e.OutstandingAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("outstanding_amount");
             entity.Property(e => e.PaidAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("paid_amount");
             entity.Property(e => e.PartnerId).HasColumnName("partner_id");
             entity.Property(e => e.PaymentStatus)
@@ -1516,19 +1562,19 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasMaxLength(20)
                 .HasColumnName("status");
             entity.Property(e => e.TotalAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("total_amount");
             entity.Property(e => e.SubTotal)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("sub_total");
             entity.Property(e => e.DiscountType)
                 .HasMaxLength(20)
                 .HasColumnName("discount_type");
             entity.Property(e => e.DiscountValue)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("discount_value");
             entity.Property(e => e.DiscountAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("discount_amount");
             entity.Property(e => e.OrderType)
                 .HasMaxLength(20)
@@ -1540,7 +1586,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasColumnName("delivery_date");
             entity.Property(e => e.BookingOrderId).HasColumnName("booking_order_id");
             entity.Property(e => e.DepositAmount)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasDefaultValue(0m)
                 .HasColumnName("deposit_amount");
             entity.HasOne(d => d.Warehouse).WithMany()
@@ -1904,11 +1950,11 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasMaxLength(20)
                 .HasColumnName("status");
             entity.Property(e => e.WarehouseId).HasColumnName("warehouse_id");
-            entity.Property(e => e.TotalGoodsAmount).HasPrecision(18, 2).HasDefaultValue(0m).HasColumnName("total_goods_amount");
-            entity.Property(e => e.DiscountAmount).HasPrecision(18, 2).HasDefaultValue(0m).HasColumnName("discount_amount");
-            entity.Property(e => e.ReturnFee).HasPrecision(18, 2).HasDefaultValue(0m).HasColumnName("return_fee");
-            entity.Property(e => e.TotalAmount).HasPrecision(18, 2).HasDefaultValue(0m).HasColumnName("total_amount");
-            entity.Property(e => e.RefundAmount).HasPrecision(18, 2).HasDefaultValue(0m).HasColumnName("refund_amount");
+            entity.Property(e => e.TotalGoodsAmount).HasPrecision(27, 2).HasDefaultValue(0m).HasColumnName("total_goods_amount");
+            entity.Property(e => e.DiscountAmount).HasPrecision(27, 2).HasDefaultValue(0m).HasColumnName("discount_amount");
+            entity.Property(e => e.ReturnFee).HasPrecision(27, 2).HasDefaultValue(0m).HasColumnName("return_fee");
+            entity.Property(e => e.TotalAmount).HasPrecision(27, 2).HasDefaultValue(0m).HasColumnName("total_amount");
+            entity.Property(e => e.RefundAmount).HasPrecision(27, 2).HasDefaultValue(0m).HasColumnName("refund_amount");
             entity.Property(e => e.PaymentMethod).HasMaxLength(20).HasColumnName("payment_method");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp without time zone").HasColumnName("updated_at");
             entity.HasOne(d => d.Warehouse).WithMany()
@@ -2169,7 +2215,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasMaxLength(10)
                 .HasColumnName("formula_operator");
             entity.Property(e => e.FormulaValue)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("formula_value");
             entity.Property(e => e.FormulaUnit)
                 .HasMaxLength(20)
@@ -2268,13 +2314,13 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.Property(e => e.SettingId).ValueGeneratedNever().HasColumnName("setting_id");
             entity.Property(e => e.EnableDebtAmountWarning).HasColumnName("enable_debt_amount_warning");
-            entity.Property(e => e.DebtAmountThreshold).HasPrecision(18, 2).HasColumnName("debt_amount_threshold");
+            entity.Property(e => e.DebtAmountThreshold).HasPrecision(27, 2).HasColumnName("debt_amount_threshold");
             entity.Property(e => e.EnableDebtDaysWarning).HasColumnName("enable_debt_days_warning");
             entity.Property(e => e.DebtDaysThreshold).HasColumnName("debt_days_threshold");
             entity.Property(e => e.DebtDaysFrom).HasMaxLength(20).HasColumnName("debt_days_from");
             entity.Property(e => e.AllowDebtOverLimit).HasColumnName("allow_debt_over_limit");
             entity.Property(e => e.DefaultCreditLimit)
-                .HasPrecision(18, 2)
+                .HasPrecision(27, 2)
                 .HasColumnName("default_credit_limit");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp with time zone").HasColumnName("updated_at");
             entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
@@ -2295,8 +2341,8 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.Property(e => e.HistoryId).HasColumnName("history_id");
             entity.Property(e => e.PartnerId).HasColumnName("partner_id");
-            entity.Property(e => e.OldLimit).HasPrecision(18, 2).HasColumnName("old_limit");
-            entity.Property(e => e.NewLimit).HasPrecision(18, 2).HasColumnName("new_limit");
+            entity.Property(e => e.OldLimit).HasPrecision(27, 2).HasColumnName("old_limit");
+            entity.Property(e => e.NewLimit).HasPrecision(27, 2).HasColumnName("new_limit");
             entity.Property(e => e.Source).HasMaxLength(30).HasColumnName("source");
             entity.Property(e => e.Reason).HasMaxLength(500).HasColumnName("reason");
             entity.Property(e => e.RequestId).HasColumnName("request_id");
@@ -2333,9 +2379,9 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.ReturnDate).HasColumnType("timestamp without time zone").HasColumnName("return_date");
             entity.Property(e => e.Status).HasMaxLength(20).HasColumnName("status");
             entity.Property(e => e.ReturnType).HasMaxLength(20).HasDefaultValue("STOCK").HasColumnName("return_type");
-            entity.Property(e => e.DiscountAmount).HasPrecision(18, 2).HasColumnName("discount_amount");
-            entity.Property(e => e.TotalAmount).HasPrecision(18, 2).HasColumnName("total_amount");
-            entity.Property(e => e.RefundAmount).HasPrecision(18, 2).HasColumnName("refund_amount");
+            entity.Property(e => e.DiscountAmount).HasPrecision(27, 2).HasColumnName("discount_amount");
+            entity.Property(e => e.TotalAmount).HasPrecision(27, 2).HasColumnName("total_amount");
+            entity.Property(e => e.RefundAmount).HasPrecision(27, 2).HasColumnName("refund_amount");
             entity.Property(e => e.PaymentMethod).HasMaxLength(20).HasColumnName("payment_method");
             entity.Property(e => e.Notes).HasMaxLength(500).HasColumnName("notes");
             entity.Property(e => e.CreatedBy).HasColumnName("created_by");

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -18,6 +19,25 @@ public record UpdatePriceBookPricesCommand(
     int PriceBookId,
     List<UpdateProductPriceItemDto> Items
 ) : IRequest<Result>;
+
+public class UpdatePriceBookPricesCommandValidator : AbstractValidator<UpdatePriceBookPricesCommand>
+{
+    public UpdatePriceBookPricesCommandValidator()
+    {
+        RuleFor(x => x.PriceBookId)
+            .GreaterThan(0).WithMessage("ID bảng giá không hợp lệ.");
+
+        RuleForEach(x => x.Items).ChildRules(item =>
+        {
+            item.RuleFor(i => i.ProductId)
+                .GreaterThan(0).WithMessage("ID sản phẩm không hợp lệ.");
+            item.RuleFor(i => i.Price)
+                .GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm.")
+                .LessThanOrEqualTo(PriceBookFormulaRules.MaxPrice)
+                .WithMessage($"Đơn giá không được vượt quá {PriceBookFormulaRules.MaxPrice:N0} đ.");
+        });
+    }
+}
 
 public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBookPricesCommand, Result>
 {
@@ -41,6 +61,17 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
         if (pb == null)
         {
             return Result.Failure("Không tìm thấy bảng giá.");
+        }
+
+        // Chặn đơn giá vô lý / tràn cột numeric ngay từ đầu (áp cho cả giá đơn vị quy đổi)
+        foreach (var item in request.Items)
+        {
+            if (item.ProductId <= 0)
+                return Result.Failure("ID sản phẩm không hợp lệ.");
+            if (item.Price < 0)
+                return Result.Failure("Đơn giá không được âm.");
+            if (item.Price > PriceBookFormulaRules.MaxPrice)
+                return Result.Failure($"Đơn giá không được vượt quá {PriceBookFormulaRules.MaxPrice:N0} đ.");
         }
 
         // Giá đơn vị quy đổi (UnitCode) chỉ sửa ở Bảng giá chung: lưu vào giá bán của đơn vị trong variants_json
@@ -85,9 +116,6 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
 
         pb.UpdatedAt = VietnamTime.Now;
 
-        // Nếu cập nhật Bảng giá chung (hoặc bảng giá mặc định):
-        // 1. Đồng bộ giá bán StandardPrice vào bảng MstProducts để toàn bộ hệ thống (danh mục hàng hóa, đơn hàng) nhận giá mới
-        // 2. Tự động tính toán lại đơn giá cho các bảng giá khác có công thức dựa trên Giá chung
         if (pb.IsDefault)
         {
             var products = await _context.MstProducts
@@ -122,6 +150,20 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
                 var depItemMap = depExistingItems
                     .GroupBy(i => (i.PriceBookId, i.ProductId))
                     .ToDictionary(g => g.Key, g => g.First());
+
+                // Kiểm tra trước toàn bộ giá tính lại: tránh lưu nửa chừng rồi mới phát hiện tràn giới hạn
+                var productCodeMap = products.ToDictionary(p => p.ProductId, p => p.ProductCode ?? $"#{p.ProductId}");
+                foreach (var depBook in dependentBooks)
+                {
+                    foreach (var item in baseItems)
+                    {
+                        var checkPrice = PriceFormulaCalculator.CalculatePrice(
+                            Math.Max(0, item.Price), depBook.FormulaOperator, depBook.FormulaValue, depBook.FormulaUnit);
+                        var priceError = PriceBookFormulaRules.ValidateResultPrice(
+                            checkPrice, productCodeMap.GetValueOrDefault(item.ProductId, $"#{item.ProductId}"), depBook.PriceBookName);
+                        if (priceError != null) return Result.Failure(priceError);
+                    }
+                }
 
                 foreach (var depBook in dependentBooks)
                 {

@@ -161,6 +161,12 @@ public class PurchaseOrderQueryHandler :
             .Where(t => t.TxType == "SUPPLIER_PAYMENT" && t.Status != "CANCELLED" &&
                         t.ReferenceType == "GOODS_RECEIPT" && t.ReferenceId != null && completedIds.Contains(t.ReferenceId.Value))
             .SumAsync(t => t.Amount ?? 0, ct);
+        // Tiền trả trước NCC còn nằm trên phiếu đặt (chưa trừ vào phiếu nhập) cũng là tiền đã trả cho phiếu đặt
+        var depositAmount = await PurchaseOrderDeposit.RemainingAsync(_context, po.PoId, ct);
+        paidAmount += depositAmount;
+        // Tiền trả thừa ở phiếu nhập đã hoàn thành (đã nằm trong paidAmount) cũng được trừ vào lần nhập tới
+        if (po.Status == PurchaseOrderHelper.Ordered || po.Status == PurchaseOrderHelper.Partial)
+            depositAmount += (await PurchaseOrderDeposit.ReceiptExcessAsync(_context, po.PoId, null, ct)).Values.Sum(x => x.Excess);
 
         // Tiền hàng / giảm giá / tổng cộng theo SL đã nhập (chưa nhập thì bằng giá trị đặt)
         var amounts = PurchaseOrderHelper.AmountsByReceived(po, completedLines);
@@ -197,6 +203,7 @@ public class PurchaseOrderQueryHandler :
             po.MergedFromPos.OrderBy(m => m.PoId).Select(m => m.PoCode ?? "").ToList(),
             paidAmount,
             po.ExpectedDate,
-            po.Version));
+            po.Version,
+            depositAmount));
     }
 }

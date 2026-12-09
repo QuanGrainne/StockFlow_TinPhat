@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
@@ -24,7 +25,8 @@ public class CreateSupplierPaymentCommandValidator : AbstractValidator<CreateSup
     public CreateSupplierPaymentCommandValidator()
     {
         RuleFor(x => x.Request.Amount)
-            .GreaterThan(0).WithMessage("Số tiền thanh toán phải lớn hơn 0.");
+            .GreaterThan(0).WithMessage("Số tiền thanh toán phải lớn hơn 0.")
+            .MustBeValidPaymentAmount();
 
         RuleForEach(x => x.Request.Allocations)
             .Must(a => a.Amount >= 0).WithMessage("Số tiền phân bổ không được âm.");

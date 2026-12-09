@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Suppliers.DTOs;
+using StockFlow.Application.Features.Suppliers.Helpers;
 
 namespace StockFlow.Application.Features.Suppliers.Commands;
 
@@ -23,11 +24,20 @@ public class UpdateSupplierCommandValidator : AbstractValidator<UpdateSupplierCo
                 .EmailAddress().WithMessage("Địa chỉ email không đúng định dạng.");
         });
 
+        // Sửa NCC: nếu nhập số điện thoại thì phải đúng định dạng VN (NCC cũ chưa có SĐT vẫn sửa được)
         When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), () =>
         {
             RuleFor(x => x.Request.Phone)
-                .MaximumLength(11).WithMessage("Số điện thoại tối đa 11 ký tự.");
+                .Must(PhoneRules.IsValid).WithMessage(PhoneRules.InvalidMessage);
         });
+
+        // Hồ sơ NCC và tab "Mặt hàng cung cấp" (BUG-03)
+        RuleFor(x => x.Request.Profile!)
+            .SetValidator(new SupplierProfileRequestValidator())
+            .When(x => x.Request.Profile != null);
+        RuleFor(x => x.Request.Products!)
+            .SetValidator(new SupplierProductListValidator())
+            .When(x => x.Request.Products != null);
     }
 }
 
@@ -70,6 +80,20 @@ public class UpdateSupplierCommandHandler : IRequestHandler<UpdateSupplierComman
         if (req.IsActive.HasValue)
         {
             partner.IsActive = req.IsActive.Value;
+        }
+
+        // Hồ sơ NCC + mặt hàng cung cấp: không gửi thì giữ nguyên (VD cập nhật hàng loạt từ file Excel)
+        if (req.Profile != null)
+        {
+            var taxError = await SupplierTaxCodeCheck.DuplicateErrorAsync(_context, req.Profile.TaxCode, partner.PartnerId, cancellationToken);
+            if (taxError != null) return Result.Failure<SupplierDto>(taxError);
+            SupplierProfileRules.Apply(partner, req.Profile);
+        }
+        if (req.Products != null)
+        {
+            var productError = await ProductSupplierLinks.ValidateProductsAsync(_context, req.Products, cancellationToken);
+            if (productError != null) return Result.Failure<SupplierDto>(productError);
+            await ProductSupplierLinks.ReplaceAsync(_context, partner, req.Products, cancellationToken);
         }
 
         await _context.SaveChangesAsync(cancellationToken);

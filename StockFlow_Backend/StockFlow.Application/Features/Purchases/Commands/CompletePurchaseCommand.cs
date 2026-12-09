@@ -10,6 +10,7 @@ using StockFlow.Application.Common.Inventory;
 using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.Purchases.Helpers;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Purchases.Commands;
@@ -72,6 +73,20 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
         }
         int currentUserId = _currentUserService.UserId.Value;
 
+        // Phiếu tạm theo phiếu đặt: trong lúc chờ, phiếu nhập khác có thể đã nhập phần còn lại → kiểm lại SL giao
+        // (giá / mặt hàng đã kiểm lúc lưu phiếu tạm nên không kiểm lại)
+        if (receipt.PurchaseOrderId.HasValue)
+        {
+            var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
+                _context, receipt.PurchaseOrderId.Value, receipt.ExternalPoNumber,
+                receipt.DtlGoodsReceiptItems.Select(i => new ReceiptLineCheck(i.ProductId, PurchaseStockOps.Quantity(i), i.DefectiveQty ?? 0)).ToList(),
+                excludeGrId: receipt.GrId, currentLines: receipt.DtlGoodsReceiptItems.ToList(), cancellationToken);
+            if (poLineError != null)
+            {
+                return Result.Failure<PurchaseDetailDto>(poLineError);
+            }
+        }
+
         int warehouseId = receipt.WarehouseId;
         // Thời điểm xác nhận nhập kho theo giờ Việt Nam
         DateTime receivedDate = VietnamTime.Now;
@@ -109,16 +124,31 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             }
 
             // 2. Xử lý thanh toán & Công nợ
-            decimal paidAmount = Math.Clamp(command.Request.PaidAmount, 0, totalAmount);
+            var totalLimitError = PurchasePricing.ValidateTotalAmount(totalAmount, totalAmount);
+            if (totalLimitError != null)
+            {
+                if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                return Result.Failure<PurchaseDetailDto>(totalLimitError);
+            }
+
+            // Tiền đã trả trước NCC theo phiếu đặt trừ vào phiếu nhập trước, tiền trả thêm lúc nhập tính sau
+            // Tiền trả thừa ở phiếu nhập khác cùng phiếu đặt (VD phiếu đã sửa giảm SL) gom về phiếu đặt trước khi trừ
+            if (receipt.PurchaseOrderId.HasValue)
+                await PurchaseOrderDeposit.ReclaimExcessAsync(_context, receipt.PurchaseOrderId.Value, receipt.GrId, cancellationToken);
+            decimal depositApplied = receipt.PurchaseOrderId.HasValue
+                ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, receipt.PurchaseOrderId.Value, receipt.GrId, totalAmount, cancellationToken)
+                : 0;
+            decimal paidNow = Math.Clamp(command.Request.PaidAmount, 0, totalAmount - depositApplied);
+            decimal paidAmount = depositApplied + paidNow;
             decimal debtAmount = Math.Max(0, totalAmount - paidAmount);
 
-            if (paidAmount > 0)
+            if (paidNow > 0)
             {
                 var finTx = new TrxFinancialTransaction
                 {
                     PartnerId = receipt.PartnerId,
                     TxType = "SUPPLIER_PAYMENT",
-                    Amount = paidAmount,
+                    Amount = paidNow,
                     PaymentMethod = string.IsNullOrWhiteSpace(command.Request.PaymentMethod) ? "CASH" : command.Request.PaymentMethod.Trim().ToUpperInvariant(),
                     ReferenceType = "GOODS_RECEIPT",
                     ReferenceId = receipt.GrId,
@@ -130,10 +160,21 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
                 _context.TrxFinancialTransactions.Add(finTx);
             }
 
-            if (debtAmount > 0 && receipt.Partner != null)
+            // Phần trả trước đã trừ công nợ lúc trả nên cộng lại ở đây (nợ tăng = tiền hàng − tiền trả thêm lúc nhập)
+            if (debtAmount + depositApplied > 0 && receipt.Partner != null)
             {
-                receipt.Partner.CurrentPayable = (receipt.Partner.CurrentPayable ?? 0) + debtAmount;
+                var payableError = PurchasePricing.ValidatePayableIncrease(receipt.Partner.CurrentPayable, debtAmount + depositApplied);
+                if (payableError != null)
+                {
+                    if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                    return Result.Failure<PurchaseDetailDto>(payableError);
+                }
+                receipt.Partner.CurrentPayable = (receipt.Partner.CurrentPayable ?? 0) + debtAmount + depositApplied;
             }
+
+            // Mặt hàng NCC chưa có trong danh sách "Mặt hàng cung cấp" thì thêm vào (gợi ý NCC khi đặt hàng, BUG-03)
+            await ProductSupplierLinks.EnsureFromReceiptAsync(_context, receipt.PartnerId,
+                receipt.DtlGoodsReceiptItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
 
             // 3. Đổi trạng thái sang COMPLETED và cập nhật người xác nhận
             receipt.Status = "COMPLETED";

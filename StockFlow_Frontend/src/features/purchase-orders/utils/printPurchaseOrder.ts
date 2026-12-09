@@ -17,6 +17,7 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderDetail, notes: string): 
         <td class="c">${idx + 1}</td>
         <td>${escapeHtml(it.productCode)}</td>
         <td>${escapeHtml(name)}</td>
+        <td class="c">${escapeHtml(it.unit || '')}</td>
         <td class="r">${printMoney(it.unitPrice)}</td>
         <td class="r">${printQty(it.orderedQty)}</td>
         <td class="r">${printQty(it.receivedQty)}</td>
@@ -68,9 +69,10 @@ export function buildPurchaseOrderHtml(po: PurchaseOrderDetail, notes: string): 
         <th style="width:36px">STT</th>
         <th style="width:90px">Mã hàng</th>
         <th>Tên hàng</th>
+        <th style="width:56px">ĐVT</th>
         <th style="width:76px">Đơn giá</th>
         <th style="width:56px">SL đặt</th>
-        <th style="width:60px">SL đã nhập</th>
+        <th style="width:60px">Đã nhập kho</th>
         <th style="width:72px">Chiết khấu</th>
         <th style="width:86px">Thành tiền</th>
       </tr>

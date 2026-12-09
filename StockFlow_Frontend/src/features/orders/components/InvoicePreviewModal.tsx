@@ -141,9 +141,10 @@ export default function InvoicePreviewModal({ orderId, onClose }: InvoicePreview
                         </td>
                         <td className="py-2.5 px-3">
                           {it.productName}
-                          {it.unitName ? <span className="text-[#677484]"> ({it.unitName})</span> : null}
                         </td>
-                        <td className="py-2.5 px-3 text-right">{money.format(it.quantity)}</td>
+                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {money.format(it.quantity)} <span className="text-[#677484]">{it.unitName}</span>
+                        </td>
                         <td className="py-2.5 px-3 text-right">{money.format(it.originalPrice || it.unitPrice)}</td>
                         <td className="py-2.5 px-3 text-right">{it.discountAmount > 0 ? money.format(it.discountAmount) : ''}</td>
                         <td className="py-2.5 px-3 text-right">{money.format(it.unitPrice)}</td>

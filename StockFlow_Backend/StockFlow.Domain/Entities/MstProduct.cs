@@ -78,6 +78,8 @@ public partial class MstProduct
 
     public virtual ICollection<MstProductImage> MstProductImages { get; set; } = new List<MstProductImage>();
 
+    public virtual ICollection<MstProductSupplier> MstProductSuppliers { get; set; } = new List<MstProductSupplier>();
+
     public virtual ICollection<MstUnitConversion> MstUnitConversions { get; set; } = new List<MstUnitConversion>();
 
     public virtual ICollection<TrxFinishedGoodsReceipt> TrxFinishedGoodsReceipts { get; set; } = new List<TrxFinishedGoodsReceipt>();

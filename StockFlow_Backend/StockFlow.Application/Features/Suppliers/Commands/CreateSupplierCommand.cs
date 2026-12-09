@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Suppliers.DTOs;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Suppliers.Commands;
@@ -25,11 +26,20 @@ public class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCo
                 .EmailAddress().WithMessage("Địa chỉ email không đúng định dạng.");
         });
 
-        When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), () =>
-        {
-            RuleFor(x => x.Request.Phone)
-                .MaximumLength(11).WithMessage("Số điện thoại tối đa 11 ký tự.");
-        });
+        // Số điện thoại NCC bắt buộc khi tạo và đúng định dạng VN (nhận xét Hội đồng: form tạo nhanh NCC
+        // cho nhập linh tinh hoặc để trống). Cùng quy tắc với khách hàng (PhoneRules).
+        RuleFor(x => x.Request.Phone)
+            .NotEmpty().WithMessage("Vui lòng nhập số điện thoại nhà cung cấp.")
+            .Must(PhoneRules.IsValid).WithMessage(PhoneRules.InvalidMessage)
+            .When(x => !string.IsNullOrWhiteSpace(x.Request.Phone), ApplyConditionTo.CurrentValidator);
+
+        // Hồ sơ NCC và tab "Mặt hàng cung cấp" (BUG-03)
+        RuleFor(x => x.Request.Profile!)
+            .SetValidator(new SupplierProfileRequestValidator())
+            .When(x => x.Request.Profile != null);
+        RuleFor(x => x.Request.Products!)
+            .SetValidator(new SupplierProductListValidator())
+            .When(x => x.Request.Products != null);
     }
 }
 
@@ -109,6 +119,20 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
             CreatedAt = VietnamTime.Now,
             CreatedBy = _currentUserService.UserId
         };
+
+        // 3. Hồ sơ NCC + mặt hàng cung cấp
+        if (req.Profile != null)
+        {
+            var taxError = await SupplierTaxCodeCheck.DuplicateErrorAsync(_context, req.Profile.TaxCode, null, cancellationToken);
+            if (taxError != null) return Result.Failure<SupplierDto>(taxError);
+            SupplierProfileRules.Apply(partner, req.Profile);
+        }
+        if (req.Products is { Count: > 0 })
+        {
+            var productError = await ProductSupplierLinks.ValidateProductsAsync(_context, req.Products, cancellationToken);
+            if (productError != null) return Result.Failure<SupplierDto>(productError);
+            await ProductSupplierLinks.ReplaceAsync(_context, partner, req.Products, cancellationToken);
+        }
 
         await _context.MstBusinessPartners.AddAsync(partner, cancellationToken);
         await _context.SaveChangesAsync(cancellationToken);

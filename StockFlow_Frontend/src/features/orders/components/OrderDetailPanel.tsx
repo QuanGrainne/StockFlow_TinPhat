@@ -1,8 +1,8 @@
 // src/features/orders/components/OrderDetailPanel.tsx
 // Chi tiết 1 hóa đơn (mở rộng ngay dưới dòng trong màn Hóa đơn):
 // - Tab "Thông tin": khách, mã, trạng thái, người tạo/bán, ngày bán, kênh bán, bảng giá, dòng hàng, ghi chú, tổng kết.
-// - Tab "Lịch sử thanh toán": các phiếu thu của hóa đơn.
-// - Tab "Lịch sử trả hàng" (khi có phiếu trả): mọi phiếu trả của hóa đơn, bấm mã mở phiếu ở tab mới.
+// - Tab "Lịch sử thanh toán": các phiếu thu của hóa đơn, bấm mã mở popup phiếu thu.
+// - Tab "Lịch sử trả hàng" (khi có phiếu trả): mọi phiếu trả của hóa đơn, bấm mã mở popup xem nhanh phiếu trả.
 // - Thao tác: Hủy, Sao chép (mở sang màn Bán hàng), Xuất file, Lưu, In.
 // Giao diện cùng chuẩn dòng mở rộng của Nhà cung cấp / Khách hàng.
 
@@ -12,8 +12,8 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
 import { Copy, FileDown, Loader2, Printer, Save, Trash2, Undo2, X } from 'lucide-react';
-import { PartnerLink, ProductCodeLink } from '@/components/links/EntityLinks';
-import { documentLinkHref } from '@/lib/navigation/documentLink';
+import { DocumentCodeLink, PartnerLink, ProductCodeLink } from '@/components/links/EntityLinks';
+import { CustomerReceiptModal } from '@/features/customers';
 
 import type { OrderDetail } from '../types';
 import { orderService } from '../services/orderService';
@@ -144,6 +144,8 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   const [salesRep, setSalesRep] = useState('');
   const [saving, setSaving] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  /** Mã phiếu thu đang mở popup (tab Lịch sử thanh toán); null = đóng */
+  const [receiptCode, setReceiptCode] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
 
   const applyOrder = useCallback((data: OrderDetail) => {
@@ -405,9 +407,11 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                         </td>
                         <td className="py-2.5 px-3">
                           {it.productName}
-                          {it.unitName ? <span className="text-[#677484]"> ({it.unitName})</span> : null}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono">{money.format(it.quantity)}</td>
+                        {/* SL kèm ĐVT ngay cạnh số (VD "5 lốc") */}
+                        <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
+                          {money.format(it.quantity)} <span className="font-sans text-[#677484]">{it.unitName}</span>
+                        </td>
                         <td className="py-2.5 px-3 text-right font-mono">{money.format(it.originalPrice || it.unitPrice)}</td>
                         <td className="py-2.5 px-3 text-right font-mono">{it.discountAmount > 0 ? money.format(it.discountAmount) : ''}</td>
                         <td className="py-2.5 px-3 text-right font-mono">{money.format(it.unitPrice)}</td>
@@ -571,7 +575,19 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                     return (
                       <tr key={tx.txId} className="hover:bg-[#f7f8f9]">
                         <td className="py-2.5 px-3">
-                          <div className="font-medium text-[#0070f4]">{tx.txCode}</div>
+                          {/* Bấm mã phiếu thu → popup phiếu thu (như sổ Nợ cần thu của khách), không rời màn hóa đơn */}
+                          {order.customer?.partnerId ? (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptCode(tx.txCode)}
+                              className="font-medium text-[#0070f4] hover:underline cursor-pointer"
+                              title={`Xem phiếu thu ${tx.txCode}`}
+                            >
+                              {tx.txCode}
+                            </button>
+                          ) : (
+                            <div className="font-medium text-[#0070f4]">{tx.txCode}</div>
+                          )}
                           {/* Phiếu thu sinh từ tiền khách trả thừa ở hóa đơn khác */}
                           {tx.sourceOrderId && tx.sourceOrderCode && (
                             <div className="text-[12px] text-[#677484] whitespace-nowrap">
@@ -626,15 +642,14 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                     return (
                       <tr key={rr.returnRequestId} className="hover:bg-[#f7f8f9]">
                         <td className="py-2.5 px-3">
-                          <a
-                            href={documentLinkHref('/sales-returns', { code: rr.returnCode, id: rr.returnRequestId })}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="font-medium text-[#0070f4] hover:underline"
-                            title={`Mở phiếu trả hàng ${rr.returnCode}`}
-                          >
-                            {rr.returnCode}
-                          </a>
+                          {/* Bấm mã → popup xem nhanh phiếu trả (nút "Mở phiếu" trong popup mới mở màn Trả hàng); Ctrl+click vẫn mở tab mới */}
+                          <DocumentCodeLink
+                            kind="sales-return"
+                            code={rr.returnCode}
+                            id={rr.returnRequestId}
+                            date={rr.requestDate ? rr.requestDate.slice(0, 10) : null}
+                            className="font-medium"
+                          />
                         </td>
                         <td className="py-2.5 px-3 whitespace-nowrap">{formatDateTime(rr.requestDate)}</td>
                         <td className="py-2.5 px-3">{rr.createdByName || '—'}</td>
@@ -666,6 +681,18 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
           deposit={order.depositAmount}
           busy={cancelling} onConfirm={handleCancel} onClose={() => setConfirmCancel(false)} />
       )}
+      {receiptCode !== null && order.customer?.partnerId ? (
+        <CustomerReceiptModal
+          partnerId={order.customer.partnerId}
+          code={receiptCode}
+          onClose={() => setReceiptCode(null)}
+          // Sửa / hủy phiếu thu trong popup → tải lại hóa đơn + danh sách
+          onChanged={() => {
+            setReloadTick((t) => t + 1);
+            onReloadList?.();
+          }}
+        />
+      ) : null}
     </>
   );
 };

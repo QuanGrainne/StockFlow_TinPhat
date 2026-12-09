@@ -34,6 +34,7 @@ import { WarehouseFacility } from '@/features/admin/types';
 import { exportTransfersListToExcel } from '@/features/transfers/utils/transferExportUtils';
 import { adminService } from '@/features/admin/services/adminService';
 import { formatDateTimeVN, getDateRangeForPreset } from '@/features/transfers/utils/dateUtils';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 const statusBadgeConfig: Record<
   TransferStatus,
@@ -303,10 +304,10 @@ export default function TransfersScreen() {
                   <tr className="bg-white/75 border-b border-slate-200 font-bold text-[#15171a] text-[13px]">
                     <td colSpan={7}></td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-[#15171a]">
-                      {transfers.reduce((sum, t) => sum + (t.totalAmount || 0), 0).toLocaleString('vi-VN')}
+                      {formatMoneyDisplay(transfers.reduce((sum, t) => sum + (t.totalAmount || 0), 0))}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono font-bold text-[#15171a]">
-                      {transfers.reduce((sum, t) => sum + (t.totalReceivedAmount ?? 0), 0).toLocaleString('vi-VN')}
+                      {formatMoneyDisplay(transfers.reduce((sum, t) => sum + (t.totalReceivedAmount ?? 0), 0))}
                     </td>
                     <td></td>
                   </tr>
@@ -440,14 +441,14 @@ export default function TransfersScreen() {
                           {/* Giá trị chuyển */}
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-[#15171a]">
                             {t.totalAmount > 0
-                              ? `${t.totalAmount.toLocaleString('vi-VN')}`
+                              ? formatMoneyDisplay(t.totalAmount)
                               : '—'}
                           </td>
 
                           {/* Giá trị nhận (chỉ có khi phiếu đã nhận) */}
                           <td className="py-2.5 px-3 text-right font-mono font-bold text-[#15171a]">
                             {t.totalReceivedAmount !== null && t.totalReceivedAmount !== undefined
-                              ? t.totalReceivedAmount.toLocaleString('vi-VN')
+                              ? formatMoneyDisplay(t.totalReceivedAmount)
                               : '—'}
                           </td>
 

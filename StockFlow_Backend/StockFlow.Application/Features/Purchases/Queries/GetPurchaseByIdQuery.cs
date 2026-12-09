@@ -153,7 +153,11 @@ public class GetPurchaseByIdQueryHandler : IRequestHandler<GetPurchaseByIdQuery,
                 Payments: paymentDtos,
                 Returns: returns,
                 ReturnOffsetAmount: returnOffset,
-                Costing: costing
+                Costing: costing,
+                PurchaseOrderId: receipt.PurchaseOrderId,
+                // Giống SupplierDebtLedger: khoản trả không mã phiếu chi gắn phiếu nhập = trả ngay lúc nhập
+                PaidAtReceiptAmount: activePayments.Where(t => string.IsNullOrEmpty(t.TxCode)).Sum(t => t.Amount ?? 0),
+                DepositAmount: activePayments.Where(StockFlow.Application.Features.PurchaseOrders.Helpers.PurchaseOrderDeposit.IsDeposit).Sum(t => t.Amount ?? 0)
             );
 
             return Result.Success(detail);

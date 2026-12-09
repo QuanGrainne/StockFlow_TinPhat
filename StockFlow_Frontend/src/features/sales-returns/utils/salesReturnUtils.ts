@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { formatDateTimeVN } from '@/lib/utils/date';
 import { escapeHtml, printDateTime, printHtml, printMoney, printQty } from '@/lib/print/printHtml';
 import type { SalesReturnDetail, SalesReturnListItem, SalesReturnStatus } from '../types';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 export const RETURN_STATUS: Record<SalesReturnStatus, { label: string; cls: string }> = {
   COMPLETED: { label: 'Đã trả', cls: 'bg-[#e6f8ec] text-[#16a34a] border-[#bbf7d0]' },
@@ -17,7 +18,7 @@ export const RETURN_DEFAULT_STATUSES: SalesReturnStatus[] = ['COMPLETED'];
 
 export const PAY_METHOD_LABEL: Record<string, string> = { CASH: 'Tiền mặt', VIETQR: 'Chuyển khoản' };
 
-export const formatVnd = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+export const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
 
 const stamp = () => new Date().toISOString().slice(0, 10).replace(/-/g, '');
 

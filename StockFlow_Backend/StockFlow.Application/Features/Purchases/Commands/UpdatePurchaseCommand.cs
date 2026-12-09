@@ -11,6 +11,7 @@ using StockFlow.Application.Features.Purchases.DTOs;
 using StockFlow.Application.Features.PurchaseOrders.Helpers;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Application.Features.Purchases.Helpers;
+using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Purchases.Commands;
@@ -89,6 +90,13 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 {
                     return Result.Failure<PurchaseDetailDto>($"Đơn giá nhập của sản phẩm ID #{item.ProductId} không được âm.");
                 }
+                var limitError = PurchasePricing.ValidateLineLimits(item.ProductId, item.Quantity, item.DefectQuantity, item.UnitPrice);
+                if (limitError != null) return Result.Failure<PurchaseDetailDto>(limitError);
+            }
+            // Tổng tiền lớn: báo rõ giới hạn (cột tiền numeric(18,2))
+            if (!MoneyLimits.TotalIsWithin(req.Items.Select(i => (i.Quantity, i.UnitPrice))))
+            {
+                return Result.Failure<PurchaseDetailDto>(MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"));
             }
 
             var partner = await _context.MstBusinessPartners
@@ -117,9 +125,26 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>("Một số sản phẩm trong danh sách không tồn tại trong danh mục.");
             }
 
+            // Phiếu nhập theo phiếu đặt: không thêm hàng / đổi giá / nhận vượt SL còn phải nhập (sửa phiếu đặt trước)
+            if (receipt.PurchaseOrderId.HasValue)
+            {
+                var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
+                    _context, receipt.PurchaseOrderId.Value, receipt.ExternalPoNumber,
+                    req.Items.Select(i => new ReceiptLineCheck(i.ProductId, i.Quantity, i.DefectQuantity, i.UnitPrice, i.DiscountPercent)).ToList(),
+                    excludeGrId: receipt.GrId, currentLines: receipt.DtlGoodsReceiptItems.ToList(), cancellationToken);
+                if (poLineError != null)
+                {
+                    return Result.Failure<PurchaseDetailDto>(poLineError);
+                }
+            }
+
             // Cập nhật thông tin phiếu
             receipt.PartnerId = partner.PartnerId;
-            receipt.ExternalPoNumber = req.ExternalPoNumber?.Trim();
+            // Phiếu nhập theo phiếu đặt: luôn giữ mã phiếu đặt (không cho sửa / xoá liên kết)
+            if (!receipt.PurchaseOrderId.HasValue)
+            {
+                receipt.ExternalPoNumber = req.ExternalPoNumber?.Trim();
+            }
             receipt.ReceivedDate = req.ReceivedDate.HasValue ? VietnamTime.From(req.ReceivedDate) : receipt.ReceivedDate;
             receipt.Notes = req.Notes?.Trim();
 
@@ -141,6 +166,12 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
             _context.DtlGoodsReceiptItems.RemoveRange(oldItems);
 
             var pricing = PurchasePricing.Compute(req.Items, req.DiscountAmount);
+            var totalLimitError = PurchasePricing.ValidateTotalAmount(pricing.GoodsTotal, pricing.NetTotal);
+            if (totalLimitError != null)
+            {
+                if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                return Result.Failure<PurchaseDetailDto>(totalLimitError);
+            }
             receipt.DiscountAmount = pricing.DiscountApplied;
             var newItems = new List<DtlGoodsReceiptItem>();
             // SL đặt từng mặt hàng nếu phiếu nhập theo phiếu đặt → ghi vào ordered_qty
@@ -165,11 +196,40 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 }
 
                 var newNetTotal = PurchaseItemMapper.NetTotal(newItems);
-                partner.CurrentPayable = (partner.CurrentPayable ?? 0) + (newNetTotal - oldNetTotal);
+                var debtDelta = newNetTotal - oldNetTotal;
+                var payableError = PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, debtDelta);
+                if (payableError != null)
+                {
+                    if (transaction != null) await transaction.RollbackAsync(cancellationToken);
+                    return Result.Failure<PurchaseDetailDto>(payableError);
+                }
+                partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtDelta;
+
+                // Phiếu nhập theo phiếu đặt: tiền đã trả vượt tiền hàng mới → phần thừa quay về phiếu đặt làm tiền trả trước
+                // (lần nhập sau tự trừ); tiền hàng tăng → trừ thêm tiền trả trước còn lại của phiếu đặt
+                if (receipt.PurchaseOrderId.HasValue)
+                {
+                    await PurchaseOrderDeposit.RebalanceReceiptAsync(
+                        _context, receipt.PurchaseOrderId.Value, receipt.GrId, newNetTotal, cancellationToken);
+                }
+
+                // Mặt hàng mới thêm vào phiếu đã nhập: ghi nhận NCC có bán mặt hàng đó (BUG-03)
+                await ProductSupplierLinks.EnsureFromReceiptAsync(_context, partner.PartnerId,
+                    newItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
             }
 
             await _context.SaveChangesAsync(cancellationToken);
             await PurchaseOrderHelper.RecalculateStatusAsync(_context, receipt.PurchaseOrderId, cancellationToken);
+            if (isCompleted && receipt.PurchaseOrderId.HasValue)
+            {
+                // Phiếu đặt đã nhập đủ / đã đóng mà còn tiền trả trước: giữ làm khoản trả trước chung cho NCC
+                var po = await _context.TrxPurchaseOrders.FirstOrDefaultAsync(p => p.PoId == receipt.PurchaseOrderId.Value, cancellationToken);
+                if (po != null && po.Status != PurchaseOrderHelper.Ordered && po.Status != PurchaseOrderHelper.Partial
+                    && await PurchaseOrderDeposit.ReleaseAsync(_context, po, keep: true, cancellationToken) > 0)
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+            }
             if (transaction != null) await transaction.CommitAsync(cancellationToken);
 
             var responseItems = newItems.Select(i =>

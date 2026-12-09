@@ -9,6 +9,9 @@ import {
   UpdateSupplierPayload,
   CreateSupplierPaymentPayload,
   SupplierPaymentResult,
+  SupplierProductLink,
+  SupplierSortMode,
+  SupplierSuggestion,
 } from '../types';
 import type {
   DebtAdjustmentDetail,
@@ -20,6 +23,22 @@ import type {
 } from '@/components/debt/types';
 
 export const supplierService = {
+  /** Cặp NCC – mặt hàng NCC đã từng giao (phiếu nhập hoàn thành): xếp NCC / hàng phù hợp lên đầu ở màn Nhập hàng */
+  getProductLinks(): Promise<SupplierProductLink[]> {
+    return apiClient.get<SupplierProductLink[]>('/api/Suppliers/product-links');
+  },
+
+  /**
+   * Gợi ý NCC cho các mặt hàng đang lập phiếu: mọi NCC có mặt hàng, xếp theo cách đã chọn
+   * (đề xuất = 60% điểm giá + 40% điểm số lần mua; NCC có nhiều mặt hàng hơn luôn đứng trước).
+   */
+  getSuggestions(productIds: number[], sort: SupplierSortMode = 'recommended'): Promise<SupplierSuggestion[]> {
+    const query = new URLSearchParams();
+    productIds.forEach((id) => query.append('productIds', String(id)));
+    query.append('sort', sort);
+    return apiClient.get<SupplierSuggestion[]>(`/api/Suppliers/suggestions?${query.toString()}`);
+  },
+
   /**
    * Lấy danh sách Nhà cung cấp kèm tìm kiếm và bộ lọc công nợ, trạng thái, chi nhánh/kho
    */

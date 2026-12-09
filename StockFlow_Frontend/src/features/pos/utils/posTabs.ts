@@ -59,7 +59,18 @@ export interface PosTab {
   bookingPaid?: number;
   /** INVOICE từ đơn: các dòng hàng đã đặt (so với SL khách lấy để hỏi tạo đơn chờ cho phần còn lại) */
   /** rate: hệ số quy đổi của đơn vị đặt (so SL đặt / lấy theo đơn vị cơ bản) */
-  bookingItems?: { productId: number; code: string; name: string; unit: string; quantity: number; rate?: number }[];
+  /** unitPrice / discountMode / discountValue: giá theo đơn đặt (hóa đơn từ đơn khóa giá; thêm lại dòng lỡ xóa lấy giá này) */
+  bookingItems?: {
+    productId: number;
+    code: string;
+    name: string;
+    unit: string;
+    quantity: number;
+    rate?: number;
+    unitPrice?: number;
+    discountMode?: DiscountMode;
+    discountValue?: number;
+  }[];
   /** Chi nhánh xử lý của đơn đặt (hóa đơn từ đơn / sửa đơn phải ở đúng chi nhánh này) */
   warehouseId?: number | null;
   /** Thời gian giao hàng (YYYY-MM-DDTHH:mm) */

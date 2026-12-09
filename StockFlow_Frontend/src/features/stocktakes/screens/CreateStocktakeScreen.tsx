@@ -33,6 +33,7 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import type { SaveStocktakePayload } from '@/features/stocktakes/types';
+import { digitStringExceeds, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
 
 interface Row {
   productId: number;
@@ -67,7 +68,7 @@ const GRID ='36px 44px 48px 120px minmax(200px,1fr) 80px 100px 120px 100px 120px
 const MIN_WIDTH = 36 + 44 + 48 + 120 + 200 + 80 + 100 + 120 + 100 + 120 + 200 + 24;
 /** Độ dài tối đa lý do chênh lệch (cột discrepancy_reason) */
 const REASON_MAX = 500;
-const money = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const money = { format: (n: number) => formatMoneyDisplay(n || 0) };
 const qtyFmt = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 3 });
 
 function readUserName(): string {
@@ -367,6 +368,41 @@ export default function CreateStocktakeScreen() {
     );
   };
 
+  /**
+   * Chặn NGAY khi gõ nếu phần nguyên của SL thực tế vượt mốc tối đa (999.999.999 — phần nguyên của
+   * MAX_QUANTITY). Không dùng chung `guardUnitPriceKeystroke` vì ô này CHO PHÉP phần thập phân
+   * (kiểm theo trọng lượng — xem `updateActual` giữ dấu chấm), còn `guardUnitPriceKeystroke` bỏ
+   * mọi ký tự không phải chữ số nên sẽ xoá mất dấu chấm đang gõ. Ở đây chỉ kiểm riêng phần nguyên
+   * trước dấu chấm; khi vượt, tự khôi phục input.value về giá trị cũ (số trơn, đúng định dạng hiện
+   * có `String(actualQty)`) + đặt lại con trỏ, trả về true để gọi viên bỏ qua onChange lần này.
+   */
+  const blockActualQtyOverMax = (
+    input: HTMLInputElement,
+    row: Row,
+    previousActualQty: number | null
+  ): boolean => {
+    const caret = input.selectionStart ?? input.value.length;
+    const cleaned = input.value.replace(/[^\d.]/g, '');
+    const dotIndex = cleaned.indexOf('.');
+    const intPart = dotIndex === -1 ? cleaned : cleaned.slice(0, dotIndex);
+    const normalizedInt = intPart.replace(/^0+(?=\d)/, '') || '0';
+
+    if (digitStringExceeds(normalizedInt, MAX_QUANTITY_DIGITS)) {
+      // Ô hiển thị theo đơn vị đang chọn → khôi phục cũng phải theo đơn vị đó
+      input.value = previousActualQty === null ? '' : String(inUnit(row, previousActualQty));
+      const revertCaret = Math.max(0, caret - 1);
+      requestAnimationFrame(() => {
+        try {
+          input.setSelectionRange(revertCaret, revertCaret);
+        } catch {
+          /* input có thể đã unmount */
+        }
+      });
+      return true;
+    }
+    return false;
+  };
+
   const updateReason = (productId: number, value: string) => {
     setRows((prev) => prev.map((r) => (r.productId === productId ? { ...r, reason: value.slice(0, REASON_MAX) } : r)));
   };
@@ -406,6 +442,14 @@ export default function CreateStocktakeScreen() {
     if (counts.unchecked > 0) {
       showToast(`Còn ${counts.unchecked} hàng chưa nhập số lượng thực tế.`, 'error');
       setTab('unchecked');
+      return;
+    }
+    const overMaxQty = rows.filter((r) => r.actualQty !== null && r.actualQty > MAX_QUANTITY);
+    if (overMaxQty.length > 0) {
+      showToast(
+        `SL thực tế của ${overMaxQty.slice(0, 5).map((r) => r.productCode).join(', ')}${overMaxQty.length > 5 ? '...' : ''} không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`,
+        'error'
+      );
       return;
     }
     // BR-43 / MSG51: Hoàn thành thì mọi dòng lệch phải có lý do (Lưu tạm chưa bắt buộc)
@@ -678,9 +722,19 @@ export default function CreateStocktakeScreen() {
                           type="text"
                           inputMode="decimal"
                           value={r.actualQty === null ? '' : String(inUnit(r, r.actualQty))}
-                          onChange={(e) => updateActual(r.productId, e.target.value)}
+                          onChange={(e) => {
+                            if (blockActualQtyOverMax(e.target, r, r.actualQty)) return;
+                            updateActual(r.productId, e.target.value);
+                          }}
                           placeholder="Nhập SL"
-                          className="w-24 h-7 px-2 text-right rounded-[6px] border border-slate-300 focus:outline-none focus:border-[#0070f4]"
+                          title={
+                            r.actualQty !== null && r.actualQty > MAX_QUANTITY
+                              ? `SL thực tế không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}`
+                              : undefined
+                          }
+                          className={`w-24 h-7 px-2 text-right rounded-[6px] border focus:outline-none focus:border-[#0070f4] ${
+                            r.actualQty !== null && r.actualQty > MAX_QUANTITY ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300'
+                          }`}
                         />
                       </span>
                       <span className={`text-right ${diff < 0 ? 'text-[#fb2c36]' : diff > 0 ? 'text-[#16a34a]' : ''}`}>

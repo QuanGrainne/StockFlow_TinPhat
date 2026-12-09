@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { X, ChevronDown, ChevronUp, Info, Check, Trash2, Search } from 'lucide-react';
 import {
   PriceBook,
@@ -12,6 +12,7 @@ import {
 import { priceBookService } from '../services/priceBookService';
 import CustomerScopePicker from './CustomerScopePicker';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 
 interface MultiSelectScopeInputProps<T extends string | number> {
   placeholder: string;
@@ -131,6 +132,10 @@ function MultiSelectScopeInput<T extends string | number>({
   );
 }
 
+const MAX_PRICE_BOOK_NAME = 255;
+const MAX_FORMULA_VND = MAX_UNIT_PRICE; // 10^12 — mốc đơn giá tối đa dùng chung
+const MAX_FORMULA_INCREASE_PERCENT = 1000;
+
 interface CreatePriceBookModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -177,6 +182,17 @@ export default function CreatePriceBookModal({
   const [formulaOperator, setFormulaOperator] = useState<'+' | '-'>(() => pb?.formulaOperator ?? '+');
   const [formulaValue, setFormulaValue] = useState<number | ''>(() => pb?.formulaValue ?? '');
   const [formulaUnit, setFormulaUnit] = useState<'VND' | 'PERCENT'>(() => (pb?.formulaUnit === 'PERCENT' ? 'PERCENT' : 'VND'));
+  // Chặn ký tự ngay lúc gõ khi vượt MAX_FORMULA_VND (chỉ áp dụng khi đơn vị là VND, không áp dụng cho %)
+  const formulaValueInputRef = useRef<HTMLInputElement | null>(null);
+  const formulaValuePendingCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (formulaValuePendingCaret.current !== null && formulaValueInputRef.current) {
+      const formatted = formulaValue === '' ? '' : typeof formulaValue === 'number' ? formulaValue.toLocaleString('vi-VN') : String(formulaValue);
+      const pos = indexAfterNDigits(formatted, formulaValuePendingCaret.current);
+      formulaValueInputRef.current.setSelectionRange(pos, pos);
+      formulaValuePendingCaret.current = null;
+    }
+  }, [formulaValue]);
 
   // Checkboxes mở rộng dưới công thức giá
   const [autoUpdateByBase, setAutoUpdateByBase] = useState(() => (pb ? Boolean(pb.formulaBaseType) : true));
@@ -249,8 +265,24 @@ export default function CreatePriceBookModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!priceBookName.trim()) {
+    const trimmedName = priceBookName.trim();
+    if (!trimmedName) {
       setErrorMsg('Tên bảng giá không được để trống.');
+      setActiveTab('info');
+      return;
+    }
+    if (trimmedName.length > MAX_PRICE_BOOK_NAME) {
+      setErrorMsg(`Tên bảng giá không được vượt quá ${MAX_PRICE_BOOK_NAME} ký tự.`);
+      setActiveTab('info');
+      return;
+    }
+    const isDuplicateName = existingPriceBooks.some(
+      pb =>
+        pb.priceBookId !== editingPriceBook?.priceBookId &&
+        pb.priceBookName.trim().toLowerCase() === trimmedName.toLowerCase()
+    );
+    if (isDuplicateName) {
+      setErrorMsg(`Tên bảng giá "${trimmedName}" đã tồn tại trong hệ thống.`);
       setActiveTab('info');
       return;
     }
@@ -263,6 +295,35 @@ export default function CreatePriceBookModal({
       setErrorMsg('Vui lòng chọn bảng giá nguồn cho công thức.');
       setActiveTab('info');
       return;
+    }
+    if (formulaBaseType) {
+      const fVal = formulaValue === '' ? 0 : Number(formulaValue);
+      if (!Number.isFinite(fVal) || fVal < 0) {
+        setErrorMsg('Giá trị điều chỉnh không được âm.');
+        setActiveTab('info');
+        return;
+      }
+      if (formulaUnit === 'PERCENT') {
+        if (formulaOperator === '-' && fVal > 100) {
+          setErrorMsg('Tỷ lệ giảm theo phần trăm không được vượt quá 100%.');
+          setActiveTab('info');
+          return;
+        }
+        if (formulaOperator !== '-' && fVal > MAX_FORMULA_INCREASE_PERCENT) {
+          setErrorMsg(`Tỷ lệ tăng theo phần trăm không được vượt quá ${MAX_FORMULA_INCREASE_PERCENT.toLocaleString('vi-VN')}%.`);
+          setActiveTab('info');
+          return;
+        }
+        if (Math.abs(Math.round(fVal * 100) - fVal * 100) > 1e-6) {
+          setErrorMsg('Tỷ lệ phần trăm có tối đa 2 chữ số thập phân.');
+          setActiveTab('info');
+          return;
+        }
+      } else if (fVal > MAX_FORMULA_VND) {
+        setErrorMsg(`Giá trị điều chỉnh theo VND không được vượt quá ${MAX_FORMULA_VND.toLocaleString('vi-VN')} đ.`);
+        setActiveTab('info');
+        return;
+      }
     }
     if (scopeBranchType === 'SPECIFIC' && selectedWarehouseIds.length === 0) {
       setErrorMsg('Vui lòng chọn ít nhất một chi nhánh áp dụng.');
@@ -597,6 +658,7 @@ export default function CreatePriceBookModal({
                       {/* Ô nhập giá trị và chọn đơn vị VND / % tích hợp trong 1 ô */}
                       <div className="flex items-center rounded-md bg-[#f0f2f5] px-2.5 h-8 border border-transparent focus-within:border-[#0071BA] focus-within:bg-white transition flex-1 min-w-[150px]">
                         <input
+                          ref={formulaValueInputRef}
                           type="text"
                           inputMode="numeric"
                           value={
@@ -611,16 +673,28 @@ export default function CreatePriceBookModal({
                           onChange={e => {
                             const val = e.target.value;
                             if (formulaUnit === 'PERCENT') {
-                              const normalized = val.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                              let normalized = val.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                              const parts = normalized.split('.');
+                              if (parts.length > 2) normalized = `${parts[0]}.${parts.slice(1).join('')}`;
+                              if (parts[1] && parts[1].length > 2) normalized = `${parts[0]}.${parts[1].slice(0, 2)}`;
                               if (normalized === '') {
                                 setFormulaValue('');
                               } else {
                                 const parsed = parseFloat(normalized);
-                                setFormulaValue(isNaN(parsed) ? '' : parsed);
+                                const maxPct = formulaOperator === '-' ? 100 : MAX_FORMULA_INCREASE_PERCENT;
+                                setFormulaValue(isNaN(parsed) ? '' : Math.min(parsed, maxPct));
                               }
                             } else {
-                              const rawDigits = val.replace(/[^0-9]/g, '');
-                              setFormulaValue(rawDigits === '' ? '' : Number(rawDigits));
+                              // Giá trị VND: chặn ngay ký tự khiến vượt MAX_FORMULA_VND (= MAX_UNIT_PRICE), không đợi blur/submit
+                              const result = guardUnitPriceKeystroke(
+                                e.target,
+                                typeof formulaValue === 'number' ? formulaValue : 0,
+                                MAX_UNIT_PRICE_DIGITS
+                              );
+                              if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
+                              const rawDigits = val.replace(/\D/g, '');
+                              formulaValuePendingCaret.current = result.digitsBeforeCaret;
+                              setFormulaValue(rawDigits === '' ? '' : result.numericValue);
                             }
                           }}
                           placeholder="0"

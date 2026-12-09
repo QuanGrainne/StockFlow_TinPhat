@@ -23,6 +23,12 @@ public class CreatePurchaseTests
     private const string Function = "CreatePurchase";
     private const string PaymentTx = "SUPPLIER_PAYMENT";
 
+    // Mốc giới hạn dùng chung (SL và đơn giá 10^12, tổng tiền 10^24) — lấy thẳng từ code nghiệp vụ
+    // để test không bị lệch khi mốc đổi.
+    private const decimal MaxQuantity = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.MaxQuantity;
+    private const decimal MaxUnitPrice = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.MaxUnitPrice;
+    private const decimal MaxMoneyAmount = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.MaxMoneyAmount;
+
     private static CreatePurchaseRequest Req(
         string status = "COMPLETED", decimal paid = 0, int? warehouseId = TestData.K001, int partnerId = PurchaseData.Supplier1,
         int? poId = null, string? code = null, List<CreatePurchaseItemRequest>? items = null) =>
@@ -346,4 +352,47 @@ public class CreatePurchaseTests
         Assert.False(r.IsSuccess, "Workbook mong bị từ chối: đối tác không phải nhà cung cấp. Code không kiểm PartnerType (ISS-01).");
         Assert.Empty(db.TrxGoodsReceipts.AsNoTracking());
     }
+
+    [Fact(DisplayName = "CreatePurchase/AmountLimit01 – đơn giá vượt mốc 10^12: bị từ chối rõ ràng, không tràn DB")]
+    [Trait("Function", Function)][Trait("Type", "A")]
+    public Task AmountLimit01_UnitPriceTooLarge_ReturnsError() =>
+        AssertRejected(
+            Req(items: Line(qty: 1, price: MaxUnitPrice + 1m)),
+            $"Đơn giá nhập của sản phẩm ID #{TestData.PTest} không được vượt quá {MaxUnitPrice:N0} đ.");
+
+    [Fact(DisplayName = "CreatePurchase/AmountLimit01b – đơn giá đúng bằng mốc 10^12: được chấp nhận")]
+    [Trait("Function", Function)][Trait("Type", "B")]
+    public async Task AmountLimit01b_UnitPriceAtLimit_Accepted()
+    {
+        var (_, r) = await Run(Req(items: Line(qty: 1, price: MaxUnitPrice)));
+        Assert.True(r.IsSuccess, r.Error);
+    }
+
+    // Mỗi dòng tối đa = SL 10^12 × đơn giá 10^12 = 10^24 (đúng bằng mốc, không vượt) nên phải dùng
+    // hai dòng mới vượt được mốc tổng tiền → kiểm đúng phần cộng dồn nhiều dòng hàng.
+    [Fact(DisplayName = "CreatePurchase/AmountLimit02 – tổng tiền phiếu vượt mốc 10^24: bị từ chối rõ ràng")]
+    [Trait("Function", Function)][Trait("Type", "A")]
+    public Task AmountLimit02_TotalAmountTooLarge_ReturnsError() =>
+        AssertRejected(
+            Req(items: new()
+            {
+                new(TestData.PTest, MaxQuantity, MaxUnitPrice),
+                new(TestData.PTest, MaxQuantity, MaxUnitPrice),
+            }),
+            $"Tổng tiền phiếu vượt quá giới hạn tối đa cho phép ({MaxMoneyAmount:N0} đ).");
+
+    [Fact(DisplayName = "CreatePurchase/AmountLimit03 – công nợ NCC sau giao dịch vượt mốc 10^24: bị từ chối rõ ràng")]
+    [Trait("Function", Function)][Trait("Type", "A")]
+    public Task AmountLimit03_PayableOverflow_ReturnsError() =>
+        AssertRejected(
+            Req(items: Line(qty: 1, price: 50_000m)),
+            $"Công nợ nhà cung cấp sau giao dịch vượt quá giới hạn tối đa cho phép ({MaxMoneyAmount:N0} đ).",
+            arrange: d => d.MstBusinessPartners.Single(p => p.PartnerId == PurchaseData.Supplier1).CurrentPayable = MaxMoneyAmount - 10_000m);
+
+    [Fact(DisplayName = "CreatePurchase/AmountLimit04 – số lượng vượt mốc 10^12: bị từ chối rõ ràng")]
+    [Trait("Function", Function)][Trait("Type", "A")]
+    public Task AmountLimit04_QuantityTooLarge_ReturnsError() =>
+        AssertRejected(
+            Req(items: Line(qty: MaxQuantity + 1m, price: 6_000m)),
+            $"Số lượng của sản phẩm ID #{TestData.PTest} không được vượt quá {MaxQuantity:N0}.");
 }

@@ -21,10 +21,11 @@ const allocHref = (a: CustomerReceiptAllocation) =>
     ? documentLinkHref('/sales-booking', { code: a.orderCode, id: a.orderId, date: toLinkDate(a.orderDate) })
     : invoiceLinkHref(a);
 import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 type PayMethod = 'CASH' | 'VIETQR';
 
-const fmt = (v: number) => Math.round(v).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v);
 const METHOD_LABEL: Record<string, string> = { CASH: 'Tiền mặt', VIETQR: 'Chuyển khoản', BANK_TRANSFER: 'Chuyển khoản' };
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c);
 

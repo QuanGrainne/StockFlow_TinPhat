@@ -13,6 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { message } from 'antd';
 import { Info, Loader2, X } from 'lucide-react';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
+import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
 import type { DebtAdjustApi, DebtAdjustmentDetail, DebtAdjustPayload } from './types';
 
 /** Khách hàng: nợ cần thu; Nhà cung cấp: nợ cần trả */
@@ -44,7 +45,7 @@ interface Props {
   onSuccess: () => void;
 }
 
-const fmt = (v: number) => Math.round(v).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v);
 const inputCls =
   'w-full h-9 px-3 rounded-[8px] border border-slate-300 bg-white text-[13px] focus:border-[#0070f4] focus:outline-none';
 
@@ -109,7 +110,14 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
   const debtChange = value === null ? 0 : value - (isEdit ? (loaded?.debtAfter ?? 0) : currentDebt);
   const dateChanged = isEdit && loaded && toLocalDatetimeInputString(loaded.adjustDate ?? new Date()) !== adjustDate;
   const descChanged = isEdit && loaded && (loaded.description ?? '') !== description.trim();
-  const canSubmit = value !== null && !busy && !loading && (debtChange !== 0 || Boolean(dateChanged) || Boolean(descChanged));
+  const isOverMaxAggregate =
+    value !== null && digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_AGGREGATE_AMOUNT_DIGITS);
+  const canSubmit =
+    value !== null &&
+    !isOverMaxAggregate &&
+    !busy &&
+    !loading &&
+    (debtChange !== 0 || Boolean(dateChanged) || Boolean(descChanged));
 
   const handleText = (raw: string) => {
     const neg = raw.trim().startsWith('-');
@@ -119,6 +127,8 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
 
   const submit = async () => {
     if (value === null) return message.warning('Nhập giá trị nợ điều chỉnh.');
+    if (digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_AGGREGATE_AMOUNT_DIGITS))
+      return message.warning('Giá trị nợ điều chỉnh không được vượt quá 10^24 VNĐ.');
     if (!isEdit && debtChange === 0) return message.warning(`Giá trị nợ điều chỉnh bằng ${t.current.toLowerCase()}.`);
     if (adjustDate && new Date(adjustDate).getTime() > Date.now() + 60_000)
       return message.warning('Không được điều chỉnh với thời gian trong tương lai.');
@@ -209,16 +219,23 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
               )}
 
               <label htmlFor="adjust-value" className="text-[#677484]">Giá trị nợ điều chỉnh</label>
-              <input
-                id="adjust-value"
-                type="text"
-                inputMode="numeric"
-                autoFocus
-                value={text}
-                onChange={(e) => handleText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && canSubmit && void submit()}
-                className={`${inputCls} text-right`}
-              />
+              <div>
+                <input
+                  id="adjust-value"
+                  type="text"
+                  inputMode="numeric"
+                  autoFocus
+                  value={text}
+                  onChange={(e) => handleText(e.target.value)}
+                  onKeyDown={(e) => e.key === 'Enter' && canSubmit && void submit()}
+                  className={`${inputCls} text-right ${isOverMaxAggregate ? 'border-[#fb2c36]' : ''}`}
+                />
+                {isOverMaxAggregate && (
+                  <div className="mt-1 text-[11px] font-medium text-[#fb2c36]">
+                    Giá trị nợ điều chỉnh không được vượt quá 10^24 VNĐ.
+                  </div>
+                )}
+              </div>
 
               <label htmlFor="adjust-date" className="text-[#677484]">Ngày điều chỉnh</label>
               <input

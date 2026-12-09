@@ -8,6 +8,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Features.Orders.DTOs;
 using StockFlow.Application.Features.Products.Helpers;
@@ -47,15 +48,33 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
                 .GreaterThan(0).WithMessage("Số lượng sản phẩm phải lớn hơn 0 (POS-005, POS-006).")
                 .LessThanOrEqualTo(100000).WithMessage("Số lượng sản phẩm vượt quá giới hạn 100.000 (POS-008).");
 
+            item.RuleFor(i => i.OriginalPrice)
+                .GreaterThanOrEqualTo(0).WithMessage("Đơn giá gốc không được âm (POS-011).")
+                .MustBeValidUnitPrice();
+
             item.RuleFor(i => i.UnitPrice)
-                .GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm (POS-011).");
+                .GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm (POS-011).")
+                .MustBeValidUnitPrice();
         });
 
+        // Tổng tiền lớn: trước đây vượt cột numeric(18,2) → lỗi 500; nay báo rõ giới hạn
+        RuleFor(x => x.Request)
+            .Must(r => r.Items == null || MoneyLimits.TotalIsWithin(r.Items.Select(i => (i.Quantity, Math.Max(i.UnitPrice, i.OriginalPrice)))))
+            .WithMessage(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
+        RuleFor(x => x.Request.TotalAmount)
+            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.TotalTooLargeMessage("đơn hàng"));
+
         RuleFor(x => x.Request.DiscountAmount)
-            .GreaterThanOrEqualTo(0).WithMessage("Số tiền giảm giá đơn hàng không được âm (AMT-005).");
+            .GreaterThanOrEqualTo(0).WithMessage("Số tiền giảm giá đơn hàng không được âm (AMT-005).")
+            .MustBeValidDiscountAmount();
 
         RuleFor(x => x.Request.PaidAmount)
-            .GreaterThanOrEqualTo(0).WithMessage("Số tiền thanh toán trước không được âm (PAY-005).");
+            .GreaterThanOrEqualTo(0).WithMessage("Số tiền thanh toán trước không được âm (PAY-005).")
+            .MustBeValidPaymentAmount();
+
+        RuleFor(x => x.Request.DeliveryFee)
+            .GreaterThanOrEqualTo(0).WithMessage("Phí giao hàng không được âm.")
+            .MustBeValidAggregateAmount();
     }
 }
 
@@ -231,6 +250,35 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             lineUnits.Add((await ProductSaleUnits.UnitIdAsync(_context, prod, saleUnit, unitIdCache, cancellationToken), saleUnit.Rate));
         }
 
+        // 4b. Hóa đơn từ đơn đặt hàng: chỉ giao hàng có trong đơn, đúng đơn vị đã đặt, SL không vượt SL đặt.
+        // Muốn thêm hàng / lấy nhiều hơn thì sửa đơn đặt trước (trước đây SettleWithInvoice tự ghi thêm vào đơn cho khớp hóa đơn).
+        // Lấy ít hơn vẫn được: phần còn lại tách sang đơn chờ như cũ (CreateRemainderBooking).
+        if (booking != null)
+        {
+            var bookedQty = booking.DtlOrderItems
+                .GroupBy(i => (i.ProductId, i.ConversionRate))
+                .ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity ?? 0));
+            var invoiceQty = req.Items
+                .Select((item, idx) => (item.ProductId, Rate: lineUnits[idx].Rate, item.Quantity, item.UnitName))
+                .GroupBy(x => (x.ProductId, x.Rate));
+            foreach (var g in invoiceQty)
+            {
+                var prod = products[g.Key.ProductId];
+                var unitLabel = g.First().UnitName is { Length: > 0 } un ? un : prod.BaseUnit?.UnitName ?? "đơn vị cơ bản";
+                if (!bookedQty.TryGetValue(g.Key, out var ordered))
+                {
+                    return Result<PosOrderResultDto>.Failure(
+                        $"Hàng {prod.ProductCode} ({unitLabel}) không có trong đơn đặt hàng {booking.OrderCode}. Muốn thêm hàng hoặc đổi đơn vị, vui lòng sửa đơn đặt hàng trước.");
+                }
+                var qty = g.Sum(x => x.Quantity);
+                if (qty > ordered)
+                {
+                    return Result<PosOrderResultDto>.Failure(
+                        $"Số lượng {prod.ProductCode} trên hóa đơn ({qty:0.##} {unitLabel}) vượt số lượng đặt trong đơn {booking.OrderCode} ({ordered:0.##} {unitLabel}). Muốn giao thêm, vui lòng sửa đơn đặt hàng trước.");
+                }
+            }
+        }
+
         // 5. Tính toán giảm giá từng mặt hàng (Cấp dòng) và tổng tiền hàng SubTotal
         // Hỗ trợ chiết khấu từng mặt hàng theo % hoặc VNĐ
         var calculatedItems = new List<(
@@ -278,6 +326,24 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                 lineUnits[lineIndex].UnitId, lineUnits[lineIndex].Rate));
         }
 
+        // 5b. Hóa đơn từ đơn đặt hàng: đơn giá / giảm giá theo đơn đặt (khóa như nhập hàng theo phiếu đặt).
+        // Muốn đổi giá thì sửa đơn đặt hàng trước. Sai lệch ≤ 1 đ do làm tròn giảm giá % được chấp nhận.
+        if (booking != null)
+        {
+            foreach (var c in calculatedItems)
+            {
+                var priceOk = booking.DtlOrderItems.Any(l =>
+                    l.ProductId == c.RequestItem.ProductId && l.ConversionRate == c.Rate
+                    && Math.Abs(l.OriginalPrice - c.OriginalPrice) <= 1m
+                    && Math.Abs((l.UnitPrice ?? l.OriginalPrice) - c.UnitPrice) <= 1m);
+                if (!priceOk)
+                {
+                    return Result<PosOrderResultDto>.Failure(
+                        $"Đơn giá / giảm giá của {c.Product.ProductCode} phải theo đơn đặt hàng {booking.OrderCode}. Muốn đổi giá, vui lòng sửa đơn đặt hàng trước.");
+                }
+            }
+        }
+
         decimal serverSubTotal = calculatedItems.Sum(c => c.LineTotal);
 
         // Tính toán giảm giá toàn bộ hóa đơn (Cấp đơn hàng theo % hoặc VNĐ)
@@ -303,6 +369,13 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
         if (finalTotal == 0 && req.Status.ToUpper() != "DRAFT" && serverSubTotal > 0 && orderDiscountAmount == 0)
         {
             return Result<PosOrderResultDto>.Failure("Tổng giá trị đơn hàng không hợp lệ (AMT-013).");
+        }
+
+        // Chặn trên tổng tiền hóa đơn sau khi tính server-side (AMT-013), tránh tràn số khi lưu TrxOrder.
+        if (serverSubTotal > MoneyValidationConstants.MaxAggregateAmount || finalTotal > MoneyValidationConstants.MaxAggregateAmount)
+        {
+            return Result<PosOrderResultDto>.Failure(
+                $"Tổng giá trị đơn hàng vượt quá giới hạn tối đa cho phép ({MoneyValidationConstants.MaxAggregateAmount:N0} đ).");
         }
 
         // 6. Kiểm tra tồn kho thực tế tại kho xuất (POS-014, POS-017, INV-005 -> INV-010)
@@ -450,7 +523,8 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             {
                 decimal excess = (currentDebt + outstanding) - creditLimit;
                 return Result<PosOrderResultDto>.Failure(
-                    $"Khoản nợ {outstanding:N0} đ vượt quá hạn mức tín dụng còn lại của khách hàng {excess:N0} đ. (Hạn mức tín dụng: {creditLimit:N0} đ, Dư nợ hiện tại: {currentDebt:N0} đ, Còn được nợ: {remainingCredit:N0} đ) (CUS-009).");
+                    // Trước đây in "hạn mức còn lại {excess}" — excess là phần VƯỢT, không phải phần còn lại → câu báo mâu thuẫn số
+                    $"Khoản nợ {outstanding:N0} đ vượt quá hạn mức tín dụng còn lại của khách hàng ({remainingCredit:N0} đ), vượt {excess:N0} đ. (Hạn mức tín dụng: {creditLimit:N0} đ, Dư nợ hiện tại: {currentDebt:N0} đ). Khách cần trả thêm ít nhất {excess:N0} đ hoặc gửi yêu cầu duyệt vượt hạn mức (CUS-009).");
             }
         }
 

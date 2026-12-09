@@ -90,7 +90,13 @@ public record PurchaseDetailDto(
     List<PurchasePaymentDto>? Payments = null,
     List<PurchaseReturnSummaryDto>? Returns = null,
     decimal ReturnOffsetAmount = 0, // Trả hàng nhập được trừ vào công nợ của phiếu này
-    List<PurchaseCostingDto>? Costing = null // Cách tính giá vốn BQ gia quyền (chỉ phiếu đã hoàn thành)
+    List<PurchaseCostingDto>? Costing = null, // Cách tính giá vốn BQ gia quyền (chỉ phiếu đã hoàn thành)
+    int? PurchaseOrderId = null, // Phiếu nhập theo phiếu đặt: màn sửa phiếu khoá hàng hóa / giá theo phiếu đặt
+    // Tiền trả ngay lúc nhập hàng (thanh toán không mã phiếu chi). Sổ "Nợ cần trả NCC" ghi dòng phiếu nhập
+    // = Tổng cộng − khoản này (SupplierDebtLedger); phiếu chi PC... trả sau là dòng riêng trên sổ.
+    decimal PaidAtReceiptAmount = 0,
+    // Phần tiền trả trước NCC theo phiếu đặt (mã TT...) đã trừ vào phiếu nhập này
+    decimal DepositAmount = 0
 );
 
 /// <summary>Lịch sử trả hàng của phiếu nhập (các phiếu trả hàng nhập THN lập từ phiếu này).</summary>

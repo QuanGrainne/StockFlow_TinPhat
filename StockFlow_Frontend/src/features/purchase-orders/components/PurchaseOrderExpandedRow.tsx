@@ -14,8 +14,9 @@ import { purchaseOrderService } from '../services/purchaseOrderService';
 import type { PurchaseOrderDetail, PurchaseOrderItem } from '../types';
 import { printPurchaseOrder } from '../utils/printPurchaseOrder';
 import { exportPurchaseOrderDetailToXLSX, PO_STATUS } from '../utils/purchaseOrderUtils';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const fmt = (v: number) => Math.round(v || 0).toLocaleString('vi-VN');
+const fmt = (v: number) => formatMoneyDisplay(v || 0);
 const qty = (v: number) => (v || 0).toLocaleString('vi-VN');
 
 const RECEIPT_STATUS: Record<string, { label: string; cls: string }> = {
@@ -33,10 +34,12 @@ const primaryBtnCls =
   'inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer';
 
 /** Chênh lệch thực nhập so với đặt: âm = còn thiếu, dương = nhập dư */
+/** Còn phải nhập = SL đặt − Đã nhập kho; 0 = Đủ; âm (dữ liệu cũ nhập vượt / hàng ngoài phiếu đặt) = Vượt */
 function DiffCell({ item }: { item: PurchaseOrderItem }) {
-  const diff = item.receivedQty - item.orderedQty;
-  if (diff === 0) return <span className="text-[#16a34a] font-semibold">Đủ</span>;
-  return <span className={diff < 0 ? 'text-[#fb2c36] font-semibold' : 'text-[#d97706] font-semibold'}>{diff > 0 ? `+${qty(diff)}` : qty(diff)}</span>;
+  const left = item.orderedQty - item.receivedQty;
+  if (left === 0) return <span className="text-[#16a34a] font-semibold">Đủ</span>;
+  if (left < 0) return <span className="text-[#d97706] font-semibold">Vượt {qty(-left)}</span>;
+  return <span className="text-[#fb2c36] font-semibold">{qty(left)}</span>;
 }
 
 interface PurchaseOrderExpandedRowProps {
@@ -54,6 +57,8 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
   const [result, setResult] = useState<{ key: string; po: PurchaseOrderDetail | null }>({ key: '', po: null });
   const [confirm, setConfirm] = useState<'cancel' | 'finish' | null>(null);
   const [busy, setBusy] = useState(false);
+  // Hủy phiếu đã trả trước NCC: giữ tiền làm khoản trả trước chung (mặc định) hay NCC hoàn tiền
+  const [keepDeposit, setKeepDeposit] = useState(true);
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const loading = result.key !== key;
@@ -84,7 +89,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
     setBusy(true);
     try {
       if (confirm === 'cancel') {
-        await purchaseOrderService.cancelPurchaseOrder(po.poId);
+        await purchaseOrderService.cancelPurchaseOrder(po.poId, keepDeposit);
         message.success(`Đã hủy phiếu ${po.poCode}`);
       } else {
         await purchaseOrderService.finishPurchaseOrder(po.poId);
@@ -222,7 +227,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                 </div>
               </div>
               <div>
-                <div className="text-[12px] text-[#677484] mb-1">Đã nhập / Đã đặt</div>
+                <div className="text-[12px] text-[#677484] mb-1">Đã nhập kho / Đã đặt</div>
                 <div className="pb-2 border-b border-slate-200 font-semibold">
                   {qty(totalReceived)} / {qty(totalOrdered)}
                 </div>
@@ -237,14 +242,16 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                     <th className="py-2 px-3 w-32">Mã hàng</th>
                     <th className="py-2 px-3">Tên hàng</th>
                     <th className="py-2 px-3 w-24 text-right">SL đặt</th>
-                    <th className="py-2 px-3 w-24 text-right" title="SL đạt đã vào kho ở các phiếu nhập hoàn thành">SL đã nhập</th>
+                    <th className="py-2 px-3 w-28 text-right" title="Tổng SL nhập kho ở các phiếu nhập hoàn thành (không gồm hàng lỗi)">Đã nhập kho</th>
                     <th
                       className="py-2 px-3 w-20 text-right"
-                      title="SL lỗi lúc nhận hàng: không vào kho, không tính tiền, chờ NCC giao bù"
+                      title="SL lỗi lúc nhận hàng: trả lại NCC, không vào kho, không tính tiền, chờ NCC giao bù"
                     >
                       SL lỗi
                     </th>
-                    <th className="py-2 px-3 w-24 text-right">Chênh lệch</th>
+                    <th className="py-2 px-3 w-28 text-right" title="SL đặt − Đã nhập kho. Lần nhập sau SL giao không được vượt số này">
+                      Còn phải nhập
+                    </th>
                     <th className="py-2 px-3 w-28 text-right">Đơn giá</th>
                     <th className="py-2 px-3 w-32 text-right">Thành tiền</th>
                   </tr>
@@ -296,7 +303,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
               />
               <dl className="space-y-2 md:col-span-5">
                 <div className="flex justify-between">
-                  <dt className="text-[#677484]">Tổng tiền hàng{amountByReceived ? ' (theo SL đã nhập)' : ''}</dt>
+                  <dt className="text-[#677484]">Tổng tiền hàng{amountByReceived ? ' (theo SL đã nhập kho)' : ''}</dt>
                   <dd className="font-mono">{fmt(po.totalGoodsAmount)}</dd>
                 </div>
                 <div className="flex justify-between">
@@ -307,6 +314,13 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                   <dt className="text-[#677484]">Tiền đã trả NCC</dt>
                   <dd className="font-mono text-[#16a34a]">{fmt(po.paidAmount)}</dd>
                 </div>
+                {(po.depositAmount ?? 0) > 0 && (
+                  <div className="flex justify-between text-[12px]">
+                    {/* Tiền trả trước còn nằm trên phiếu đặt, tự trừ vào lần nhập hàng tới */}
+                    <dt className="text-[#677484] pl-3">trong đó trả trước, chờ nhập hàng</dt>
+                    <dd className="font-mono text-[#16a34a]">{fmt(po.depositAmount ?? 0)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between border-t border-slate-200 pt-2">
                   <dt className="font-semibold">Tổng cộng</dt>
                   {/* Giá trị đơn đặt (sau giảm giá) trừ tiền đã trả NCC */}
@@ -378,7 +392,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                   <th className="py-2 px-3 w-40">Mã phiếu nhập</th>
                   <th className="py-2 px-3 w-40">Thời gian</th>
                   <th className="py-2 px-3">Người nhập</th>
-                  <th className="py-2 px-3 w-32 text-right">Số lượng nhập</th>
+                  <th className="py-2 px-3 w-32 text-right">SL nhập kho</th>
                   <th className="py-2 px-3 w-32">Trạng thái</th>
                 </tr>
               </thead>
@@ -429,11 +443,32 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
               {confirm === 'cancel' ? (
                 <>
                   Bạn có chắc muốn hủy phiếu <strong>{po.poCode}</strong>?
+                  {(po.depositAmount ?? 0) > 0 && (
+                    <div className="mt-3 space-y-1.5 rounded-[8px] border border-slate-200 bg-[#f7f8f9] p-3 text-[13px]">
+                      <div>
+                        Phiếu đã trả trước NCC <strong className="font-mono">{fmt(po.depositAmount ?? 0)}</strong>:
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" checked={keepDeposit} onChange={() => setKeepDeposit(true)} />
+                        Giữ làm tiền trả trước cho NCC (trừ vào công nợ các lần nhập sau)
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input type="radio" checked={!keepDeposit} onChange={() => setKeepDeposit(false)} />
+                        NCC đã hoàn lại tiền (hủy phiếu chi trả trước)
+                      </label>
+                    </div>
+                  )}
                 </>
               ) : (
                 <>
                   Phiếu <strong>{po.poCode}</strong> sẽ chuyển sang Hoàn thành và không nhập thêm phần còn thiếu. Số liệu đối chiếu vẫn được giữ
                   lại.
+                  {(po.depositAmount ?? 0) > 0 && (
+                    <div className="mt-2 text-[12px] text-[#677484]">
+                      Tiền trả trước còn lại <strong className="font-mono text-[#15171a]">{fmt(po.depositAmount ?? 0)}</strong> được giữ làm tiền
+                      trả trước cho NCC (trừ vào công nợ các lần nhập sau).
+                    </div>
+                  )}
                 </>
               )}
             </div>

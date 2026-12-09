@@ -13,7 +13,10 @@ public record CreatePurchaseOrderRequest(
     string? PoCode = null,
     decimal DiscountAmount = 0,
     // MRP: ngày hàng dự kiến về kho (không trước ngày đặt); rỗng = chưa rõ
-    DateOnly? ExpectedDate = null
+    DateOnly? ExpectedDate = null,
+    // Tiền trả trước cho NCC lúc đặt hàng (chỉ khi Đặt hàng, không áp cho phiếu tạm)
+    decimal PaidAmount = 0,
+    string? PaymentMethod = null
 );
 
 public record UpdatePurchaseOrderRequest(
@@ -23,7 +26,10 @@ public record UpdatePurchaseOrderRequest(
     string? Notes,
     List<PurchaseOrderItemRequest> Items,
     decimal DiscountAmount = 0,
-    DateOnly? ExpectedDate = null
+    DateOnly? ExpectedDate = null,
+    // Tiền trả trước THÊM cho NCC khi lưu sửa phiếu (cộng vào số đã trả trước)
+    decimal PaidAmount = 0,
+    string? PaymentMethod = null
 );
 
 /// <summary>Sửa ghi chú phiếu (được sửa ở mọi trạng thái trừ Đã hủy).</summary>
@@ -116,8 +122,10 @@ public record PurchaseOrderDetailDto(
     int? MergedIntoPoId = null,
     string? MergedIntoCode = null,
     List<string>? MergedFromCodes = null,
-    decimal PaidAmount = 0, // Đã trả NCC cho các phiếu nhập theo phiếu đặt (kể cả phiếu chi trả thêm sau)
+    decimal PaidAmount = 0, // Đã trả NCC: các phiếu nhập theo phiếu đặt (kể cả phiếu chi trả thêm sau) + trả trước còn lại
     DateOnly? ExpectedDate = null,
     // Phiên bản phiếu đặt (xmin): màn nhập hàng theo phiếu đặt gửi lại để phát hiện người khác đã xử lý trước
-    uint Version = 0
+    uint Version = 0,
+    // Tiền trả trước NCC còn lại trên phiếu đặt (chưa trừ vào phiếu nhập nào) – trừ vào lần nhập hàng tới
+    decimal DepositAmount = 0
 );

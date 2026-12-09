@@ -34,8 +34,9 @@ import {
   PAY_METHOD_LABEL,
 } from "../utils/salesBookingUtils";
 import { printSalesBooking } from "../utils/printSalesBooking";
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
-const fmt = (v: number) => Math.round(v || 0).toLocaleString("vi-VN");
+const fmt = (v: number) => formatMoneyDisplay(v || 0);
 const qty = (v: number) =>
   (v || 0).toLocaleString("vi-VN", { maximumFractionDigits: 2 });
 
@@ -387,10 +388,9 @@ export default function SalesBookingExpandedRow({
                       </td>
                       <td className="py-2.5 px-3">
                         {it.productName}
-                        <span className="text-[#677484]"> ({it.unit})</span>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono whitespace-nowrap">
-                        {qty(it.quantity)}
+                        {qty(it.quantity)} <span className="font-sans text-[#677484]">{it.unit}</span>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono">
                         {fmt(it.originalPrice)}

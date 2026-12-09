@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Domain.Entities;
 
@@ -40,6 +41,8 @@ public static class BomRules
                 return ($"Dòng {row}: nguyên vật liệu trùng với dòng {firstSeen[i.MaterialId]}, một nguyên vật liệu chỉ được xuất hiện một lần trong định mức.", product, empty);
             if (i.Quantity <= 0 || !ProductionHelper.HasMaxScale(i.Quantity, QuantityScale))
                 return ($"Dòng {row}: định mức phải lớn hơn 0 và có tối đa {QuantityScale} chữ số thập phân.", product, empty);
+            if (i.Quantity > MoneyValidationConstants.MaxQuantity)
+                return ($"Dòng {row}: định mức không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.", product, empty);
             if (i.WastageRate < 0 || i.WastageRate > 100 || !ProductionHelper.HasMaxScale(i.WastageRate, WastageScale))
                 return ($"Dòng {row}: tỷ lệ hao hụt phải từ 0 đến 100% và có tối đa {WastageScale} chữ số thập phân.", product, empty);
         }

@@ -36,6 +36,7 @@ import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
+import { MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
 
 interface ReturnRow {
   /** Khóa dòng: gr-<grItemId> (theo phiếu nhập) hoặc p-<productId> (trả tự do) */
@@ -63,7 +64,7 @@ interface SelectedPartner {
   currentPayable: number;
 }
 
-const formatVnd = (n: number) => Math.round(n || 0).toLocaleString('vi-VN');
+const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
 
 const lineTotal = (r: ReturnRow) => Math.round(r.quantity * r.returnPrice);
 
@@ -117,6 +118,9 @@ export default function CreatePurchaseReturnScreen() {
   const [refundAmount, setRefundAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [notes, setNotes] = useState('');
+  // Trả hàng lỗi bắt buộc ghi chú: tô đỏ ô ghi chú khi bấm lưu mà còn trống
+  const [notesError, setNotesError] = useState(false);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -411,6 +415,14 @@ export default function CreatePurchaseReturnScreen() {
       showToast('Vui lòng chọn kho làm việc', 'warning');
       return false;
     }
+    // Trả hàng lỗi: bắt buộc ghi chú lý do / tình trạng lỗi (máy chủ cũng kiểm)
+    if (isDefect && !notes.trim()) {
+      setNotesError(true);
+      setIsSidebarCollapsed(false);
+      showToast('Vui lòng ghi chú lý do / tình trạng hàng lỗi trước khi lưu', 'warning');
+      setTimeout(() => notesRef.current?.focus(), 0);
+      return false;
+    }
     return true;
   };
 
@@ -459,8 +471,8 @@ export default function CreatePurchaseReturnScreen() {
 
   // Trả hàng lỗi: bỏ cột Giá trả lại / Thành tiền (không tính tiền)
   const gridTemplate = isDefect
-    ? '36px 44px 48px 110px minmax(180px,1fr) 70px 120px 110px'
-    : '36px 44px 48px 110px minmax(180px,1fr) 70px 120px 110px 120px 120px';
+    ? '36px 44px 48px 110px minmax(180px,1fr) 70px 150px 150px'
+    : '36px 44px 48px 110px minmax(180px,1fr) 70px 150px 150px 150px 180px';
 
   return (
     <div className="flex flex-col h-[calc(100vh-56px)] bg-transparent text-[13px] text-[#15171a] select-none overflow-hidden font-sans">
@@ -703,7 +715,14 @@ export default function CreatePurchaseReturnScreen() {
                     </div>
                     <div className="pl-2 pt-1.5 text-[#0070f4]">{row.unitName}</div>
                     <div className="px-1">
-                      <NumberInput value={row.quantity} onChange={(v) => setQuantity(row, v)} className="w-full" />
+                      <NumberInput
+                        value={row.quantity}
+                        max={MAX_QUANTITY}
+                        blockOnExceed
+                        maxDigits={MAX_QUANTITY_DIGITS}
+                        onChange={(v) => setQuantity(row, v)}
+                        className="w-full"
+                      />
                       {row.maxQty !== undefined && (
                         <div className="text-right text-[12px] text-[#677484] mt-0.5 pr-1">
                           /{row.maxQty.toLocaleString('vi-VN')}
@@ -715,6 +734,8 @@ export default function CreatePurchaseReturnScreen() {
                       <div className="px-1">
                         <NumberInput
                           value={row.returnPrice}
+                          max={MAX_UNIT_PRICE}
+                          blockOnExceed
                           onChange={(v) => updateRow(row.key, { returnPrice: Math.max(0, v) })}
                           className="w-full"
                         />
@@ -942,6 +963,8 @@ export default function CreatePurchaseReturnScreen() {
                   <span className="shrink-0">Tiền nhà cung cấp trả</span>
                   <NumberInput
                     value={refundAmount}
+                    maxDigits={MAX_AGGREGATE_AMOUNT_DIGITS}
+                    errorMessage="Tiền NCC trả không được vượt quá 10^24 VNĐ."
                     onChange={(v) => setRefundAmount(Math.min(Math.max(0, v), supplierMustPay))}
                     className="w-44"
                   />
@@ -975,13 +998,31 @@ export default function CreatePurchaseReturnScreen() {
               </>
               )}
 
+              {/* Nhãn + ô + lỗi gom trong 1 khối: tránh khoảng cách space-y của khung làm nhãn đè lên ô */}
+              <div>
+              {isDefect && (
+                <label htmlFor="defect-notes" className="block mb-1 text-[12px] font-semibold text-[#15171a]">
+                  Lý do / tình trạng lỗi <span className="text-[#fb2c36]">*</span>
+                </label>
+              )}
               <textarea
+                id="defect-notes"
+                ref={notesRef}
                 value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú"
+                onChange={(e) => {
+                  setNotes(e.target.value);
+                  if (e.target.value.trim()) setNotesError(false);
+                }}
+                placeholder={isDefect ? 'Bắt buộc: VD móp méo 2 cuộn, sai quy cách, hỏng khi vận chuyển...' : 'Ghi chú'}
                 rows={3}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
+                className={`w-full p-2.5 rounded-[8px] border placeholder-[#677484] focus:outline-none resize-none bg-white ${
+                  notesError ? 'border-[#fb2c36] focus:border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
+                }`}
               />
+              {notesError && (
+                <div className="mt-1 text-[11px] text-[#fb2c36]">Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi.</div>
+              )}
+              </div>
             </div>
 
             <div className="p-4 grid grid-cols-2 gap-3">

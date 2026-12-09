@@ -28,6 +28,14 @@ export interface Supplier {
   branchReceiptsCount?: number;
 }
 
+/** NCC đã từng giao mặt hàng (từ phiếu nhập hoàn thành) */
+export interface SupplierProductLink {
+  partnerId: number;
+  productId: number;
+  receiptCount: number;
+  lastReceivedDate: string | null;
+}
+
 export interface SupplierRecentReceipt {
   receiptId: number;
   receiptNumber: string;
@@ -64,6 +72,10 @@ export interface SupplierDetail extends Supplier {
   createdByName?: string | null;
   /** Phiếu nhập còn nợ (cũ nhất trước) để phân bổ khi thanh toán */
   openReceipts?: SupplierOpenReceipt[];
+  /** Hồ sơ NCC (liên hệ, mã số thuế, thanh toán, cung ứng) */
+  profile?: SupplierProfile | null;
+  /** Mặt hàng NCC có bán */
+  products?: SupplierProductItem[] | null;
 }
 
 export interface SupplierOpenReceipt {
@@ -99,6 +111,8 @@ export interface CreateSupplierPayload {
   address?: string;
   creditLimit?: number;
   initialPayable?: number;
+  profile?: SupplierProfile;
+  products?: SupplierProductPayload[];
 }
 
 export interface UpdateSupplierPayload {
@@ -109,6 +123,101 @@ export interface UpdateSupplierPayload {
   creditLimit?: number;
   currentPayable?: number;
   isActive?: boolean;
+  /** Không gửi = giữ nguyên hồ sơ cũ */
+  profile?: SupplierProfile;
+  /** Không gửi = giữ nguyên; gửi mảng (kể cả rỗng) = thay toàn bộ danh sách */
+  products?: SupplierProductPayload[];
+}
+
+/** Nhóm nhà cung cấp (mã lưu DB) */
+export type SupplierGroup = 'RAW_MATERIAL' | 'PACKAGING' | 'FINISHED_GOODS' | 'SERVICE' | 'OTHER';
+
+export const SUPPLIER_GROUP_LABELS: Record<SupplierGroup, string> = {
+  RAW_MATERIAL: 'Nguyên vật liệu',
+  PACKAGING: 'Bao bì',
+  FINISHED_GOODS: 'Thành phẩm',
+  SERVICE: 'Dịch vụ',
+  OTHER: 'Khác',
+};
+
+/** Hồ sơ NCC: liên hệ, pháp lý, thanh toán, cung ứng. Chuỗi rỗng = xoá giá trị. */
+export interface SupplierProfile {
+  contactName?: string | null;
+  contactPhone?: string | null;
+  taxCode?: string | null;
+  supplierGroup?: SupplierGroup | '' | null;
+  paymentTermDays?: number | null;
+  defaultPaymentMethod?: 'CASH' | 'BANK_TRANSFER' | '' | null;
+  bankName?: string | null;
+  bankAccountNo?: string | null;
+  bankAccountHolder?: string | null;
+  defaultLeadTimeDays?: number | null;
+  minOrderValue?: number | null;
+}
+
+/** Một dòng tab "Mặt hàng cung cấp" (GET chi tiết NCC) */
+export interface SupplierProductItem {
+  productId: number;
+  productCode: string;
+  productName: string;
+  unitName: string;
+  supplierSku?: string | null;
+  quotedPrice?: number | null;
+  minOrderQty?: number | null;
+  leadTimeDays?: number | null;
+  isPreferred: boolean;
+  priceUpdatedAt?: string | null;
+}
+
+export interface SupplierProductPayload {
+  productId: number;
+  supplierSku?: string;
+  quotedPrice: number;
+  minOrderQty?: number | null;
+  leadTimeDays?: number | null;
+  isPreferred: boolean;
+}
+
+/** Cách xếp NCC gợi ý: đề xuất (60% giá + 40% số lần mua) / giá thấp nhất / mua nhiều nhất */
+export type SupplierSortMode = 'recommended' | 'price' | 'purchases';
+
+/** Số liệu 1 NCC cho 1 mặt hàng trong danh sách gợi ý */
+export interface SupplierSuggestionLine {
+  productId: number;
+  /** Giá nhập gần nhất (LAST_PURCHASE), chưa từng mua thì giá chào (QUOTED), không có giá (NONE) */
+  price: number | null;
+  priceSource: 'LAST_PURCHASE' | 'QUOTED' | 'NONE';
+  quotedPrice: number | null;
+  lastPurchasePrice: number | null;
+  lastPurchaseDate: string | null;
+  purchaseCount12M: number;
+  defectRatePercent: number | null;
+  leadTimeDays: number | null;
+  minOrderQty: number | null;
+  supplierSku: string | null;
+  isPreferred: boolean;
+  priceScore: number;
+  purchaseScore: number;
+  score: number;
+}
+
+/** NCC được gợi ý cho các mặt hàng đang lập phiếu (GET /api/Suppliers/suggestions) */
+export interface SupplierSuggestion {
+  partnerId: number;
+  code: string;
+  name: string;
+  phone: string | null;
+  rank: number;
+  coveredCount: number;
+  requestedCount: number;
+  score: number;
+  priceScore: number;
+  purchaseCount12M: number;
+  isPreferred: boolean;
+  paymentTermDays: number | null;
+  minOrderValue: number | null;
+  missingProductIds: number[];
+  lines: SupplierSuggestionLine[];
 }
 
 export interface SupplierFilterState {

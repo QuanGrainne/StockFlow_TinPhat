@@ -6,6 +6,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Transfers.DTOs;
 using StockFlow.Application.Features.Transfers.Helpers;
 using StockFlow.Application.Features.Transfers.Queries;
@@ -70,12 +71,28 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
             return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");
         }
 
+        if (req.Items.Any(it => it.TransferPrice > MoneyValidationConstants.MaxUnitPrice))
+        {
+            return Result.Failure<TransferDetailDto>($"Giá chuyển không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} đ.");
+        }
+
+        if (req.Items.Any(it => it.Quantity > MoneyValidationConstants.MaxQuantity))
+        {
+            return Result.Failure<TransferDetailDto>($"Số lượng chuyển không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
+        }
+
         transfer.DestWarehouseId = req.DestWarehouseId;
         if (req.TransferDate.HasValue)
         {
             transfer.TransferDate = DateTime.SpecifyKind(req.TransferDate.Value, DateTimeKind.Unspecified);
         }
         transfer.Notes = req.Notes?.Trim();
+
+        // Số lượng chuyển quá lớn (vô lý / tràn cột) → chặn trước khi xóa dòng cũ
+        if (req.Items.Any(i => i.Quantity > QuantityLimits.MaxLineQuantity))
+        {
+            return Result.Failure<TransferDetailDto>($"Số lượng chuyển: {QuantityLimits.TooLargeMessage}");
+        }
 
         // Xóa các mặt hàng cũ và thêm lại
         _context.DtlStockTransferItems.RemoveRange(transfer.DtlStockTransferItems);

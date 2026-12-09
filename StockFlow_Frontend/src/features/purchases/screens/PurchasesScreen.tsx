@@ -59,6 +59,7 @@ import { supplierService } from '@/features/suppliers/services/supplierService';
 import { Supplier } from '@/features/suppliers/types';
 import { getDateRangeForPreset } from '@/lib/utils/date';
 import PurchaseCostingTable from '@/features/purchases/components/PurchaseCostingTable';
+import { formatMoneyDisplay } from '@/lib/utils/money';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // PurchaseStatus, PurchaseFilterState: xem features/purchases/types/filterTypes.ts
@@ -73,7 +74,7 @@ type PriceSettingItem = {
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const currencyFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 });
+const currencyFormatter = { format: (n: number) => formatMoneyDisplay(n || 0) };
 
 /** Giảm giá trên 1 đơn vị của dòng hàng (VND) */
 function lineDiscountPerUnit(item: Pick<PurchaseItem, 'unitPrice' | 'discountPercent'>): number {
@@ -1218,9 +1219,9 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                                             <th className="py-2 px-3 w-32">Mã hàng</th>
                                             <th className="py-2 px-3">Tên hàng hóa</th>
                                             <th className="py-2 px-3 w-16 text-center">ĐVT</th>
-                                            <th className="py-2 px-3 w-20 text-right" title="SL thực nhận = SL đạt + SL lỗi">SL nhận</th>
-                                            <th className="py-2 px-3 w-20 text-right" title="SL lỗi: không vào tồn kho, không tính tiền">SL lỗi</th>
-                                            <th className="py-2 px-3 w-20 text-right" title="SL đạt: vào tồn kho, tính tiền">SL đạt</th>
+                                            <th className="py-2 px-3 w-20 text-right" title="Số lượng nhà cung cấp giao tới, gồm cả hàng lỗi">SL giao</th>
+                                            <th className="py-2 px-3 w-20 text-right" title="Hàng lỗi trả lại NCC: không vào tồn kho, không tính tiền">SL lỗi</th>
+                                            <th className="py-2 px-3 w-24 text-right" title="SL nhập kho = SL giao − SL lỗi: cộng vào tồn kho và tính tiền">SL nhập kho</th>
                                             <th className="py-2 px-3 w-28 text-right">Đơn giá</th>
                                             <th className="py-2 px-3 w-24 text-right">Giảm giá</th>
                                             <th className="py-2 px-3 w-28 text-right">Giá nhập</th>
@@ -1344,6 +1345,18 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                                             {currencyFormatter.format(isCanceled ? 0 : detail?.debtAmount ?? record.debtAmount)} đ
                                           </span>
                                         </div>
+                                        {/* Khớp cột "Giá trị" của dòng phiếu này ở tab Nợ cần trả nhà cung cấp (NCC) */}
+                                        {record.status?.toUpperCase() === 'COMPLETED' && detail && (
+                                          <div
+                                            className="flex justify-between text-slate-500"
+                                            title="= Tổng cộng − tiền trả ngay lúc nhập. Đây là số ghi ở cột Giá trị của phiếu này trong sổ Nợ cần trả nhà cung cấp; phiếu chi trả sau là dòng riêng trên sổ"
+                                          >
+                                            <span>Ghi vào công nợ NCC lúc nhập:</span>
+                                            <span className="font-medium">
+                                              {currencyFormatter.format(detail.totalAmount - (detail.paidAtReceiptAmount ?? 0))} đ
+                                            </span>
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
 
