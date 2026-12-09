@@ -205,6 +205,14 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 }
                 partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtDelta;
 
+                // Phiếu nhập theo phiếu đặt: tiền đã trả vượt tiền hàng mới → phần thừa quay về phiếu đặt làm tiền trả trước
+                // (lần nhập sau tự trừ); tiền hàng tăng → trừ thêm tiền trả trước còn lại của phiếu đặt
+                if (receipt.PurchaseOrderId.HasValue)
+                {
+                    await PurchaseOrderDeposit.RebalanceReceiptAsync(
+                        _context, receipt.PurchaseOrderId.Value, receipt.GrId, newNetTotal, cancellationToken);
+                }
+
                 // Mặt hàng mới thêm vào phiếu đã nhập: ghi nhận NCC có bán mặt hàng đó (BUG-03)
                 await ProductSupplierLinks.EnsureFromReceiptAsync(_context, partner.PartnerId,
                     newItems.Select(i => (i.ProductId, PurchaseStockOps.LinePrice(i))), cancellationToken);
@@ -212,6 +220,16 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
 
             await _context.SaveChangesAsync(cancellationToken);
             await PurchaseOrderHelper.RecalculateStatusAsync(_context, receipt.PurchaseOrderId, cancellationToken);
+            if (isCompleted && receipt.PurchaseOrderId.HasValue)
+            {
+                // Phiếu đặt đã nhập đủ / đã đóng mà còn tiền trả trước: giữ làm khoản trả trước chung cho NCC
+                var po = await _context.TrxPurchaseOrders.FirstOrDefaultAsync(p => p.PoId == receipt.PurchaseOrderId.Value, cancellationToken);
+                if (po != null && po.Status != PurchaseOrderHelper.Ordered && po.Status != PurchaseOrderHelper.Partial
+                    && await PurchaseOrderDeposit.ReleaseAsync(_context, po, keep: true, cancellationToken) > 0)
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+            }
             if (transaction != null) await transaction.CommitAsync(cancellationToken);
 
             var responseItems = newItems.Select(i =>
