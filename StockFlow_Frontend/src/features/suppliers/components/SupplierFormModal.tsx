@@ -2,26 +2,19 @@
 
 // Form Thêm / Cập nhật Nhà cung cấp — modal tự dựng (không dùng antd Modal theo AI_CODING_RULES §5),
 // cùng ngôn ngữ giao diện với các form của màn hình Chuyển hàng.
-// Tab "Thông tin chung": thông tin cơ bản + hồ sơ (liên hệ, pháp lý, thanh toán, cung ứng).
+// Tab "Thông tin chung": thông tin cơ bản (mã, tên, điện thoại, email, địa chỉ; khi sửa thêm nợ + trạng thái).
 // Tab "Mặt hàng cung cấp": NCC có bán mặt hàng nào (dùng để gợi ý NCC khi đặt hàng nhập, BUG-03).
+// Đã bỏ các mục hồ sơ (liên hệ & pháp lý, thanh toán, cung ứng) khỏi form: form không gửi `profile`
+// nên backend giữ nguyên dữ liệu hồ sơ cũ (nếu có).
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { message } from 'antd';
 import { Building2, Loader2, X } from 'lucide-react';
-import {
-  Supplier,
-  CreateSupplierPayload,
-  UpdateSupplierPayload,
-  SupplierGroup,
-  SupplierProfile,
-  SupplierProductPayload,
-  SUPPLIER_GROUP_LABELS,
-} from '../types';
+import { Supplier, CreateSupplierPayload, UpdateSupplierPayload, SupplierProductPayload } from '../types';
 import { supplierService } from '../services/supplierService';
 import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
-import { NumberInput } from '@/components/inputs/NumberInput';
 import SupplierProductsTab, { type SupplierProductRow } from './SupplierProductsTab';
-import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS , MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
+import { digitStringExceeds, digitsBeforeIndex, indexAfterNDigits, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
 
 interface SupplierFormModalProps {
   isOpen: boolean;
@@ -36,31 +29,16 @@ type FormTab = 'general' | 'products';
 
 const MAX_DAYS = 365;
 const MAX_AMOUNT = 999_999_999_999;
-const TAX_CODE_MESSAGE = 'Mã số thuế gồm 10 số, hoặc 13 số với đơn vị phụ thuộc (VD 0101234567 hoặc 0101234567-001).';
 
-const labelCls = 'block text-[11px] font-bold text-[#677484] mb-1.5 uppercase tracking-wide';
+/** Nợ cần trả: phân cách hàng nghìn bằng dấu chấm (VD 100.000), thống nhất với toàn hệ thống (vi-VN) */
+const payableFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
+function formatPayable(value: number): string {
+  return Number.isFinite(value) ? payableFormatter.format(value) : '0';
+}
+
+const labelCls ='block text-[11px] font-bold text-[#677484] mb-1.5 uppercase tracking-wide';
 const inputCls =
   'w-full h-8 px-2.5 rounded-[8px] border border-slate-300 bg-white text-[13px] text-[#15171a] placeholder-[#677484]/70 focus:outline-none focus:border-[#0070f4] transition';
-const sectionTitleCls = 'text-[12px] font-semibold text-[#15171a] mb-2';
-
-/** Ô nhập số ngày (0–365), để trống = chưa khai báo */
-function DaysInput({ id, value, onChange }: { id: string; value: number | null; onChange: (v: number | null) => void }) {
-  return (
-    <input
-      id={id}
-      type="text"
-      inputMode="numeric"
-      maxLength={3}
-      value={value ?? ''}
-      onChange={(e) => {
-        const digits = e.target.value.replace(/\D/g, '');
-        onChange(digits === '' ? null : Number(digits));
-      }}
-      placeholder="Số ngày"
-      className={`${inputCls} text-right`}
-    />
-  );
-}
 
 export default function SupplierFormModal({
   isOpen,
@@ -79,24 +57,23 @@ export default function SupplierFormModal({
   const [email, setEmail] = useState(supplier?.email ?? '');
   const [address, setAddress] = useState(supplier?.address ?? '');
   const [payableAmount, setPayableAmount] = useState<number>(supplier?.currentPayable ?? 0);
+  const payableInputRef = useRef<HTMLInputElement>(null);
+  const payableCaretDigits = useRef<number | null>(null);
+
+  // Ô nợ hiện ở dạng 100.000: sau khi gõ, đặt con trỏ lại đúng sau chữ số vừa nhập (không nhảy về cuối)
+  useLayoutEffect(() => {
+    const input = payableInputRef.current;
+    if (payableCaretDigits.current === null || !input) return;
+    const pos = indexAfterNDigits(input.value, payableCaretDigits.current);
+    input.setSelectionRange(pos, pos);
+    payableCaretDigits.current = null;
+  }, [payableAmount]);
   const [isActive, setIsActive] = useState<boolean>(supplier ? supplier.status !== 'INACTIVE' : true);
 
-  // Hồ sơ NCC
-  const [contactName, setContactName] = useState('');
-  const [contactPhone, setContactPhone] = useState('');
-  const [taxCode, setTaxCode] = useState('');
-  const [supplierGroup, setSupplierGroup] = useState<SupplierGroup | ''>('');
-  const [paymentTermDays, setPaymentTermDays] = useState<number | null>(null);
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER' | ''>('');
-  const [bankName, setBankName] = useState('');
-  const [bankAccountNo, setBankAccountNo] = useState('');
-  const [bankAccountHolder, setBankAccountHolder] = useState('');
-  const [leadTimeDays, setLeadTimeDays] = useState<number | null>(null);
-  const [minOrderValue, setMinOrderValue] = useState<number>(0);
   const [productRows, setProductRows] = useState<SupplierProductRow[]>([]);
 
   const [tab, setTab] = useState<FormTab>('general');
-  // Sửa NCC: hồ sơ và mặt hàng nằm ở API chi tiết → tải xong mới gửi 2 khối này (lỗi tải thì giữ nguyên dữ liệu cũ)
+  // Sửa NCC: mặt hàng cung cấp nằm ở API chi tiết → tải xong mới gửi (lỗi tải thì giữ nguyên dữ liệu cũ)
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'loaded' | 'failed'>(isEditing ? 'loading' : 'loaded');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
@@ -108,18 +85,6 @@ export default function SupplierFormModal({
       .getSupplierById(supplier.partnerId)
       .then((detail) => {
         if (cancelled) return;
-        const p = detail.profile;
-        setContactName(p?.contactName ?? '');
-        setContactPhone(p?.contactPhone ?? '');
-        setTaxCode(p?.taxCode ?? '');
-        setSupplierGroup((p?.supplierGroup as SupplierGroup | null) ?? '');
-        setPaymentTermDays(p?.paymentTermDays ?? null);
-        setPaymentMethod(p?.defaultPaymentMethod === 'CASH' || p?.defaultPaymentMethod === 'BANK_TRANSFER' ? p.defaultPaymentMethod : '');
-        setBankName(p?.bankName ?? '');
-        setBankAccountNo(p?.bankAccountNo ?? '');
-        setBankAccountHolder(p?.bankAccountHolder ?? '');
-        setLeadTimeDays(p?.defaultLeadTimeDays ?? null);
-        setMinOrderValue(p?.minOrderValue ?? 0);
         setProductRows(
           (detail.products ?? []).map((it) => ({
             productId: it.productId,
@@ -151,17 +116,6 @@ export default function SupplierFormModal({
     if (phone.trim() && !isValidVnPhone(phone.trim())) return { error: PHONE_INVALID_MESSAGE, tab: 'general' };
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))
       return { error: 'Địa chỉ email không đúng định dạng.', tab: 'general' };
-    if (contactPhone.trim() && !isValidVnPhone(contactPhone.trim()))
-      return { error: 'Số điện thoại người liên hệ không đúng định dạng (từ 10-11 số, ví dụ: 0912 345 678).', tab: 'general' };
-    if (taxCode.trim() && !/^\d{10}(-?\d{3})?$/.test(taxCode.trim())) return { error: TAX_CODE_MESSAGE, tab: 'general' };
-    if (paymentTermDays !== null && paymentTermDays > MAX_DAYS)
-      return { error: `Hạn thanh toán từ 0 đến ${MAX_DAYS} ngày.`, tab: 'general' };
-    if (bankAccountNo.trim() && !/^\d{6,20}$/.test(bankAccountNo.trim()))
-      return { error: 'Số tài khoản chỉ gồm chữ số, từ 6 đến 20 số.', tab: 'general' };
-    if (bankAccountNo.trim() && !bankName.trim()) return { error: 'Vui lòng nhập tên ngân hàng của số tài khoản.', tab: 'general' };
-    if (leadTimeDays !== null && leadTimeDays > MAX_DAYS)
-      return { error: `Số ngày giao hàng từ 0 đến ${MAX_DAYS} ngày.`, tab: 'general' };
-    if (minOrderValue > MAX_AMOUNT) return { error: 'Giá trị đơn tối thiểu vượt quá 999.999.999.999 đ.', tab: 'general' };
 
     const noPrice = productRows.filter((r) => r.quotedPrice <= 0);
     if (noPrice.length > 0)
@@ -172,20 +126,6 @@ export default function SupplierFormModal({
       return { error: `Số ngày giao hàng từ 0 đến ${MAX_DAYS} ngày.`, tab: 'products' };
     return null;
   };
-
-  const buildProfile = (): SupplierProfile => ({
-    contactName: contactName.trim(),
-    contactPhone: contactPhone.trim(),
-    taxCode: taxCode.trim(),
-    supplierGroup,
-    paymentTermDays,
-    defaultPaymentMethod: paymentMethod,
-    bankName: bankName.trim(),
-    bankAccountNo: bankAccountNo.trim(),
-    bankAccountHolder: bankAccountHolder.trim(),
-    defaultLeadTimeDays: leadTimeDays,
-    minOrderValue: minOrderValue > 0 ? minOrderValue : null,
-  });
 
   const buildProducts = (): SupplierProductPayload[] =>
     productRows.map((r) => ({
@@ -215,7 +155,7 @@ export default function SupplierFormModal({
     setLoading(true);
     setErrorMessage('');
 
-    // Sửa NCC mà không tải được chi tiết: không gửi hồ sơ / mặt hàng để backend giữ nguyên dữ liệu cũ
+    // Sửa NCC mà không tải được chi tiết: không gửi mặt hàng để backend giữ nguyên dữ liệu cũ
     const sendDetail = detailState === 'loaded';
 
     try {
@@ -227,7 +167,6 @@ export default function SupplierFormModal({
           address: address.trim() || undefined,
           currentPayable: payableAmount >= 0 ? payableAmount : 0,
           isActive,
-          profile: sendDetail ? buildProfile() : undefined,
           products: sendDetail ? buildProducts() : undefined,
         });
         message.success('Cập nhật thông tin Nhà cung cấp thành công!');
@@ -239,7 +178,6 @@ export default function SupplierFormModal({
           email: email.trim() || undefined,
           address: address.trim() || undefined,
           initialPayable: 0,
-          profile: buildProfile(),
           products: buildProducts(),
         });
         message.success('Thêm mới Nhà cung cấp thành công!');
@@ -329,12 +267,12 @@ export default function SupplierFormModal({
           )}
           {detailState === 'loading' && (
             <div className="flex items-center gap-2 text-xs text-[#677484]">
-              <Loader2 size={14} className="animate-spin" /> Đang tải hồ sơ nhà cung cấp...
+              <Loader2 size={14} className="animate-spin" /> Đang tải mặt hàng cung cấp...
             </div>
           )}
           {detailState === 'failed' && (
             <div className="px-3 py-2 rounded-[8px] bg-amber-50 border border-amber-200 text-amber-700 text-xs">
-              Không tải được hồ sơ và mặt hàng cung cấp. Bạn vẫn sửa được thông tin cơ bản; hồ sơ cũ được giữ nguyên.
+              Không tải được mặt hàng cung cấp. Bạn vẫn sửa được thông tin cơ bản; danh sách mặt hàng cũ được giữ nguyên.
             </div>
           )}
 
@@ -406,139 +344,6 @@ export default function SupplierFormModal({
                 />
               </div>
 
-              {/* Liên hệ & pháp lý */}
-              <div className="pt-1 border-t border-slate-100">
-                <p className={`${sectionTitleCls} mt-3`}>Người liên hệ & pháp lý</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-contact-name">Người liên hệ</label>
-                    <input
-                      id="supplier-contact-name"
-                      type="text"
-                      maxLength={100}
-                      value={contactName}
-                      onChange={(e) => setContactName(e.target.value)}
-                      placeholder="VD: Chị Lan – phòng kinh doanh"
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-contact-phone">SĐT người liên hệ</label>
-                    <input
-                      id="supplier-contact-phone"
-                      type="text"
-                      maxLength={12}
-                      value={contactPhone}
-                      onChange={(e) => setContactPhone(e.target.value.replace(/[^\d+]/g, ''))}
-                      placeholder="0987654321"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-tax-code">Mã số thuế</label>
-                    <input
-                      id="supplier-tax-code"
-                      type="text"
-                      maxLength={14}
-                      value={taxCode}
-                      onChange={(e) => setTaxCode(e.target.value.replace(/[^\d-]/g, ''))}
-                      placeholder="0101234567"
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-group">Nhóm nhà cung cấp</label>
-                    <select
-                      id="supplier-group"
-                      value={supplierGroup}
-                      onChange={(e) => setSupplierGroup(e.target.value as SupplierGroup | '')}
-                      className={inputCls}
-                    >
-                      <option value="">— Chưa phân loại —</option>
-                      {(Object.keys(SUPPLIER_GROUP_LABELS) as SupplierGroup[]).map((g) => (
-                        <option key={g} value={g}>
-                          {SUPPLIER_GROUP_LABELS[g]}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* Thanh toán */}
-              <div className="pt-1 border-t border-slate-100">
-                <p className={`${sectionTitleCls} mt-3`}>Thanh toán</p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-payment-term">Hạn thanh toán (ngày)</label>
-                    <DaysInput id="supplier-payment-term" value={paymentTermDays} onChange={setPaymentTermDays} />
-                  </div>
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-payment-method">Hình thức mặc định</label>
-                    <select
-                      id="supplier-payment-method"
-                      value={paymentMethod}
-                      onChange={(e) => setPaymentMethod(e.target.value as 'CASH' | 'BANK_TRANSFER' | '')}
-                      className={inputCls}
-                    >
-                      <option value="">— Chưa chọn —</option>
-                      <option value="CASH">Tiền mặt</option>
-                      <option value="BANK_TRANSFER">Chuyển khoản</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-bank-name">Ngân hàng</label>
-                    <input
-                      id="supplier-bank-name"
-                      type="text"
-                      maxLength={100}
-                      value={bankName}
-                      onChange={(e) => setBankName(e.target.value)}
-                      placeholder="VD: Vietcombank"
-                      className={inputCls}
-                    />
-                  </div>
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-bank-account">Số tài khoản</label>
-                    <input
-                      id="supplier-bank-account"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={20}
-                      value={bankAccountNo}
-                      onChange={(e) => setBankAccountNo(e.target.value.replace(/\D/g, ''))}
-                      className={`${inputCls} font-mono`}
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className={labelCls} htmlFor="supplier-bank-holder">Chủ tài khoản</label>
-                    <input
-                      id="supplier-bank-holder"
-                      type="text"
-                      maxLength={100}
-                      value={bankAccountHolder}
-                      onChange={(e) => setBankAccountHolder(e.target.value)}
-                      className={inputCls}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Cung ứng */}
-              <div className="pt-1 border-t border-slate-100">
-                <p className={`${sectionTitleCls} mt-3`}>Cung ứng</p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className={labelCls} htmlFor="supplier-lead-time">Thời gian giao mặc định (ngày)</label>
-                    <DaysInput id="supplier-lead-time" value={leadTimeDays} onChange={setLeadTimeDays} />
-                  </div>
-                  <div>
-                    <label className={labelCls}>Giá trị đơn tối thiểu (đ)</label>
-                    <NumberInput value={minOrderValue} onChange={setMinOrderValue} max={MAX_PAYMENT_AMOUNT} blockOnExceed maxDigits={MAX_PAYMENT_AMOUNT_DIGITS} className="w-full" />
-                  </div>
-                </div>
-              </div>
-
               {/* Chỉ khi cập nhật: nợ hiện tại + trạng thái (form tạo mới không nhập nợ đầu kỳ) */}
               {isEditing && (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end pt-4 border-t border-slate-100">
@@ -546,11 +351,16 @@ export default function SupplierFormModal({
                     <label className={labelCls} htmlFor="supplier-payable">Nợ cần trả hiện tại</label>
                     <input
                       id="supplier-payable"
-                      type="number"
-                      min={0}
-                      step={1000}
-                      value={payableAmount}
-                      onChange={(e) => setPayableAmount(Number(e.target.value) || 0)}
+                      ref={payableInputRef}
+                      type="text"
+                      inputMode="numeric"
+                      value={formatPayable(payableAmount)}
+                      onChange={(e) => {
+                        // Chỉ nhận chữ số; nhớ số chữ số trước con trỏ để đặt lại sau khi chèn dấu chấm
+                        const caret = e.target.selectionStart ?? e.target.value.length;
+                        payableCaretDigits.current = digitsBeforeIndex(e.target.value, caret);
+                        setPayableAmount(Number(e.target.value.replace(/\D/g, '')) || 0);
+                      }}
                       className={`${inputCls} text-right font-mono font-bold`}
                     />
                   </div>
