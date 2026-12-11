@@ -9,7 +9,7 @@ namespace StockFlow.IntegrationTests.Sales.Pos;
 /// <summary>
 /// Report 5.2 – sheet "POS Stock Policy and Reserved" (chức năng 10, UC-73, Order settings A2/A3).
 /// Precondition chung: User S có SALES_CREATE, quyền kho K001; tồn P-TEST tại K001 = 10; một đơn đặt hàng đang mở giữ 6;
-/// thiết lập không cho bán âm kho (B1) và không cho bán hàng đang tạm giữ (A3).
+/// thiết lập không cho bán âm kho (B1). Từ Report 3 V1.1 đơn đặt không giữ hàng: hóa đơn chỉ so với tồn thực tế.
 /// Bảng: mst_order_settings, trx_orders (BOOKING), dtl_order_items, trx_inventory_balances.
 /// </summary>
 public sealed class PosStockPolicyTests : SalesTestBase
@@ -22,11 +22,11 @@ public sealed class PosStockPolicyTests : SalesTestBase
         await ArrangeDbAsync(async db =>
         {
             var st = await db.MstOrderSettings.SingleAsync(x => x.SettingId == 1);
-            st.AllowNegativeStockSale = false;    // không cho bán vượt tồn kho (khi đó cũng không bán phần hàng khách đã đặt)
+            st.AllowNegativeStockSale = false;    // không cho bán vượt tồn kho thực tế
             Step("Thiết lập: AllowNegativeStockSale = false");
         });
         var s = await ClientAsync(TestDataSeeder.SalesK001);
-        await ArrangeBookingAsync(s, Booking(Ids.KhAbc, K001, new[] { (Ids.PTest, 6m, PTestPrice) }), "Đơn đặt hàng đang mở giữ P-TEST x6");
+        await ArrangeBookingAsync(s, Booking(Ids.KhAbc, K001, new[] { (Ids.PTest, 6m, PTestPrice) }), "Đơn đặt hàng đang mở đặt P-TEST x6");
         return s;
     }
 
@@ -51,12 +51,11 @@ public sealed class PosStockPolicyTests : SalesTestBase
 
         var res = await PostAsync(s, "/api/orders/pos", Pos(WalkIn, K001, "CASH", 500_000m, new[] { (Ids.PTest, 5m, PTestPrice) }));
 
+        // Report 3 V1.1 (BR-08/BR-16): đơn đặt không giữ hàng → bán 5 trong tồn thực tế 10 thành công dù đơn đặt có 6
         var check = new Checks(Output);
-        check.Equal("HTTP status", 400, res.StatusCode);
-        check.Message("Thông báo A3", "... Tồn khả dụng: 4, Yêu cầu xuất: 5 ...", res.Message);
-        // Tuỳ chọn A3 (bán hàng đang tạm giữ) đã bỏ 24/11/2026: tắt "bán vượt tồn kho" thì luôn giữ hàng khách đã đặt
-        check.Contains("Lý do theo cài đặt", "Cài đặt hiện không cho bán hàng vượt tồn kho.", res.Message);
-        check.Equal("Tồn K001 không đổi", 10m, await StockAsync(K001, Ids.PTest));
+        check.Success(res);
+        check.Equal("Hóa đơn COMPLETED", "COMPLETED", (await OrderAsync(res.IsSuccess ? res.Int("orderId") : 0))?.Status);
+        check.Equal("Tồn K001", 5m, await StockAsync(K001, Ids.PTest));
         check.Assert();
     }
 

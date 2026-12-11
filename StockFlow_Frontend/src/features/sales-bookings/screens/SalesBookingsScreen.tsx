@@ -52,7 +52,7 @@ export default function SalesBookingsScreen() {
   const searchParams = useSearchParams();
   const [docLink] = useState(() => readDocumentLink(searchParams));
   const [openId] = useState(() => Number(searchParams.get('open')) || null);
-  // ?product=<mã hàng>&wh=<id kho>: bấm số "Khách đặt" ở danh mục hàng hóa → các đơn đặt (Phiếu tạm, đang giữ hàng)
+  // ?product=<mã hàng>&wh=<id kho>: bấm số "Khách đặt" ở danh mục hàng hóa → các đơn đặt (Phiếu tạm, còn mở)
   // có mặt hàng đó tại chi nhánh đó (không có wh = mọi chi nhánh), toàn thời gian — khớp cách tính "Khách đặt"
   const [productFilter, setProductFilter] = useState(() => searchParams.get('product')?.trim() || '');
   const [productWarehouseId] = useState(() => Number(searchParams.get('wh')) || null);

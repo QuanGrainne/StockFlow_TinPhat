@@ -3436,7 +3436,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                       {/* Khách Đặt */}
                       <td className="py-3 px-4 text-right font-mono text-xs">
                         {itemStock.reserved > 0 ? (
-                          // Bấm số khách đặt → màn Đặt hàng lọc các đơn đang giữ hàng này (Phiếu tạm) tại chi nhánh đang xem
+                          // Bấm số khách đặt → màn Đặt hàng lọc các đơn đang đặt hàng này (Phiếu tạm) tại chi nhánh đang xem
                           <Link
                             href={`/sales-booking?${new URLSearchParams({
                               product: item.code,
@@ -3944,7 +3944,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                       <tbody className="divide-y divide-slate-100">
                                         {stockRows.map((r) => {
                                           const isOutOfStock = r.actual <= 0;
-                                          // Khách đặt = phần tồn đang giữ cho đơn khách (tồn thực tế − khả dụng)
+                                          // Khách đặt = SL các đơn đặt còn mở (tồn thực tế − khả dụng); chỉ để xem, không giữ hàng
                                           const customerOrdered = Math.max(0, r.actual - r.available);
                                           const isDiscontinued = item.status === 'DISCONTINUED';
                                           return (
