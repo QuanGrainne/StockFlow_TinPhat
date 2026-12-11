@@ -10,7 +10,7 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { message, Tooltip } from 'antd';
+import { message, Tag, Tooltip } from 'antd';
 import { FormHeaderUserBar } from '@/components/layout/FormHeaderUserBar';
 import {
   ArrowLeft,
@@ -721,6 +721,20 @@ export default function PosScreen() {
           bookingId: copyId ? null : b.orderId,
           bookingCode: copyId ? null : b.orderCode,
           bookingPaid: copyId ? 0 : kind === 'BOOKING' ? b.paidAmount : b.remainingDeposit,
+          // Sửa đơn đặt: nhớ phần của chính đơn này để không tính trùng vào "Khách đặt" khi cảnh báo thiếu hàng
+          bookingOwnStock:
+            kind === 'BOOKING' && !copyId
+              ? b.items.reduce<{ reserved: Record<number, number>; delivered: Record<number, number> }>(
+                  (acc, it) => {
+                    const rate = it.conversionRate ?? 1;
+                    const done = (it.deliveredQuantity ?? 0) * rate;
+                    acc.delivered[it.productId] = (acc.delivered[it.productId] ?? 0) + done;
+                    acc.reserved[it.productId] = (acc.reserved[it.productId] ?? 0) + Math.max(0, it.quantity * rate - done);
+                    return acc;
+                  },
+                  { reserved: {}, delivered: {} }
+                )
+              : undefined,
           // Hóa đơn từ đơn: nhớ SL đặt để hỏi tạo đơn chờ khi khách lấy thiếu
           bookingItems:
             kind === 'INVOICE' && !copyId
@@ -886,6 +900,25 @@ export default function PosScreen() {
     tab.lines.forEach((l) => m.set(l.productId, (m.get(l.productId) ?? 0) + l.quantity * (l.rate ?? 1)));
     return m;
   }, [tab.lines]);
+
+  /**
+   * Đặt hàng: SL thiếu theo đơn vị cơ bản (productId → SL). Chỉ cảnh báo, không chặn lưu đơn.
+   * Thiếu = SL cần giao − (Tồn − Khách đặt ở các đơn khác). Khi sửa đơn, "Khách đặt" đang gồm cả
+   * phần của chính đơn này nên trừ ra; phần đã giao của đơn cũng không cần tồn nữa.
+   */
+  const bookingShortage = useMemo(() => {
+    const m = new Map<number, number>();
+    if (!isBooking) return m;
+    const own = tab.bookingOwnStock;
+    qtyByProduct.forEach((qtyBase, productId) => {
+      const stock = tab.lines.find((l) => l.productId === productId)?.stock ?? 0;
+      const otherReserved = Math.max(0, (reserved[productId] ?? 0) - (own?.reserved[productId] ?? 0));
+      const need = Math.max(0, qtyBase - (own?.delivered[productId] ?? 0));
+      const missing = need - Math.max(0, stock - otherReserved);
+      if (missing > 0) m.set(productId, missing);
+    });
+    return m;
+  }, [isBooking, tab.bookingOwnStock, tab.lines, qtyByProduct, reserved]);
 
   /** SL đặt của hàng theo đơn vị (hệ số quy đổi) */
   const bookedQty = (productId: number, rate: number) =>
@@ -1848,6 +1881,8 @@ export default function PosScreen() {
                 // Đặt hàng không trừ kho → không chặn theo tồn
                 const overStock = !isBooking && !allowNegativeStock && (qtyByProduct.get(l.productId) ?? 0) > l.stock;
                 const overMaxQty = l.quantity > MAX_QUANTITY;
+                const firstOfProduct = tab.lines.findIndex((x) => x.productId === l.productId) === idx;
+                const missingBase = firstOfProduct ? bookingShortage.get(l.productId) ?? 0 : 0;
                 const active = pricePopoverKey === l.key;
                 return (
                   <div
@@ -1882,6 +1917,16 @@ export default function PosScreen() {
                         <span title={`${l.code} • ${l.name}`}>
                           <Info size={15} className="text-[#94a3b8] shrink-0" />
                         </span>
+                        {missingBase > 0 && (
+                          // Cảnh báo thiếu hàng (đặt hàng vẫn lưu được) — hiện ở dòng đầu của mặt hàng
+                          <Tag
+                            color="orange"
+                            className="!m-0 shrink-0"
+                            title={`Tồn khả dụng không đủ cho đơn này (đã trừ hàng khách đặt ở các đơn khác). Thiếu ${fmtQty(missingBase)} theo đơn vị cơ bản.`}
+                          >
+                            Thiếu {fmtQty(missingBase / (l.rate ?? 1))} {l.uom}
+                          </Tag>
+                        )}
                       </div>
                       <span className="w-[84px] shrink-0 flex justify-center">
                         {(() => {
@@ -2462,7 +2507,14 @@ export default function PosScreen() {
               ? tab.bookingId ? `Lưu đơn đặt hàng ${tab.bookingCode ?? ''}` : 'Xác nhận đặt hàng'
               : 'Xác nhận thanh toán'
           }
-          confirmText={confirmSubmit === 'BOOKING_EDIT' ? 'Lưu đơn đặt' : confirmSubmit === 'BOOKING' ? (tab.bookingId ? 'Lưu đơn' : 'Đặt hàng') : 'Thanh toán'}
+          confirmText={
+            confirmSubmit === 'BOOKING_EDIT'
+              ? 'Lưu đơn đặt'
+              : confirmSubmit === 'BOOKING'
+              ? bookingShortage.size > 0 ? 'Vẫn lưu đơn đặt' : tab.bookingId ? 'Lưu đơn' : 'Đặt hàng'
+              : 'Thanh toán'
+          }
+          cancelText={confirmSubmit === 'BOOKING' && bookingShortage.size > 0 ? 'Quay lại sửa' : undefined}
           onCancel={() => setConfirmSubmit(null)}
           onConfirm={() => {
             const kind = confirmSubmit;
@@ -2474,6 +2526,30 @@ export default function PosScreen() {
         >
           {confirmSubmit === 'BOOKING_EDIT'
             ? `Thay đổi (khách hàng, hàng hóa, số lượng, đơn vị, đơn giá, giảm giá) sẽ được lưu vào đơn đặt.${paid > 0 ? ` Ghi nhận khách trả trước ${fmt(paid)}.` : ''} Sau khi lưu, hóa đơn nạp lại theo đơn đặt mới để thanh toán.`
+            : confirmSubmit === 'BOOKING' && bookingShortage.size > 0
+            ? (
+                // Cảnh báo, không chặn: đơn vẫn lưu ở trạng thái Phiếu tạm; Quản lý tự xem xét phần thiếu
+                <>
+                  <p className="mb-2">Tồn khả dụng tại chi nhánh không đủ cho các hàng sau (đã trừ hàng khách đặt ở các đơn khác):</p>
+                  <ul className="mb-2 max-h-48 overflow-y-auto border border-slate-100 rounded">
+                    {Array.from(bookingShortage).map(([productId, missingBase]) => {
+                      const line = tab.lines.find((x) => x.productId === productId);
+                      if (!line) return null;
+                      return (
+                        <li key={productId} className="px-3 py-1.5 flex justify-between gap-3 border-b border-slate-100 last:border-b-0">
+                          <span className="truncate" title={line.name}>
+                            {line.code} – {line.name}
+                          </span>
+                          <span className="shrink-0 font-semibold text-[#d46b08]">
+                            Thiếu {fmtQty(missingBase / (line.rate ?? 1))} {line.uom}
+                          </span>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  <p>Đơn đặt vẫn được lưu ở trạng thái Phiếu tạm. Bạn có muốn tiếp tục?</p>
+                </>
+              )
             : confirmSubmit === 'BOOKING'
             ? tab.bookingId
               ? 'Bạn có chắc chắn muốn lưu đơn đặt hàng này?'
