@@ -982,6 +982,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     return (!!tCode && wCode === tCode) || (!!tName && wName === tName);
   };
 
+  // Thiếu hàng cho đơn đặt tại 1 kho = Khách đặt − Tồn thực tế (tồn âm coi như 0). Chỉ cảnh báo.
+  // Nhiều kho: cộng phần thiếu từng kho, không lấy tổng đặt − tổng tồn (kho thừa không bù cho kho thiếu).
+  const bookingShortageOf = (actual: number, reserved: number): number =>
+    Math.max(0, Math.round((reserved - Math.max(0, actual)) * 100) / 100);
+
   // Helper tính toán số lượng tồn kho và giá vốn theo chi nhánh kho đang chọn
   const getProductStockForWarehouse = (item: GoodsItem, whCodeOrName: string) => {
     const targetWh = (!whCodeOrName || whCodeOrName === 'ALL')
@@ -3450,6 +3455,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         ) : (
                           <span className="text-slate-400">0</span>
                         )}
+                        {bookingShortageOf(itemStock.actual, itemStock.reserved) > 0 && (
+                          <div className="mt-1">
+                            <span
+                              className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap"
+                              title={`Khách đặt nhiều hơn tồn thực tế tại ${warehouseFilter}: cần sản xuất / nhập thêm`}
+                            >
+                              Thiếu {bookingShortageOf(itemStock.actual, itemStock.reserved).toLocaleString('vi-VN')}
+                            </span>
+                          </div>
+                        )}
                       </td>
 
                       {/* Thời Gian Tạo (Thời gian thực chuẩn) */}
@@ -3864,6 +3879,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
                               const totalActual = stockRows.reduce((sum, r) => sum + r.actual, 0);
                               const totalAvailable = stockRows.reduce((sum, r) => sum + r.available, 0);
+                              const totalShortage = stockRows.reduce(
+                                (sum, r) => sum + bookingShortageOf(r.actual, Math.max(0, r.actual - r.available)),
+                                0
+                              );
                               const currentStockRow = stockRows.find((r) => r.isCurrentFilter) ?? stockRows[0];
 
                               if (!currentStockRow) {
@@ -3969,6 +3988,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                                   {customerOrdered.toLocaleString('vi-VN')}
                                                 </span>{' '}
                                                 <span className="text-[11px] text-slate-400">{item.uom}</span>
+                                                {bookingShortageOf(r.actual, customerOrdered) > 0 && (
+                                                  <div className="mt-1">
+                                                    <span className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                                      Thiếu {bookingShortageOf(r.actual, customerOrdered).toLocaleString('vi-VN')} {item.uom}
+                                                    </span>
+                                                  </div>
+                                                )}
                                               </td>
                                               <td className="py-3 px-4 text-center">
                                                 <span
@@ -3995,6 +4021,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                           </td>
                                           <td className="py-3 px-4 text-right font-mono text-xs font-bold text-slate-800">
                                             {Math.max(0, totalActual - totalAvailable).toLocaleString('vi-VN')} {item.uom}
+                                            {totalShortage > 0 && (
+                                              <div className="mt-1">
+                                                <span
+                                                  className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap"
+                                                  title="Cộng phần thiếu của từng chi nhánh (kho thừa không bù cho kho thiếu)"
+                                                >
+                                                  Thiếu {totalShortage.toLocaleString('vi-VN')} {item.uom}
+                                                </span>
+                                              </div>
+                                            )}
                                           </td>
                                           <td className="py-3 px-4 text-center text-[11px] text-slate-500 font-normal">
                                             Tất cả {stockRows.length} chi nhánh
@@ -4122,6 +4158,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                 const stocks = entry.members.map((m) => getProductStockForWarehouse(m, warehouseFilter));
                 const totalActual = stocks.reduce((sum, st) => sum + st.actual, 0);
                 const totalReserved = stocks.reduce((sum, st) => sum + st.reserved, 0);
+                // Mỗi hàng con tính riêng (hàng thừa không bù cho hàng thiếu)
+                const totalShortage = stocks.reduce((sum, st) => sum + bookingShortageOf(st.actual, st.reserved), 0);
                 const first = entry.members[0];
                 const toggleOpen = () => {
                   if (isOpen) {
@@ -4208,6 +4246,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <span className="font-bold text-amber-700">{totalReserved.toLocaleString('vi-VN')}</span>
                         ) : (
                           <span className="text-slate-400">0</span>
+                        )}
+                        {totalShortage > 0 && (
+                          <div className="mt-1">
+                            <span
+                              className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap"
+                              title="Cộng phần thiếu của từng hàng trong nhóm"
+                            >
+                              Thiếu {totalShortage.toLocaleString('vi-VN')}
+                            </span>
+                          </div>
                         )}
                       </td>
                       <td className={`py-3 px-4 text-slate-500 text-[11px] ${edge('mid')}`}>{getItemCreatedTime(first)}</td>
