@@ -72,7 +72,7 @@ import {
   getNextProductCode,
   createProductCodeAllocator,
   formatRealDateTime,
-  formatNumberWithCommas,
+  formatThousands,
   parseCleanNumber,
   getItemCreatedTime,
   parseDateToComparable,
@@ -114,7 +114,7 @@ export {
   STOCKFLOW_GOODS_STORAGE_KEY,
   getNextProductCode,
   formatRealDateTime,
-  formatNumberWithCommas,
+  formatThousands,
   parseCleanNumber,
   getItemCreatedTime,
 } from '../components/catalog/goodsCatalogUtils';
@@ -518,7 +518,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const formStandardPricePendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (formCostPricePendingCaret.current !== null && formCostPriceRef.current) {
-      const formatted = formatNumberWithCommas(formCostPrice);
+      const formatted = formatThousands(formCostPrice);
       const pos = indexAfterNDigits(formatted, formCostPricePendingCaret.current);
       formCostPriceRef.current.setSelectionRange(pos, pos);
       formCostPricePendingCaret.current = null;
@@ -526,7 +526,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   }, [formCostPrice]);
   useLayoutEffect(() => {
     if (formStandardPricePendingCaret.current !== null && formStandardPriceRef.current) {
-      const formatted = formatNumberWithCommas(formStandardPrice);
+      const formatted = formatThousands(formStandardPrice);
       const pos = indexAfterNDigits(formatted, formStandardPricePendingCaret.current);
       formStandardPriceRef.current.setSelectionRange(pos, pos);
       formStandardPricePendingCaret.current = null;
@@ -4631,7 +4631,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             ref={formCostPriceRef}
                             type="text"
                             inputMode="numeric"
-                            value={formatNumberWithCommas(formCostPrice)}
+                            value={formatThousands(formCostPrice)}
                             onChange={(e) => {
                               const result = guardUnitPriceKeystroke(e.target, Number(formCostPrice) || 0, MAX_UNIT_PRICE_DIGITS);
                               if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
@@ -4678,7 +4678,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             ref={formStandardPriceRef}
                             type="text"
                             inputMode="numeric"
-                            value={formatNumberWithCommas(formStandardPrice)}
+                            value={formatThousands(formStandardPrice)}
                             onChange={(e) => {
                               const result = guardUnitPriceKeystroke(e.target, Number(formStandardPrice) || 0, MAX_UNIT_PRICE_DIGITS);
                               if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
@@ -4729,7 +4729,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             <GuardedNumberField
                               value={formStockQuantity}
                               onChange={handleStockQuantityChange}
-                              format={formatNumberWithCommas}
+                              format={formatThousands}
                               errorMessage={`Tồn kho không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                               onBlur={() => {
                                 if (formStockQuantity === '') handleStockQuantityChange(0);
@@ -4744,7 +4744,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <GuardedNumberField
                             value={formMinSafe}
                             onChange={setFormMinSafe}
-                            format={formatNumberWithCommas}
+                            format={formatThousands}
                             errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
                               if (formMinSafe === '') setFormMinSafe(0);
@@ -4757,7 +4757,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <GuardedNumberField
                             value={formMaxSafe}
                             onChange={setFormMaxSafe}
-                            format={formatNumberWithCommas}
+                            format={formatThousands}
                             errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
                               if (formMaxSafe === '') setFormMaxSafe(999999999);
@@ -4851,7 +4851,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <GuardedNumberField
                                 value={formWeight}
                                 onChange={setFormWeight}
-                                format={formatNumberWithCommas}
+                                format={formatThousands}
                                 errorMessage={`Trọng lượng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                                 onBlur={() => {
                                   if (formWeight === '') setFormWeight(0);
@@ -5004,7 +5004,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <input
                                 type="text"
                                 inputMode="numeric"
-                                value={formatNumberWithCommas(curQty)}
+                                value={formatThousands(curQty)}
                                 onChange={(e) => {
                                   const raw = e.target.value.replace(/\D/g, '');
                                   const val = raw === '' ? 0 : Number(raw);
@@ -5543,13 +5543,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   className="w-full h-8 px-2 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
                                   title={`Giá vốn bình quân hiện tại × ${v.conversionRate}. Tự cập nhật khi nhập hàng; muốn sửa thì sửa ô Giá vốn của hàng hóa.`}
                                 >
-                                  {formatNumberWithCommas(v.costPrice)}
+                                  {formatThousands(v.costPrice)}
                                 </div>
                               ) : (
                                 <input
                                   type="text"
                                   inputMode="numeric"
-                                  value={formatNumberWithCommas(v.costPrice)}
+                                  value={formatThousands(v.costPrice)}
                                   onChange={(e) => {
                                     const raw = e.target.value.replace(/\D/g, '');
                                     handleUpdateVariantRow(v.id, 'costPrice', raw === '' ? 0 : Number(raw));
@@ -5562,7 +5562,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <input
                                 type="text"
                                 inputMode="numeric"
-                                value={formatNumberWithCommas(v.salePrice)}
+                                value={formatThousands(v.salePrice)}
                                 onChange={(e) => {
                                   const raw = e.target.value.replace(/\D/g, '');
                                   // Dòng đơn vị cơ bản của chính hàng = Giá bán của hàng: bấm Xong thì ô Giá bán đổi theo và
@@ -5584,13 +5584,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                     className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
                                     title={`Tồn hiện tại tại kho đang làm việc ÷ ${v.conversionRate}. Thay đổi tồn qua nhập hàng / kiểm kho / ô Tồn kho của hàng hóa.`}
                                   >
-                                    {formatNumberWithCommas(v.stock)}
+                                    {formatThousands(v.stock)}
                                   </div>
                                 ) : (
                                   <input
                                     type="text"
                                     inputMode="numeric"
-                                    value={formatNumberWithCommas(v.stock)}
+                                    value={formatThousands(v.stock)}
                                     onChange={(e) => {
                                       const raw = e.target.value.replace(/\D/g, '');
                                       handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));

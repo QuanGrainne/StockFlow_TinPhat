@@ -1620,7 +1620,7 @@ export default function ProductFilterSidebar({
                             className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 mr-2.5 cursor-pointer flex-shrink-0"
                           />
                           <span className="truncate flex-1 font-normal text-slate-700">
-                            {cat} <span className="text-slate-400 text-[11px]">({count.toLocaleString()})</span>
+                            {cat} <span className="text-slate-400 text-[11px]">({count.toLocaleString('vi-VN')})</span>
                           </span>
                           {onEditCategory &&
                             editableCategories?.some((c) => c.trim().toLowerCase() === cat.trim().toLowerCase()) && (

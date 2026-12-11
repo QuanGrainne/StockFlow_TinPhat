@@ -1,6 +1,7 @@
 // src/features/production/utils/productionFormat.ts
 // Định dạng số lượng / ngày và nhãn trạng thái dùng chung trong module Sản xuất.
 
+import { MAX_QUANTITY_DIGITS, digitStringExceeds } from '@/lib/utils/money';
 import type { ProductionOrderStatus } from '../types';
 
 /** Số lượng: tối đa 2 chữ số thập phân (khớp numeric(18,2) của tồn kho) */
@@ -42,6 +43,45 @@ export function parseQty(value: string): number {
   const s = value.trim().replace(/\s/g, '').replace(',', '.');
   if (!s) return NaN;
   return Number(s);
+}
+
+/**
+ * Chuỗi số lượng đang gõ đã vượt mốc số lượng chung 10^12 hay chưa.
+ * Ô ở các màn Xuất NVL / Nhập thành phẩm / Định mức nhập số trơn (không có dấu phân cách nghìn),
+ * dấu ',' hoặc '.' là phần thập phân — khác ô của Kế hoạch vốn đọc kiểu Việt ("1.000,5").
+ * So sánh bằng chuỗi chữ số, không qua Number, để không mất độ chính xác với số lớn.
+ * Đúng bằng mốc thì cho qua; thêm phần thập phân khác 0 là vượt.
+ */
+export function qtyExceedsMax(text: string): boolean {
+  const s = text.trim().replace(/\s/g, '').replace(',', '.');
+  const dot = s.indexOf('.');
+  const integerDigits = (dot >= 0 ? s.slice(0, dot) : s).replace(/\D/g, '');
+  const decimals = dot >= 0 ? s.slice(dot + 1) : '';
+  if (digitStringExceeds(integerDigits, MAX_QUANTITY_DIGITS)) return true;
+  return integerDigits.replace(/^0+(?=\d)/, '') === MAX_QUANTITY_DIGITS && /[1-9]/.test(decimals);
+}
+
+/**
+ * Chặn ký tự ngay lúc gõ / dán ở ô số lượng của các màn sản xuất: vượt mốc 10^12 thì khôi phục
+ * chuỗi cũ vào input và đặt lại con trỏ ngay trước ký tự vừa gõ, không gọi `apply`.
+ * Cùng cơ chế với `guardNumericKeystroke` của `lib/utils/money.ts`, nhưng giữ nguyên CHUỖI người
+ * dùng đang gõ (ô ở đây là ô text có thể đang dở dang) thay vì định dạng lại theo số.
+ */
+export function guardQtyInput(input: HTMLInputElement, previous: string, apply: (value: string) => void): void {
+  const next = input.value;
+  if (!qtyExceedsMax(next)) {
+    apply(next);
+    return;
+  }
+  const caret = Math.max(0, (input.selectionStart ?? next.length) - 1);
+  input.value = previous;
+  requestAnimationFrame(() => {
+    try {
+      input.setSelectionRange(caret, caret);
+    } catch {
+      /* input có thể đã unmount */
+    }
+  });
 }
 
 export const ORDER_STATUS_LABEL: Record<ProductionOrderStatus, string> = {
