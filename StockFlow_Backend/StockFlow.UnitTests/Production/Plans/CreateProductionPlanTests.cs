@@ -148,19 +148,88 @@ public class CreateProductionPlanTests
         Assert.Equal(new[] { "Số lượng kế hoạch phải lớn hơn 0 và có tối đa 2 chữ số thập phân." }, errors);
     }
 
-    [Fact(DisplayName = "CreateProductionPlan/UTCID07 – FG-01 SL 1.000.000.000 (validator)")]
+    [Fact(DisplayName = "CreateProductionPlan/UTCID07 – FG-01 SL 1.000.000.000.001 (validator)")]
     [Trait("Function", Function)]
     [Trait("UTCID", "CreateProductionPlan/UTCID07")]
     [Trait("Type", "B")]
     public void UTCID07_QuantityAboveMax_ValidatorRejects()
     {
-        // Arrange
-        var request = Plan(quantity: 1_000_000_000m);
+        // Arrange: vượt mốc số lượng chung của hệ thống (10^12) đúng 1 đơn vị
+        var request = Plan(quantity: ProductionPlanRules.MaxPlannedQuantity + 1m);
 
         // Act
         var errors = Validate(request);
 
         // Assert
-        Assert.Equal(new[] { "Số lượng kế hoạch mỗi thành phẩm tối đa 999.999.999,99." }, errors);
+        Assert.Equal(new[] { ProductionPlanMessages.QuantityTooLarge }, errors);
+    }
+
+    [Fact(DisplayName = "CreateProductionPlan/UTCID08 – FG-01 SL đúng bằng 1.000.000.000.000 (validator)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreateProductionPlan/UTCID08")]
+    [Trait("Type", "B")]
+    public void UTCID08_QuantityAtMax_ValidatorAccepts()
+    {
+        // Arrange: đúng mốc thì phải qua (luật là "vượt quá" mới chặn)
+        var request = Plan(quantity: ProductionPlanRules.MaxPlannedQuantity);
+
+        // Act
+        var errors = Validate(request);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    [Fact(DisplayName = "CreateProductionPlan/UTCID09 – kỳ dài 367 ngày (validator)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreateProductionPlan/UTCID09")]
+    [Trait("Type", "B")]
+    public void UTCID09_PeriodLongerThanMrpWindow_ValidatorRejects()
+    {
+        // Arrange: ngày đầu và ngày cuối cách nhau 367 ngày, vượt cửa sổ MRP 366 ngày
+        var end = Start.AddDays(ProductionPlanRules.MaxPeriodDays + 1);
+        var request = Plan(start: Start, end: end);
+
+        // Act
+        var errors = Validate(request);
+
+        // Assert
+        Assert.Contains(ProductionPlanMessages.PeriodTooLong, errors);
+    }
+
+    [Fact(DisplayName = "CreateProductionPlan/UTCID10 – kỳ dài đúng 366 ngày (validator)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreateProductionPlan/UTCID10")]
+    [Trait("Type", "B")]
+    public void UTCID10_PeriodAtMrpWindow_ValidatorAccepts()
+    {
+        // Arrange
+        var end = Start.AddDays(ProductionPlanRules.MaxPeriodDays);
+        var request = Plan(start: Start, end: end);
+
+        // Act
+        var errors = Validate(request);
+
+        // Assert
+        Assert.Empty(errors);
+    }
+
+    [Fact(DisplayName = "CreateProductionPlan/UTCID11 – 201 dòng thành phẩm (validator)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreateProductionPlan/UTCID11")]
+    [Trait("Type", "B")]
+    public void UTCID11_TooManyItems_ValidatorRejects()
+    {
+        // Arrange: 201 dòng, mỗi dòng một mã hàng khác nhau để không chạm luật trùng thành phẩm
+        var items = Enumerable.Range(1, ProductionPlanRules.MaxItemCount + 1)
+            .Select(i => new SaveProductionPlanItemInput(i, 100m, Start, End, TestData.K001, null))
+            .ToList();
+        var request = new SaveProductionPlanRequest("Tết 2027", Start, End, null, items, WarehouseId: TestData.K001);
+
+        // Act
+        var errors = Validate(request);
+
+        // Assert
+        Assert.Equal(new[] { ProductionPlanMessages.TooManyItems }, errors);
     }
 }

@@ -2,6 +2,7 @@ using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Application.Features.Roles.Common;
 using StockFlow.Domain.Entities;
@@ -26,8 +27,14 @@ public static class ProductionPlanMessages
         "Kế hoạch đã có lệnh sản xuất chưa hủy. Vui lòng hủy các lệnh đó hoặc dùng chức năng Đóng kế hoạch."; // BR-PP-22
     public const string PastPeriodNoteRequired =
         "Kỳ kế hoạch đã kết thúc trước hôm nay. Vui lòng ghi lý do vào ô Ghi chú."; // Q-V1
-    public const string QuantityTooLarge = "Số lượng kế hoạch mỗi thành phẩm tối đa 999.999.999,99."; // Q-V7
+    public const string QuantityTooLarge =
+        "Số lượng kế hoạch mỗi thành phẩm tối đa 1.000.000.000.000."; // Q-V7, số khớp ProductionPlanRules.MaxPlannedQuantity
     public const string DateOutOfRange = "Ngày phải nằm trong khoảng năm 2000 – 2100."; // Q-V8
+    public const string PeriodTooLong =
+        "Ngày đầu và ngày cuối kỳ kế hoạch cách nhau tối đa 366 ngày, bằng cửa sổ tính MRP. "
+        + "Kỳ dài hơn thì phần ngoài cửa sổ không được MRP tính nhu cầu nguyên vật liệu."; // số khớp ProductionPlanRules.MaxPeriodDays
+    public const string TooManyItems =
+        "Một kế hoạch tối đa 200 dòng thành phẩm. Vui lòng tách thành nhiều kế hoạch."; // số khớp ProductionPlanRules.MaxItemCount
 }
 
 /// <summary>
@@ -59,6 +66,13 @@ public class SaveProductionPlanRequestValidator : AbstractValidator<SaveProducti
             .WithName("PeriodEnd")
             .WithMessage("Ngày kết thúc kỳ kế hoạch không được trước ngày bắt đầu.");
 
+        // Kỳ không dài quá cửa sổ MRP, để mọi dòng kế hoạch đều được tính nhu cầu nguyên vật liệu
+        RuleFor(x => x)
+            .Must(x => x.PeriodStart == null || x.PeriodEnd == null || x.PeriodStart > x.PeriodEnd
+                       || ProductionPlanRules.IsPeriodWithinLimit(x.PeriodStart, x.PeriodEnd))
+            .WithName("PeriodEnd")
+            .WithMessage(ProductionPlanMessages.PeriodTooLong);
+
         // Q-V1: kỳ đã kết thúc trước hôm nay thì bắt buộc ghi lý do vào ghi chú
         RuleFor(x => x)
             .Must(x => !ProductionPlanRules.RequiresPastPeriodNote(x.PeriodEnd, x.Notes, getToday()))
@@ -70,6 +84,8 @@ public class SaveProductionPlanRequestValidator : AbstractValidator<SaveProducti
 
         RuleFor(x => x.Items)
             .Must(i => i is { Count: > 0 }).WithMessage("Kế hoạch phải có ít nhất một thành phẩm.")
+            .Must(i => i == null || i.Count <= ProductionPlanRules.MaxItemCount)
+            .WithMessage(ProductionPlanMessages.TooManyItems)
             .Must(i => i == null || i.Select(l => l.ProductId).Distinct().Count() == i.Count)
             .WithMessage("Mỗi thành phẩm chỉ được có một dòng trong cùng một kế hoạch."); // BR-PP-06 (Q3)
 
@@ -194,8 +210,24 @@ public static class ProductionPlanRules
     public const int ReasonMaxLength = 200;
     public const int ClientRequestIdMaxLength = 64;
 
-    /// <summary>Q-V7: số lượng kế hoạch tối đa mỗi dòng.</summary>
-    public const decimal MaxPlannedQuantity = 999_999_999.99m;
+    /// <summary>
+    /// Q-V7: số lượng kế hoạch tối đa mỗi dòng. Dùng mốc số lượng chung của hệ thống (10^12) để kế hoạch,
+    /// định mức, xuất nguyên vật liệu và nhập thành phẩm cùng một trần.
+    /// </summary>
+    public const decimal MaxPlannedQuantity = MoneyValidationConstants.MaxQuantity;
+
+    /// <summary>
+    /// Khoảng cách tối đa giữa ngày đầu và ngày cuối kỳ kế hoạch (ngày). Bằng cửa sổ tính của MRP
+    /// (<see cref="Commands.RunMrpCommandValidator.MaxPeriodDays"/>): kỳ dài hơn thì phần nằm ngoài cửa sổ
+    /// không bao giờ được MRP tính nhu cầu nguyên vật liệu.
+    /// </summary>
+    public const int MaxPeriodDays = Commands.RunMrpCommandValidator.MaxPeriodDays;
+
+    /// <summary>
+    /// Số dòng thành phẩm tối đa của một kế hoạch. Mỗi dòng kéo theo một lần nở định mức khi xem trước
+    /// nhu cầu nguyên vật liệu, nên chặn để một phiếu quá lớn không làm nghẽn API.
+    /// </summary>
+    public const int MaxItemCount = 200;
 
     /// <summary>Q-V8: khoảng năm hợp lệ cho ngày kỳ và ngày dòng.</summary>
     public const int MinYear = 2000;
@@ -208,6 +240,11 @@ public static class ProductionPlanRules
     public static DateOnly Today() => DateOnly.FromDateTime(VietnamTime.Now);
 
     public static bool IsDateInRange(DateOnly d) => d.Year >= MinYear && d.Year <= MaxYear;
+
+    /// <summary>Kỳ kế hoạch không dài quá <see cref="MaxPeriodDays"/> ngày (chỉ kiểm khi đã có đủ hai đầu ngày).</summary>
+    public static bool IsPeriodWithinLimit(DateOnly? periodStart, DateOnly? periodEnd) =>
+        periodStart is not DateOnly start || periodEnd is not DateOnly end
+        || end.DayNumber - start.DayNumber <= MaxPeriodDays;
 
     /// <summary>Q-V1: kỳ kết thúc trước hôm nay mà chưa có ghi chú (lý do).</summary>
     public static bool RequiresPastPeriodNote(DateOnly? periodEnd, string? notes, DateOnly today) =>

@@ -8,7 +8,7 @@ import { message } from 'antd';
 import { Trash2 } from 'lucide-react';
 import { productionService } from '../services/productionService';
 import type { BomDetail, ProductionProductLookup } from '../types';
-import { errorText, fmtNorm, parseQty } from '../utils/productionFormat';
+import { errorText, fmtNorm, guardQtyInput, parseQty } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
 
@@ -223,7 +223,11 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
                     <input
                       inputMode="decimal"
                       value={l.quantity}
-                      onChange={(e) => setLines((prev) => prev.map((x) => (x.materialId === l.materialId ? { ...x, quantity: e.target.value } : x)))}
+                      onChange={(e) =>
+                        guardQtyInput(e.currentTarget, l.quantity, (v) =>
+                          setLines((prev) => prev.map((x) => (x.materialId === l.materialId ? { ...x, quantity: v } : x)))
+                        )
+                      }
                       placeholder="0,0000"
                       className={cellInput(l.quantity.trim() !== '' && !qtyOk)}
                     />
