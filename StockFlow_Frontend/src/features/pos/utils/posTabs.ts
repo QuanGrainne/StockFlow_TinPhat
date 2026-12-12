@@ -57,6 +57,12 @@ export interface PosTab {
   bookingCode?: string | null;
   /** BOOKING (sửa): tiền khách đã trả trước; INVOICE từ đơn: tiền trả trước còn lại được trừ vào hóa đơn */
   bookingPaid?: number;
+  /**
+   * BOOKING (sửa): phần của chính đơn này lúc mở, theo đơn vị cơ bản (productId → SL).
+   * reserved: SL còn giữ (đặt − đã giao) — đang nằm trong "Khách đặt", phải trừ ra khi tính thiếu.
+   * delivered: SL đã giao — không cần tồn nữa.
+   */
+  bookingOwnStock?: { reserved: Record<number, number>; delivered: Record<number, number> };
   /** INVOICE từ đơn: các dòng hàng đã đặt (so với SL khách lấy để hỏi tạo đơn chờ cho phần còn lại) */
   /** rate: hệ số quy đổi của đơn vị đặt (so SL đặt / lấy theo đơn vị cơ bản) */
   /** unitPrice / discountMode / discountValue: giá theo đơn đặt (hóa đơn từ đơn khóa giá; thêm lại dòng lỡ xóa lấy giá này) */

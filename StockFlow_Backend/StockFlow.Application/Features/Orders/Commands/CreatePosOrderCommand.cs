@@ -402,15 +402,10 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             .ToDictionary(g => g.Key, g => g.Sum(x => x.RequestItem.Quantity * x.Rate));
 
         // Đơn đặt hàng luôn nhận kể cả khi hết hàng (bỏ tuỳ chọn A2).
-        // Hàng đang tạm giữ cho các đơn đặt hàng khác (hàng khách đặt ở các đơn còn mở của chi nhánh, trừ chính đơn đang giao):
-        // chỉ cần khi KHÔNG cho bán vượt tồn kho — lúc đó không được bán phần hàng khách đã đặt.
-        Dictionary<int, decimal> reservedMap = new();
-        if (!settings.AllowNegativeStockSale && req.IssueStockNow && isCompleted)
-        {
-            reservedMap = await SalesBookingOps.ReservedQtyAsync(_context, req.WarehouseId, productIds, booking?.OrderId, cancellationToken);
-        }
+        // Đơn đặt KHÔNG giữ hàng (Report 3 V1.1, BR-08/BR-16): hóa đơn chỉ so với tồn thực tế, hàng khách đặt
+        // vẫn bán được cho khách khác; phần đơn đặt bị thiếu do sản xuất / nhập thêm (Quản lý báo trực tiếp).
 
-        // Group B1 & A3: Kiểm tra khi xuất kho ngay
+        // Group B1: Kiểm tra khi xuất kho ngay
         if (req.IssueStockNow && isCompleted)
         {
             foreach (var (pId, requestedQty) in productQuantitySummary)
@@ -418,24 +413,12 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                 var prod = products[pId];
                 balanceMap.TryGetValue(pId, out var currentBalance);
                 decimal currentStock = currentBalance?.Quantity ?? 0;
-                decimal reservedStock = reservedMap.TryGetValue(pId, out var rQty) ? rQty : 0;
-                decimal availableStock = currentStock - reservedStock;
 
                 // Nếu không cho phép bán âm (B1 = false)
-                if (!settings.AllowNegativeStockSale)
+                if (!settings.AllowNegativeStockSale && currentStock < requestedQty)
                 {
-                    if (currentStock < requestedQty)
-                    {
-                        return Result<PosOrderResultDto>.Failure(
-                            $"Sản phẩm '{prod.ProductName}' (Mã: {prod.ProductCode}) không đủ tồn kho tại {warehouse.WarehouseName}. Tồn hiện tại: {currentStock:N0} {prod.BaseUnit?.UnitName ?? "Cái"}, Số lượng yêu cầu xuất: {requestedQty:N0}. Không thể xuất âm kho (B1, POS-014, INV-006).");
-                    }
-
-                    // Không bán phần hàng đang tạm giữ cho đơn đặt khác
-                    if (availableStock < requestedQty)
-                    {
-                        return Result<PosOrderResultDto>.Failure(
-                            $"Sản phẩm '{prod.ProductName}' (Mã: {prod.ProductCode}) có tồn kho {currentStock:N0} nhưng đang tạm giữ {reservedStock:N0} cho các đơn đặt hàng khác. Tồn khả dụng: {availableStock:N0}, Yêu cầu xuất: {requestedQty:N0}. Cài đặt hiện không cho bán hàng vượt tồn kho.");
-                    }
+                    return Result<PosOrderResultDto>.Failure(
+                        $"Sản phẩm '{prod.ProductName}' (Mã: {prod.ProductCode}) không đủ tồn kho tại {warehouse.WarehouseName}. Tồn hiện tại: {currentStock:N0} {prod.BaseUnit?.UnitName ?? "Cái"}, Số lượng yêu cầu xuất: {requestedQty:N0}. Không thể xuất âm kho (B1, POS-014, INV-006).");
                 }
             }
         }
