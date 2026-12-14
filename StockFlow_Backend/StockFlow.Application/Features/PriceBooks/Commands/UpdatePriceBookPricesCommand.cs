@@ -81,13 +81,21 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
         {
             return Result.Failure("Giá của đơn vị quy đổi chỉ sửa được ở Bảng giá chung.");
         }
+
+        // Kiểm tra cả lô trước khi thay đổi giá cơ bản hoặc giá đơn vị quy đổi.
+        var productIds = baseItems.Select(i => i.ProductId).Distinct().ToList();
+        var productQuery = _context.MstProducts.Where(p => productIds.Contains(p.ProductId));
+        var products = pb.IsDefault ? await productQuery.ToListAsync(cancellationToken) : null;
+        var foundCount = products?.Count ?? await productQuery.CountAsync(cancellationToken);
+        if (foundCount != productIds.Count)
+            return Result.Failure("Một số sản phẩm không tồn tại trong danh mục.");
+
         if (unitItems.Count > 0)
         {
             var unitError = await UpdateUnitSalePricesAsync(unitItems, cancellationToken);
             if (unitError != null) return Result.Failure(unitError);
         }
 
-        var productIds = baseItems.Select(i => i.ProductId).Distinct().ToList();
         var existingItems = await _context.DtlPriceBookItems
             .Where(i => i.PriceBookId == request.PriceBookId && productIds.Contains(i.ProductId))
             .ToListAsync(cancellationToken);
@@ -116,12 +124,8 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
 
         pb.UpdatedAt = VietnamTime.Now;
 
-        if (pb.IsDefault)
+        if (products != null)
         {
-            var products = await _context.MstProducts
-                .Where(p => productIds.Contains(p.ProductId))
-                .ToListAsync(cancellationToken);
-
             var priceLookup = baseItems
                 .GroupBy(x => x.ProductId)
                 .ToDictionary(g => g.Key, g => Math.Max(0, g.Last().Price));

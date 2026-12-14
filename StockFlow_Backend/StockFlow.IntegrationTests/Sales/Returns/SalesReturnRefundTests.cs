@@ -122,25 +122,26 @@ public sealed class SalesReturnRefundTests : SalesTestBase
         check.Assert();
     }
 
-    [Fact(DisplayName = "INT-SRT-14-05 | Refund later")]
+    [Fact(DisplayName = "INT-SRT-14-05 | Reject later cash refund for an unpaid invoice")]
     public async Task INT_SRT_14_05_RefundLater()
     {
-        var (s, hd1, itemId, _) = await ArrangeAsync();
-        var returnId = await ArrangeReturnAsync(s, Return(hd1, itemId, Ids.PTest, 2m), "Phiếu trả P-TEST x2, chưa trả tiền khách");
+        var (s, hd1, itemId, hd1Code) = await ArrangeAsync();
+        var returnId = await ArrangeReturnAsync(s, Return(hd1, itemId, Ids.PTest, 2m), "Trả P-TEST x2, cấn trừ 200.000 vào dư nợ");
         var debtBefore = await DebtAsync(Ids.KhHm01);
+        Assert.Equal(300_000m, debtBefore);
 
         var res = await PostAsync(s, $"/api/sales-returns/{returnId}/refunds", new AddSalesReturnRefundRequest { Amount = 50_000m, PaymentMethod = "CASH" });
 
         var check = new Checks(Output);
-        check.Success(res);
+        check.Equal("HTTP status", 400, res.StatusCode);
+        check.Message("Lý do từ chối hoàn tiền", $"Khách chưa trả thêm tiền cho hóa đơn {hd1Code} nên không hoàn tiền mặt.", res.Message);
         var ret = await QueryAsync(db => db.TrxReturnRequests.SingleAsync(r => r.ReturnRequestId == returnId));
-        check.Equal("Đã trả khách", 50_000m, ret.RefundAmount);
-        check.Equal("Còn phải trả khách giảm (200.000 → 150.000)", 150_000m, ret.TotalAmount - ret.RefundAmount);
+        check.Equal("Tổng giá trị hàng trả không đổi", 200_000m, ret.TotalAmount);
+        check.Equal("Không hoàn tiền mặt", 0m, ret.RefundAmount);
         var refunds = await FinancialAsync("SALES_RETURN", returnId);
         Actual("Phiếu chi trả khách", refunds.Select(r => new { r.TxCode, r.TxType, r.Amount, r.Status }));
-        check.True("Giao dịch CUSTOMER_REFUND 50.000", refunds.Count == 1 && refunds[0].TxType == "CUSTOMER_REFUND" && refunds[0].Amount == 50_000m,
-            string.Join(", ", refunds.Select(r => $"{r.TxType} {r.Amount:N0}")));
-        Actual("Dư nợ KH-HM01 trước / sau", new { debtBefore, after = await DebtAsync(Ids.KhHm01) });
+        check.Equal("Không phát sinh phiếu chi CUSTOMER_REFUND", 0, refunds.Count(r => r.TxType == "CUSTOMER_REFUND"));
+        check.Equal("Dư nợ KH-HM01 không đổi", debtBefore, await DebtAsync(Ids.KhHm01));
         check.Assert();
     }
 
