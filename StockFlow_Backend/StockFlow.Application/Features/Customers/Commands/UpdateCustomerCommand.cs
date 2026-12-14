@@ -55,6 +55,22 @@ public class UpdateCustomerCommandHandler : IRequestHandler<UpdateCustomerComman
         }
 
         var req = command.Request;
+
+        // VR-05b: sửa sang số điện thoại của khách khác cũng bị chặn (bỏ qua chính khách đang sửa)
+        var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(
+            _context, req.Phone, PartnerPhoneCheck.CustomerTypes, partner.PartnerId, cancellationToken);
+        if (phoneError != null)
+        {
+            return Result<CustomerDto>.Failure($"PHONE_EXISTS:{phoneError}");
+        }
+
+        var phone2Error = await PartnerPhoneCheck.DuplicateErrorAsync(
+            _context, req.Phone2, PartnerPhoneCheck.CustomerTypes, partner.PartnerId, cancellationToken);
+        if (phone2Error != null)
+        {
+            return Result<CustomerDto>.Failure($"PHONE2_EXISTS:{phone2Error}");
+        }
+
         partner.PartnerName = req.Name.Trim();
         partner.Phone = req.Phone?.Trim();
         partner.Email = req.Email?.Trim();

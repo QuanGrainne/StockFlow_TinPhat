@@ -5,8 +5,19 @@ public class CreateCreditRequestRequest
 {
     public int PartnerId { get; set; }
 
-    /// <summary>Nợ mới dự kiến của hóa đơn bị chặn (Tổng phải thu − Khách trả).</summary>
+    /// <summary>
+    /// Nợ mới dự kiến của hóa đơn bị chặn (Tổng phải thu − Khách trả). Chỉ dùng để HIỂN THỊ cho
+    /// người duyệt: con số này do frontend tính nên có thể sai ở mức rất lớn. Mọi quyết định dùng
+    /// <see cref="MinLimitFromBlock"/>.
+    /// </summary>
     public decimal ExpectedNewDebt { get; set; }
+
+    /// <summary>
+    /// Hạn mức tối thiểu do SERVER tính lúc chặn hóa đơn, frontend chuyển tiếp nguyên dạng chuỗi
+    /// (xem <c>CreditLimitMeta</c>). Có giá trị thì đây là mốc chuẩn để kiểm BR-12 và làm hạn mức
+    /// đề xuất mặc định, thay cho số frontend tự tính.
+    /// </summary>
+    public string? MinLimitFromBlock { get; set; }
 
     /// <summary>Hạn mức đề xuất (không bắt buộc). Bỏ trống thì hệ thống lấy dư nợ hiện tại + nợ mới dự kiến.</summary>
     public decimal? RequestedLimit { get; set; }

@@ -44,9 +44,12 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
             item.RuleFor(i => i.ProductId)
                 .GreaterThan(0).WithMessage("Mã sản phẩm không hợp lệ (POS-001).");
 
+            // Mốc số lượng chung của hệ thống (10^12), bằng đúng trần ô nhập ở màn POS;
+            // số trong thông báo khớp MoneyValidationConstants.MaxQuantity
             item.RuleFor(i => i.Quantity)
                 .GreaterThan(0).WithMessage("Số lượng sản phẩm phải lớn hơn 0 (POS-005, POS-006).")
-                .LessThanOrEqualTo(100000).WithMessage("Số lượng sản phẩm vượt quá giới hạn 100.000 (POS-008).");
+                .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
+                .WithMessage("Số lượng sản phẩm vượt quá giới hạn 1.000.000.000.000 (POS-008).");
 
             item.RuleFor(i => i.OriginalPrice)
                 .GreaterThanOrEqualTo(0).WithMessage("Đơn giá gốc không được âm (POS-011).")
@@ -402,15 +405,10 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             .ToDictionary(g => g.Key, g => g.Sum(x => x.RequestItem.Quantity * x.Rate));
 
         // Đơn đặt hàng luôn nhận kể cả khi hết hàng (bỏ tuỳ chọn A2).
-        // Hàng đang tạm giữ cho các đơn đặt hàng khác (hàng khách đặt ở các đơn còn mở của chi nhánh, trừ chính đơn đang giao):
-        // chỉ cần khi KHÔNG cho bán vượt tồn kho — lúc đó không được bán phần hàng khách đã đặt.
-        Dictionary<int, decimal> reservedMap = new();
-        if (!settings.AllowNegativeStockSale && req.IssueStockNow && isCompleted)
-        {
-            reservedMap = await SalesBookingOps.ReservedQtyAsync(_context, req.WarehouseId, productIds, booking?.OrderId, cancellationToken);
-        }
+        // Đơn đặt KHÔNG giữ hàng (Report 3 V1.1, BR-08/BR-16): hóa đơn chỉ so với tồn thực tế, hàng khách đặt
+        // vẫn bán được cho khách khác; phần đơn đặt bị thiếu do sản xuất / nhập thêm (Quản lý báo trực tiếp).
 
-        // Group B1 & A3: Kiểm tra khi xuất kho ngay
+        // Group B1: Kiểm tra khi xuất kho ngay
         if (req.IssueStockNow && isCompleted)
         {
             foreach (var (pId, requestedQty) in productQuantitySummary)
@@ -418,24 +416,12 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                 var prod = products[pId];
                 balanceMap.TryGetValue(pId, out var currentBalance);
                 decimal currentStock = currentBalance?.Quantity ?? 0;
-                decimal reservedStock = reservedMap.TryGetValue(pId, out var rQty) ? rQty : 0;
-                decimal availableStock = currentStock - reservedStock;
 
                 // Nếu không cho phép bán âm (B1 = false)
-                if (!settings.AllowNegativeStockSale)
+                if (!settings.AllowNegativeStockSale && currentStock < requestedQty)
                 {
-                    if (currentStock < requestedQty)
-                    {
-                        return Result<PosOrderResultDto>.Failure(
-                            $"Sản phẩm '{prod.ProductName}' (Mã: {prod.ProductCode}) không đủ tồn kho tại {warehouse.WarehouseName}. Tồn hiện tại: {currentStock:N0} {prod.BaseUnit?.UnitName ?? "Cái"}, Số lượng yêu cầu xuất: {requestedQty:N0}. Không thể xuất âm kho (B1, POS-014, INV-006).");
-                    }
-
-                    // Không bán phần hàng đang tạm giữ cho đơn đặt khác
-                    if (availableStock < requestedQty)
-                    {
-                        return Result<PosOrderResultDto>.Failure(
-                            $"Sản phẩm '{prod.ProductName}' (Mã: {prod.ProductCode}) có tồn kho {currentStock:N0} nhưng đang tạm giữ {reservedStock:N0} cho các đơn đặt hàng khác. Tồn khả dụng: {availableStock:N0}, Yêu cầu xuất: {requestedQty:N0}. Cài đặt hiện không cho bán hàng vượt tồn kho.");
-                    }
+                    return Result<PosOrderResultDto>.Failure(
+                        $"Sản phẩm '{prod.ProductName}' (Mã: {prod.ProductCode}) không đủ tồn kho tại {warehouse.WarehouseName}. Tồn hiện tại: {currentStock:N0} {prod.BaseUnit?.UnitName ?? "Cái"}, Số lượng yêu cầu xuất: {requestedQty:N0}. Không thể xuất âm kho (B1, POS-014, INV-006).");
                 }
             }
         }
@@ -514,17 +500,23 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                 // Thiết lập cảnh báo công nợ: "Cho phép khách hàng nợ thêm khi vượt quá hạn mức"
                 // → chỉ cảnh báo ở POS, không chặn CUS-008/009, không cần yêu cầu duyệt.
             }
-            else if (currentDebt >= creditLimit)
+            // Hạn mức tối thiểu để hóa đơn này đi qua được, tính bằng decimal nên chính xác tuyệt đối.
+            // Đính kèm dạng máy đọc để màn gửi yêu cầu duyệt dùng lại ĐÚNG con số này: frontend tính
+            // bằng số thực của JS sẽ sai ở mức lớn (10^24 − 10^12 lệch tới 73 triệu), dẫn tới duyệt xong
+            // vẫn bị chặn. apiClient bóc phần này ra khỏi câu hiển thị.
+            var minLimitTag = CreditLimitMeta.Tag(currentDebt + outstanding);
+
+            if (currentDebt >= creditLimit)
             {
                 return Result<PosOrderResultDto>.Failure(
-                    $"Khách hàng '{customer.PartnerName}' đã sử dụng hết hạn mức tín dụng (Hạn mức: {creditLimit:N0} đ, Dư nợ hiện tại: {currentDebt:N0} đ). Không thể phát sinh thêm nợ {outstanding:N0} đ (CUS-008).");
+                    $"Khách hàng '{customer.PartnerName}' đã sử dụng hết hạn mức tín dụng (Hạn mức: {creditLimit:N0} đ, Dư nợ hiện tại: {currentDebt:N0} đ). Không thể phát sinh thêm nợ {outstanding:N0} đ (CUS-008).{minLimitTag}");
             }
             else if (currentDebt + outstanding > creditLimit)
             {
                 decimal excess = (currentDebt + outstanding) - creditLimit;
                 return Result<PosOrderResultDto>.Failure(
                     // Trước đây in "hạn mức còn lại {excess}" — excess là phần VƯỢT, không phải phần còn lại → câu báo mâu thuẫn số
-                    $"Khoản nợ {outstanding:N0} đ vượt quá hạn mức tín dụng còn lại của khách hàng ({remainingCredit:N0} đ), vượt {excess:N0} đ. (Hạn mức tín dụng: {creditLimit:N0} đ, Dư nợ hiện tại: {currentDebt:N0} đ). Khách cần trả thêm ít nhất {excess:N0} đ hoặc gửi yêu cầu duyệt vượt hạn mức (CUS-009).");
+                    $"Khoản nợ {outstanding:N0} đ vượt quá hạn mức tín dụng còn lại của khách hàng ({remainingCredit:N0} đ), vượt {excess:N0} đ. (Hạn mức tín dụng: {creditLimit:N0} đ, Dư nợ hiện tại: {currentDebt:N0} đ). Khách cần trả thêm ít nhất {excess:N0} đ hoặc gửi yêu cầu duyệt vượt hạn mức (CUS-009).{minLimitTag}");
             }
         }
 

@@ -17,7 +17,7 @@ public static class SalesBookingOps
     public const string OrderType = "BOOKING";
     public const string InvoiceType = "INVOICE";
 
-    /// <summary>Phiếu tạm: chưa tạo hóa đơn, đang giữ hàng cho khách</summary>
+    /// <summary>Phiếu tạm: chưa tạo hóa đơn (không giữ hàng, chỉ tính vào "Khách đặt")</summary>
     public const string Draft = "DRAFT";
     /// <summary>Hoàn thành: đã tạo hóa đơn giao hàng</summary>
     public const string Finished = "FINISHED";
@@ -246,7 +246,7 @@ public static class SalesBookingOps
     }
 
     /// <summary>
-    /// Hàng khách đặt (đang giữ) tại kho: SL đặt − SL đã giao của các đơn đặt còn mở. productIds rỗng = mọi hàng.
+    /// Hàng khách đặt (chỉ để xem, không giữ hàng) tại kho: SL đặt − SL đã giao của các đơn đặt còn mở. productIds rỗng = mọi hàng.
     /// </summary>
     public static async Task<Dictionary<int, decimal>> ReservedQtyAsync(
         IStockFlowDbContext context, int? warehouseId, IReadOnlyCollection<int>? productIds, int? excludeBookingId, CancellationToken ct)
