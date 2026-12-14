@@ -370,6 +370,11 @@ public class CreatePurchaseTests
 
     // Mỗi dòng tối đa = SL 10^12 × đơn giá 10^12 = 10^24 (đúng bằng mốc, không vượt) nên phải dùng
     // hai dòng mới vượt được mốc tổng tiền → kiểm đúng phần cộng dồn nhiều dòng hàng.
+    //
+    // Câu thông báo: từ commit "fix review hội đồng" (06/12/2026) CreatePurchaseCommand chặn sớm bằng
+    // MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"), nên câu của PurchasePricing.TotalTooLarge
+    // (“Tổng tiền phiếu vượt quá giới hạn tối đa cho phép …”) không còn đường nào chạy tới.
+    // PHÁT HIỆN NGOÀI PHẠM VI: cần nhóm chốt bỏ hẳn một trong hai chỗ chặn trùng nhau này.
     [Fact(DisplayName = "CreatePurchase/AmountLimit02 – tổng tiền phiếu vượt mốc 10^24: bị từ chối rõ ràng")]
     [Trait("Function", Function)][Trait("Type", "A")]
     public Task AmountLimit02_TotalAmountTooLarge_ReturnsError() =>
@@ -379,7 +384,7 @@ public class CreatePurchaseTests
                 new(TestData.PTest, MaxQuantity, MaxUnitPrice),
                 new(TestData.PTest, MaxQuantity, MaxUnitPrice),
             }),
-            $"Tổng tiền phiếu vượt quá giới hạn tối đa cho phép ({MaxMoneyAmount:N0} đ).");
+            MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"));
 
     [Fact(DisplayName = "CreatePurchase/AmountLimit03 – công nợ NCC sau giao dịch vượt mốc 10^24: bị từ chối rõ ràng")]
     [Trait("Function", Function)][Trait("Type", "A")]

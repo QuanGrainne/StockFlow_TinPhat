@@ -83,6 +83,8 @@ public sealed class PosDebtSaleTests : SalesTestBase
         var check = new Checks(Output);
         check.Equal("HTTP status", 400, res.StatusCode);
         check.Contains("Thông báo CUS-008", "CUS-008", res.Message);
+        // 13/12/2026: câu chặn mang theo hạn mức tối thiểu do server tính (10.000.000 nợ + 100.000 nợ mới)
+        check.Equal<decimal?>("Hạn mức tối thiểu kèm theo", 10_100_000m, CreditLimitTag.From(res.Message));
         check.Equal("Dư nợ không đổi", 10_000_000m, await DebtAsync(Ids.KhHm01));
         check.Equal("Không tạo hóa đơn", 0, await CountOrdersAsync("INVOICE"));
         check.Assert();
@@ -99,8 +101,12 @@ public sealed class PosDebtSaleTests : SalesTestBase
         var check = new Checks(Output);
         check.Equal("HTTP status", 400, res.StatusCode);
         check.Contains("Thông báo CUS-009", "CUS-009", res.Message);
-        // Số tiền trong câu do máy chủ định dạng N0 theo culture của tiến trình (máy test: en-US → 100,000)
-        check.Contains("Còn được nợ 100.000 (remaining 100,000)", $"Còn được nợ: {100_000m:N0} đ", res.Message);
+        // Số tiền trong câu do máy chủ định dạng N0 theo culture của tiến trình (máy test: en-US → 100,000).
+        // Câu cũ "Còn được nợ: ..." đã bị đổi ở commit "fix review hội đồng" (06/12/2026) thành
+        // "vượt quá hạn mức tín dụng còn lại của khách hàng (... đ), vượt ... đ" → cập nhật lại phần so khớp.
+        check.Contains("Hạn mức còn lại 100.000 (remaining 100,000)", $"còn lại của khách hàng ({100_000m:N0} đ)", res.Message);
+        check.Contains("Phần vượt 200.000", $"vượt {200_000m:N0} đ", res.Message);
+        check.Equal<decimal?>("Hạn mức tối thiểu kèm theo", 10_200_000m, CreditLimitTag.From(res.Message));
         check.Equal("Dư nợ không đổi", 9_900_000m, await DebtAsync(Ids.KhHm01));
         check.Assert();
     }

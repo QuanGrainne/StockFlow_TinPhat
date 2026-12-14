@@ -148,10 +148,12 @@ export async function creditHistory(db: Client, partnerId: number): Promise<{ ol
 export async function creditRequestsOf(
   db: Client,
   partnerId: number
-): Promise<{ request_id: number; request_code: string | null; status: string; approved_by: number | null; approval_date: string | null; approval_notes: string | null; approved_limit: string | null }[]> {
+): Promise<{ request_id: number; request_code: string | null; status: string; approved_by: number | null; approval_date: string | null; approval_notes: string | null; approved_limit: string | null; requested_limit: string | null }[]> {
+  // requested_limit: từ 13/12/2026 khi bỏ trống thì server lấy đúng hạn mức tối thiểu nó tự tính (CreditLimitMeta)
   return queryRows(
     db,
-    `SELECT request_id, request_code, status, approved_by, approval_date::text AS approval_date, approval_notes, approved_limit::text AS approved_limit
+    `SELECT request_id, request_code, status, approved_by, approval_date::text AS approval_date, approval_notes,
+            approved_limit::text AS approved_limit, requested_limit::text AS requested_limit
        FROM stockflow.trx_credit_limit_requests WHERE partner_id = $1 ORDER BY request_id`,
     [partnerId]
   );
