@@ -77,7 +77,7 @@ public class PriceBookValidationTests
         Assert.Equal("Bảng giá chung mặc định không thể áp dụng công thức từ bảng giá khác.", res.Error);
     }
 
-    [Fact(DisplayName = "UpdatePriceBookPrices – đơn giá vượt giới hạn hoặc âm bị từ chối")]
+    [Fact(DisplayName = "UpdatePriceBookPrices – từ chối giá âm, giá vượt giới hạn hoặc sản phẩm không tồn tại")]
     public async Task UpdatePriceBookPrices_OutOfRangeOrUnknownProduct_Rejected()
     {
         var db = SeedDb();
@@ -94,6 +94,26 @@ public class PriceBookValidationTests
         var unknownProd = await handler.Handle(new UpdatePriceBookPricesCommand(1, new() { new(99999, 50_000m) }), CancellationToken.None);
         Assert.False(unknownProd.IsSuccess);
         Assert.Equal("Một số sản phẩm không tồn tại trong danh mục.", unknownProd.Error);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task UpdatePriceBookPrices_UnknownProductInBatch_LeavesPricesUnchanged(bool isDefault)
+    {
+        var db = SeedDb();
+        db.MstPriceBooks.Single().IsDefault = isDefault;
+        TestData.SaveAndDetach(db);
+        var handler = new UpdatePriceBookPricesCommandHandler(db);
+        var command = new UpdatePriceBookPricesCommand(1, new() { new(TestData.PTest, 80_000m), new(99999, 50_000m) });
+
+        var result = await handler.Handle(command, CancellationToken.None);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("Một số sản phẩm không tồn tại trong danh mục.", result.Error);
+        Assert.False(db.ChangeTracker.HasChanges());
+        Assert.Empty(db.DtlPriceBookItems.AsNoTracking());
+        Assert.Equal(100_000m, db.MstProducts.AsNoTracking().Single(p => p.ProductId == TestData.PTest).StandardPrice);
     }
 
     [Fact(DisplayName = "UpdatePriceBookPrices & ApplyFormula – bảng giá phụ thuộc hợp lệ được cập nhật, giá tính lại vượt mốc 10^12 bị chặn")]
