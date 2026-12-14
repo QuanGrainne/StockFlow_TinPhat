@@ -54,6 +54,8 @@ export interface CreateCreditRequestPayload {
   partnerId: number;
   /** Nợ mới dự kiến của hóa đơn bị chặn */
   expectedNewDebt: number;
+  /** Hạn mức tối thiểu server tính lúc chặn (chuỗi, chuyển tiếp nguyên văn) */
+  minLimitFromBlock?: string;
   /** Hạn mức đề xuất (không bắt buộc) */
   requestedLimit?: number;
   reason: string;

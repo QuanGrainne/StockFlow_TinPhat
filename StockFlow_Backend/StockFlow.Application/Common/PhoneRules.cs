@@ -16,4 +16,23 @@ public static class PhoneRules
         var clean = Regex.Replace(phone, @"[\s\-\.]+", "");
         return Regex.IsMatch(clean, @"^(?:\+84|0)[1-9]\d{8,9}$");
     }
+
+    /// <summary>
+    /// Khóa so sánh: bỏ khoảng trắng, dấu chấm, gạch ngang và đưa đầu số +84 về 0, nên
+    /// "0912 345 678", "0912.345.678" và "+84912345678" ra cùng một khóa. Null nếu để trống.
+    /// </summary>
+    public static string? Key(string? phone)
+    {
+        if (string.IsNullOrWhiteSpace(phone)) return null;
+        var clean = Regex.Replace(phone, @"[\s\-\.]+", "");
+        if (clean.StartsWith("+84", StringComparison.Ordinal)) clean = "0" + clean[3..];
+        return clean.Length == 0 ? null : clean;
+    }
+
+    /// <summary>Hai số điện thoại là một (sau khi chuẩn hóa). Hai ô cùng trống thì không tính là trùng.</summary>
+    public static bool AreSame(string? a, string? b)
+    {
+        var ka = Key(a);
+        return ka != null && ka == Key(b);
+    }
 }

@@ -13,6 +13,7 @@ import { Building2, Loader2, X } from 'lucide-react';
 import { Supplier, CreateSupplierPayload, UpdateSupplierPayload, SupplierProductPayload } from '../types';
 import { supplierService } from '../services/supplierService';
 import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
+import type { ApiClientError } from '@/lib/api/client';
 import SupplierProductsTab, { type SupplierProductRow } from './SupplierProductsTab';
 import { digitStringExceeds, digitsBeforeIndex, indexAfterNDigits, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
 
@@ -77,6 +78,8 @@ export default function SupplierFormModal({
   const [detailState, setDetailState] = useState<'idle' | 'loading' | 'loaded' | 'failed'>(isEditing ? 'loading' : 'loaded');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  /** Ô Điện thoại đang sai (trùng NCC khác): tô đỏ để người dùng thấy ngay ô nào cần sửa */
+  const [phoneInvalid, setPhoneInvalid] = useState(false);
 
   useEffect(() => {
     if (!isOpen || !supplier) return;
@@ -186,6 +189,11 @@ export default function SupplierFormModal({
       onClose();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Có lỗi xảy ra khi lưu dữ liệu.';
+      // Trùng số điện thoại: mở đúng tab và tô đỏ ô Điện thoại (apiClient đã tách mã khỏi câu)
+      if ((err as ApiClientError)?.code === 'PHONE_EXISTS') {
+        setPhoneInvalid(true);
+        setTab('general');
+      }
       setErrorMessage(msg);
     } finally {
       setLoading(false);
@@ -315,8 +323,11 @@ export default function SupplierFormModal({
                     maxLength={12}
                     placeholder="0912345678"
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/[^\d+]/g, ''))}
-                    className={`${inputCls} font-mono`}
+                    onChange={(e) => {
+                      setPhone(e.target.value.replace(/[^\d+]/g, ''));
+                      if (phoneInvalid) setPhoneInvalid(false);
+                    }}
+                    className={`${inputCls} font-mono ${phoneInvalid ? 'border-[#fb2c36]' : ''}`}
                   />
                 </div>
                 <div>

@@ -1,7 +1,7 @@
 // src/features/purchases/services/purchaseService.ts
 // Service kết nối RESTful API Phiếu nhập hàng (.NET 9 CQRS)
 
-import { apiClient } from '@/lib/api/client';
+import { apiClient, isBusinessError } from '@/lib/api/client';
 import {
   PurchaseListRecord,
   PurchaseDetail,
@@ -56,7 +56,7 @@ export const purchaseService = {
       const data = await apiClient.get<PurchaseListRecord[]>(`/api/purchases${qs}`);
       return Array.isArray(data) ? data : [];
     } catch (err) {
-      console.error('Lỗi khi tải danh sách phiếu nhập hàng:', err);
+      if (!isBusinessError(err)) console.error('Lỗi khi tải danh sách phiếu nhập hàng:', err);
       throw err;
     }
   },
@@ -73,7 +73,7 @@ export const purchaseService = {
     try {
       return await apiClient.get<PurchaseDetail>(`/api/purchases/${id}`);
     } catch (err) {
-      console.error(`Lỗi khi lấy chi tiết phiếu nhập #${id}:`, err);
+      if (!isBusinessError(err)) console.error(`Lỗi khi lấy chi tiết phiếu nhập #${id}:`, err);
       throw err;
     }
   },
@@ -85,7 +85,7 @@ export const purchaseService = {
     try {
       return await apiClient.post<PurchaseDetail>('/api/purchases', payload);
     } catch (err) {
-      console.error('Lỗi khi tạo phiếu nhập hàng:', err);
+      if (!isBusinessError(err)) console.error('Lỗi khi tạo phiếu nhập hàng:', err);
       throw err;
     }
   },
@@ -97,7 +97,7 @@ export const purchaseService = {
     try {
       return await apiClient.put<PurchaseDetail>(`/api/purchases/${id}`, payload);
     } catch (err) {
-      console.error(`Lỗi khi cập nhật phiếu nhập #${id}:`, err);
+      if (!isBusinessError(err)) console.error(`Lỗi khi cập nhật phiếu nhập #${id}:`, err);
       throw err;
     }
   },
@@ -109,7 +109,7 @@ export const purchaseService = {
     try {
       return await apiClient.patch<PurchaseDetail>(`/api/purchases/${id}/complete`, payload);
     } catch (err) {
-      console.error(`Lỗi khi hoàn thành phiếu nhập #${id}:`, err);
+      if (!isBusinessError(err)) console.error(`Lỗi khi hoàn thành phiếu nhập #${id}:`, err);
       throw err;
     }
   },
@@ -121,7 +121,7 @@ export const purchaseService = {
     try {
       return await apiClient.patch<{ success: boolean; message: string }>(`/api/purchases/${id}/cancel`, payload || {});
     } catch (err) {
-      console.error(`Lỗi khi hủy phiếu nhập #${id}:`, err);
+      if (!isBusinessError(err)) console.error(`Lỗi khi hủy phiếu nhập #${id}:`, err);
       throw err;
     }
   },

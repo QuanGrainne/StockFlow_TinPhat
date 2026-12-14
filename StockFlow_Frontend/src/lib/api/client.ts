@@ -71,6 +71,54 @@ async function buildHeaders(token?: string): Promise<HeadersInit> {
 export interface ApiClientError extends Error {
   status?: number;
   response?: any;
+  /**
+   * Mã lỗi máy đọc do backend gắn ở đầu thông báo (VD "PHONE_EXISTS"), đã được tách khỏi `message`.
+   * Màn hình nào cần tô đỏ đúng ô thì so theo mã này, không so chuỗi.
+   */
+  code?: string;
+  /**
+   * Dữ liệu máy đọc backend đính kèm, đã tách khỏi `message`. Giữ nguyên dạng chuỗi vì có thể là
+   * số lớn hơn khả năng biểu diễn chính xác của `number` — chuyển tiếp nguyên văn, đừng tính toán.
+   */
+  meta?: Record<string, string>;
+}
+
+/**
+ * Lỗi nghiệp vụ backend trả về có chủ đích (400/409): trùng số điện thoại, sai định dạng, vượt
+ * hạn mức... Màn hình đã hiện câu này cho người dùng rồi nên KHÔNG nên `console.error` thêm —
+ * Next.js dev dựng mỗi console.error thành một "Console Error" trên overlay, làm lỗi nghiệp vụ
+ * bình thường trông như lỗi hệ thống. Chỉ log những lỗi ngoài dự kiến (500, mất mạng).
+ */
+export const isBusinessError = (e: unknown): boolean => {
+  const status = (e as ApiClientError)?.status;
+  return status === 400 || status === 409;
+};
+
+/**
+ * Backend gắn mã lỗi ở đầu câu theo kiểu "PHONE_EXISTS:Số điện thoại ... đã tồn tại."
+ * Tách mã ra khỏi câu hiển thị ngay tại đây, để 49 chỗ đang hiện thẳng `err.message` không
+ * phơi mã kỹ thuật cho người dùng. Bắt buộc có dấu gạch dưới nên không cắt nhầm những câu mở
+ * đầu bằng mã chứng từ như "LSX00002: ..." hay "NCC-01: ...".
+ */
+function splitErrorCode(message: string): { code?: string; text: string } {
+  const m = /^([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+):\s*/.exec(message);
+  return m ? { code: m[1], text: message.slice(m[0].length) } : { text: message };
+}
+
+/**
+ * Backend đính dữ liệu máy đọc ở cuối câu theo dạng " [[khóa=giá trị]]" (xem CreditLimitMeta).
+ * Tách ra khỏi câu hiển thị và giữ NGUYÊN DẠNG CHUỖI — các con số này có thể vượt khả năng biểu
+ * diễn chính xác của kiểu number trong JS, nên tuyệt đối không ép sang number rồi tính toán.
+ */
+function splitErrorMeta(message: string): { meta?: Record<string, string>; text: string } {
+  const m = /\s*\[\[([^\]]+)\]\]\s*$/.exec(message);
+  if (!m) return { text: message };
+  const meta: Record<string, string> = {};
+  for (const pair of m[1].split(';')) {
+    const i = pair.indexOf('=');
+    if (i > 0) meta[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
+  }
+  return { meta, text: message.slice(0, m.index) };
 }
 
 /**
@@ -158,9 +206,13 @@ async function handleResponse<T>(res: Response, retryFn?: () => Promise<T>): Pro
       fieldErrors.length > 0
         ? Array.from(new Set(fieldErrors)).join(' ')
         : error?.message || error?.title || `HTTP error ${res.status}`;
-    const customErr = new Error(msg) as ApiClientError;
+    const { code, text } = splitErrorCode(msg);
+    const { meta, text: clean } = splitErrorMeta(text);
+    const customErr = new Error(clean) as ApiClientError;
     customErr.status = res.status;
     customErr.response = error;
+    customErr.code = code;
+    customErr.meta = meta;
     throw customErr;
   }
   if (res.status === 204 || res.headers.get('content-length') === '0') return undefined as unknown as T;

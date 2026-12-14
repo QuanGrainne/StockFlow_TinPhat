@@ -60,6 +60,7 @@ import PayosQrDialog from '../components/PayosQrDialog';
 import type { PayosPayment } from '../types';
 import { MyCreditRequestsDialog } from '../components/MyCreditRequestsDialog';
 import { isOverCreditLimitError } from '@/features/credit-requests';
+import type { ApiClientError } from '@/lib/api/client';
 import { salesReturnService } from '@/features/sales-returns/services/salesReturnService';
 import type { PosCustomer, PosPriceBook, PosProduct, PosSaleUnit } from '../types';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
@@ -445,7 +446,7 @@ export default function PosScreen() {
   /** Tab hóa đơn giao đơn đặt đang "Sửa đơn đặt" ngay tại chỗ (null = không sửa) */
   const [editingBookingTabId, setEditingBookingTabId] = useState<string | null>(null);
   /** Thanh toán bị chặn vì vượt hạn mức (CUS-008/009) → hộp gửi yêu cầu duyệt (UC-27) */
-  const [creditBlock, setCreditBlock] = useState<{ message: string; expectedNewDebt: number } | null>(null);
+  const [creditBlock, setCreditBlock] = useState<{ message: string; expectedNewDebt: number; minLimitFromBlock?: string } | null>(null);
   /** Hộp "Yêu cầu hạn mức của tôi" cho khách đang chọn */
   const [myCreditOpen, setMyCreditOpen] = useState(false);
   const [now, setNow] = useState(() => new Date());
@@ -1478,10 +1479,15 @@ export default function PosScreen() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Thanh toán không thành công.';
       if (tab.customer && isOverCreditLimitError(msg)) {
-        // BR-12: vượt hạn mức → cho gửi yêu cầu duyệt. Nợ mới cộng cả tiền trả trước của đơn đặt
-        // vì server cộng lại phần này vào dư nợ khi so hạn mức.
+        // BR-12: vượt hạn mức → cho gửi yêu cầu duyệt.
+        // `minLimit` là hạn mức tối thiểu do SERVER tính chính xác lúc chặn; chuyển tiếp nguyên
+        // dạng chuỗi, không ép sang number (số rất lớn sẽ sai). Số dưới đây chỉ để hiển thị.
         setShortage(null);
-        setCreditBlock({ message: msg, expectedNewDebt: Math.max(0, dueNow - paid) + depositApplied });
+        setCreditBlock({
+          message: msg,
+          expectedNewDebt: Math.max(0, dueNow - paid) + depositApplied,
+          minLimitFromBlock: (err as ApiClientError)?.meta?.minLimit,
+        });
       } else {
         message.error(msg);
       }
@@ -1528,7 +1534,10 @@ export default function PosScreen() {
           >
             <ArrowLeft size={18} className="stroke-[2.5]" />
           </Link>
-          <span className="text-[20px] font-semibold text-[#15171a] tracking-tight whitespace-nowrap leading-[36px]">Bán hàng</span>
+          {/* Tiêu đề đổi theo loại tab đang mở, không cố định "Bán hàng" */}
+          <span className="text-[20px] font-semibold text-[#15171a] tracking-tight whitespace-nowrap leading-[36px]">
+            {isReturn ? 'Trả hàng' : isBooking ? 'Đặt hàng' : 'Bán hàng'}
+          </span>
         </div>
 
         {/* Tìm hàng hóa */}
@@ -2459,7 +2468,8 @@ export default function PosScreen() {
                 {change < 0 && !isEditingBooking && (
                   <div className="flex items-center justify-between">
                     <span>{tab.customer ? 'Tính vào công nợ' : 'Còn thiếu'}</span>
-                    <span className="font-semibold text-[#fb2c36]">{fmt(-change)}</span>
+                    {/* Khoản khách còn nợ: hiện dấu trừ cho cùng kiểu với tab Đặt hàng */}
+                    <span className="font-semibold text-[#fb2c36]">- {fmt(-change)}</span>
                   </div>
                 )}
               </>
@@ -2606,6 +2616,7 @@ export default function PosScreen() {
           // Cùng mã khách với hóa đơn (partnerId: tab.customer.id khi thanh toán)
           customer={{ ...tab.customer, partnerId: tab.customer.id }}
           expectedNewDebt={creditBlock.expectedNewDebt}
+          minLimitFromBlock={creditBlock.minLimitFromBlock}
           blockMessage={creditBlock.message}
           onClose={() => setCreditBlock(null)}
           onSubmitted={(_, msg) => {

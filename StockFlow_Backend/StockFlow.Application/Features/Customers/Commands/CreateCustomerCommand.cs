@@ -25,9 +25,11 @@ public class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCo
             .Must(n => n.Trim().Length >= 2).WithMessage("Tên khách hàng phải có từ 2 ký tự trở lên.")
             .Must(n => n.Trim().Length <= 200).WithMessage("Tên khách hàng tối đa 200 ký tự.");
 
-        // VR-04: Phương thức liên hệ (Bắt buộc ít nhất một trong hai: SĐT hoặc Email)
+        // VR-04: Phương thức liên hệ (bắt buộc ít nhất một: Điện thoại 1, Điện thoại 2 hoặc Email)
         RuleFor(x => x.Request)
-            .Must(r => !string.IsNullOrWhiteSpace(r.Phone) || !string.IsNullOrWhiteSpace(r.Email))
+            .Must(r => !string.IsNullOrWhiteSpace(r.Phone)
+                       || !string.IsNullOrWhiteSpace(r.Phone2)
+                       || !string.IsNullOrWhiteSpace(r.Email))
             .WithMessage("Cần cung cấp ít nhất một phương thức liên hệ (Số điện thoại hoặc Email).")
             .WithName("Contact");
 
@@ -41,6 +43,19 @@ public class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCo
                     return Regex.IsMatch(clean, @"^(?:\+84|0)[1-9]\d{8,9}$");
                 })
                 .WithMessage("Số điện thoại không đúng định dạng (từ 10-11 số, ví dụ: 0912 345 678 hoặc +84912345678).");
+        });
+
+        // VR-05b: Điện thoại 2 nay cũng được coi là phương thức liên hệ nên phải đúng định dạng,
+        // và không được trùng chính Điện thoại 1 của cùng hồ sơ
+        When(x => !string.IsNullOrWhiteSpace(x.Request.Phone2), () =>
+        {
+            RuleFor(x => x.Request.Phone2)
+                .Must(PhoneRules.IsValid)
+                .WithMessage($"Điện thoại 2: {PhoneRules.InvalidMessage}");
+            RuleFor(x => x.Request)
+                .Must(r => !PhoneRules.AreSame(r.Phone, r.Phone2))
+                .WithMessage("Điện thoại 1 và Điện thoại 2 không được trùng nhau.")
+                .WithName("Phone2");
         });
 
         // VR-06: Email (Nếu nhập thì phải đúng định dạng và tối đa 254 ký tự)
@@ -148,6 +163,21 @@ public class CreateCustomerCommandHandler : IRequestHandler<CreateCustomerComman
             {
                 return Result<CustomerDto>.Failure($"CUSTOMER_CODE_EXISTS:Mã khách hàng '{codeNormalized}' đã tồn tại trong hệ thống.");
             }
+        }
+
+        // VR-05b: một số điện thoại chỉ thuộc về một khách hàng; soi cả hai ô điện thoại
+        var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(
+            _context, req.Phone, PartnerPhoneCheck.CustomerTypes, null, cancellationToken);
+        if (phoneError != null)
+        {
+            return Result<CustomerDto>.Failure($"PHONE_EXISTS:{phoneError}");
+        }
+
+        var phone2Error = await PartnerPhoneCheck.DuplicateErrorAsync(
+            _context, req.Phone2, PartnerPhoneCheck.CustomerTypes, null, cancellationToken);
+        if (phone2Error != null)
+        {
+            return Result<CustomerDto>.Failure($"PHONE2_EXISTS:{phone2Error}");
         }
 
         var normalizedPhone = string.IsNullOrWhiteSpace(req.Phone)

@@ -74,9 +74,12 @@ public class CreateCreditRequestCommandHandler : IRequestHandler<CreateCreditReq
         if (creditLimit <= 0)
             return Result<CreditRequestActionResultDto>.Failure(CreditRequestMessages.ZeroLimit);
 
-        // BR-12: chỉ gửi khi Dư nợ hiện tại + Nợ mới > Hạn mức
+        // BR-12: chỉ gửi khi Dư nợ hiện tại + Nợ mới > Hạn mức.
+        // Ưu tiên con số SERVER đã tính lúc chặn hóa đơn; chỉ khi không có mới dùng số frontend gửi
+        // (số đó tính bằng kiểu số thực nên ở mức rất lớn sẽ sai, khiến duyệt xong vẫn bị chặn).
         decimal currentDebt = partner.CurrentDebt ?? 0;
-        decimal requiredLimit = currentDebt + req.ExpectedNewDebt;
+        decimal requiredLimit = CreditLimitMeta.Parse(req.MinLimitFromBlock)
+                                ?? currentDebt + req.ExpectedNewDebt;
         if (requiredLimit <= creditLimit)
             return Result<CreditRequestActionResultDto>.Failure(CreditRequestMessages.NotOverLimit);
 
