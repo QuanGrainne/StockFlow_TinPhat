@@ -130,13 +130,13 @@ export const formatRealDateTime = (dateInput?: string | Date | null): string => 
   }
 };
 
-// Định dạng hiển thị số với dấu phẩy ngăn cách hàng nghìn (VD: 50,000; 500,000; 999,999,999)
-export const formatNumberWithCommas = (val: number | string | undefined | null): string => {
+// Định dạng hiển thị số với dấu chấm ngăn cách hàng nghìn theo chuẩn VN, thống nhất toàn hệ thống (VD: 50.000; 999.999.999)
+export const formatThousands = (val: number | string | undefined | null): string => {
   if (val === undefined || val === null || val === '') return '';
-  // Số thực (VD giá vốn bình quân 74285.72) phải làm tròn trước, nếu không dấu "." bị xóa → 7,428,572
+  // Số thực (VD giá vốn bình quân 74285.72) phải làm tròn trước, nếu không dấu "." bị xóa → 7.428.572
   const str = toIntegerString(val);
   if (!str) return '';
-  return str.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return str.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 };
 
 // Chuẩn hóa về chuỗi số nguyên: số / chuỗi số thập phân ("74285.72") thì làm tròn, chuỗi đã định dạng ("1,234") thì bỏ ký tự thừa
@@ -147,7 +147,8 @@ const toIntegerString = (val: number | string): string => {
   return trimmed.replace(/\D/g, '');
 };
 
-// Chuyển chuỗi định dạng có dấu phẩy về số nguyên an toàn
+// Chuyển giá trị ô nhập (số, hoặc chuỗi chỉ gồm chữ số) về số nguyên an toàn. Không đưa chuỗi đã định dạng
+// "50.000" vào đây: một dấu chấm bị hiểu là phần thập phân (state của form luôn giữ số, không giữ chuỗi định dạng)
 export const parseCleanNumber = (val: string | number | undefined | null): number => {
   if (val === undefined || val === null || val === '') return 0;
   const str = toIntegerString(val);

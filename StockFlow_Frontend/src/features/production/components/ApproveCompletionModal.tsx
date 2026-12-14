@@ -14,7 +14,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { productionService } from '../services/productionService';
 import type { ProductionOrderDetail } from '../types';
-import { errorText, fmtQty, parseQty, producedSoFar, producibleFromIssued, todayIso } from '../utils/productionFormat';
+import { errorText, fmtQty, guardQtyInput, parseQty, producedSoFar, producibleFromIssued, todayIso } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
@@ -301,7 +301,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                           <input
                             inputMode="decimal"
                             value={l.accepted}
-                            onChange={(e) => updateLine(i, { accepted: e.target.value })}
+                            onChange={(e) => guardQtyInput(e.currentTarget, l.accepted, (v) => updateLine(i, { accepted: v }))}
                             className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none ${
                               p.acceptedBad || p.overMaterial
                                 ? 'border-[#fb2c36] bg-[#fef2f2]'
@@ -315,7 +315,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                           <input
                             inputMode="decimal"
                             value={l.defect}
-                            onChange={(e) => updateLine(i, { defect: e.target.value })}
+                            onChange={(e) => guardQtyInput(e.currentTarget, l.defect, (v) => updateLine(i, { defect: v }))}
                             placeholder="0"
                             className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none ${
                               p.defectBad || p.overMaterial ? 'border-[#fb2c36] bg-[#fef2f2]' : 'border-slate-300 focus:border-[#0070f4]'

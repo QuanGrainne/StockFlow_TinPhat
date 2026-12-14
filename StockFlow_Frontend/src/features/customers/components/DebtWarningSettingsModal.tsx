@@ -17,7 +17,7 @@ interface Props {
   onSaved?: (settings: DebtWarningSettings) => void;
 }
 
-const fmt = new Intl.NumberFormat('en-US');
+const fmt = new Intl.NumberFormat('vi-VN');
 const digitsOnly = (v: string) => v.replace(/\D/g, '');
 
 const inputCls =

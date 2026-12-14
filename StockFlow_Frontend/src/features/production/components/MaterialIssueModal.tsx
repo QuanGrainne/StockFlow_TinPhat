@@ -12,7 +12,7 @@ import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
 import type { MaterialIssue, ProductionOrderDetail } from '../types';
-import { errorText, fmtQty, parseQty, producibleFromIssued } from '../utils/productionFormat';
+import { errorText, fmtQty, guardQtyInput, parseQty, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
@@ -311,7 +311,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                         inputMode="decimal"
                         disabled={!checked || isSupplementary}
                         value={batchQtys[oi.productId] ?? ''}
-                        onChange={(e) => changeBatchQty(oi.productId, e.target.value)}
+                        onChange={(e) => guardQtyInput(e.currentTarget, batchQtys[oi.productId] ?? '', (v) => changeBatchQty(oi.productId, v))}
                         className="w-full h-6 px-2 text-right text-xs border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4] disabled:bg-slate-50"
                       />
                     </td>
@@ -419,7 +419,11 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                       <input
                         inputMode="decimal"
                         value={inputs[m.requirementId] ?? ''}
-                        onChange={(e) => setInputs((prev) => ({ ...prev, [m.requirementId]: e.target.value }))}
+                        onChange={(e) =>
+                          guardQtyInput(e.currentTarget, inputs[m.requirementId] ?? '', (v) =>
+                            setInputs((prev) => ({ ...prev, [m.requirementId]: v }))
+                          )
+                        }
                         placeholder="0"
                         className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none ${
                           invalid ? 'border-[#fb2c36] bg-[#fef2f2]' : exceeds ? 'border-amber-400' : 'border-slate-300 focus:border-[#0070f4]'

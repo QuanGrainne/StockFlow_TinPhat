@@ -9,7 +9,7 @@ import { message } from 'antd';
 import { Trash2, Undo2 } from 'lucide-react';
 import { productionService } from '../services/productionService';
 import type { AdjustNormLine, ProductionOrderDetail, ProductionProductLookup } from '../types';
-import { errorText, fmtQty, parseQty } from '../utils/productionFormat';
+import { errorText, fmtQty, guardQtyInput, parseQty } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
 
@@ -365,7 +365,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                     inputMode="decimal"
                     value={r.norm}
                     disabled={r.remove}
-                    onChange={(e) => updateNorm(r.key, e.target.value)}
+                    onChange={(e) => guardQtyInput(e.currentTarget, r.norm, (v) => updateNorm(r.key, v))}
                     className={cellInput(!r.remove && !normOk)}
                     title="Sửa Định mức / 1 đv sẽ tự tính Nhu cầu mới"
                   />
@@ -384,7 +384,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                     inputMode="decimal"
                     value={r.required}
                     disabled={r.remove}
-                    onChange={(e) => updateRequired(r.key, e.target.value)}
+                    onChange={(e) => guardQtyInput(e.currentTarget, r.required, (v) => updateRequired(r.key, v))}
                     className={`${cellInput(!r.remove && belowIssued)} font-semibold`}
                     title="Sửa Nhu cầu mới sẽ tự chia ngược lại Định mức / 1 đv"
                   />

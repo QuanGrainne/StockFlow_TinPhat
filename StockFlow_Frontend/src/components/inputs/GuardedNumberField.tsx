@@ -7,7 +7,7 @@ import { guardNumericKeystroke, indexAfterNDigits, MAX_QUANTITY, MAX_QUANTITY_DI
  * Ô nhập số nguyên tự viết (không dùng antd) có CHẶN NGAY ký tự khi vượt ngưỡng:
  * dùng cho các trường tồn kho / định mức / trọng lượng trong form hàng hóa.
  *
- * Giữ nguyên cách hiển thị của màn gọi (truyền `format`, vd formatNumberWithCommas) và giữ
+ * Giữ nguyên cách hiển thị của màn gọi (truyền `format`, vd formatThousands) và giữ
  * vị trí con trỏ khi sửa giữa chuỗi. Giá trị rỗng ('') được phép để người dùng xoá rồi gõ lại.
  */
 export function GuardedNumberField({

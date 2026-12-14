@@ -120,6 +120,11 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
             CreatedBy = _currentUserService.UserId
         };
 
+        // Một số điện thoại chỉ thuộc về một nhà cung cấp (so trong phạm vi NCC, xem PartnerPhoneCheck)
+        var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(
+            _context, req.Phone, PartnerPhoneCheck.SupplierTypes, null, cancellationToken);
+        if (phoneError != null) return Result.Failure<SupplierDto>($"PHONE_EXISTS:{phoneError}");
+
         // 3. Hồ sơ NCC + mặt hàng cung cấp
         if (req.Profile != null)
         {

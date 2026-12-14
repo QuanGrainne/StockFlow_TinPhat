@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Domain.Entities;
 using StockFlow.Domain.Services;
@@ -73,6 +74,9 @@ public static class ProductionOrderRules
             if (it.ProductId <= 0) return "Vui lòng chọn thành phẩm.";
             if (it.PlannedQuantity <= 0 || !ProductionHelper.HasMaxScale(it.PlannedQuantity, ProductionPolicy.QuantityScale))
                 return "Số lượng kế hoạch của từng thành phẩm phải lớn hơn 0 và có tối đa 2 chữ số thập phân.";
+            // Cùng mốc số lượng với kế hoạch sản xuất và định mức (10^12); mốc lưu trữ bên dưới chỉ là lưới chặn tràn cột
+            if (it.PlannedQuantity > MoneyValidationConstants.MaxQuantity)
+                return ProductionMessages.OrderQuantityTooLarge;
         }
         // V-04: số lượng từng dòng và tổng (cột numeric(18,2) của lệnh) không vượt giới hạn lưu trữ, tránh lỗi 500 khi lưu
         if (items.Any(i => i.PlannedQuantity > ProductionPolicy.MaxStoredQuantity)

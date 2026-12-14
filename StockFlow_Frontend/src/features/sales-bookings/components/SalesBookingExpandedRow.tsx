@@ -649,8 +649,8 @@ export default function SalesBookingExpandedRow({
             <div className="px-5 pb-4">
               {(
                 <>
-                  Bạn có chắc muốn hủy đơn <strong>{b.orderCode}</strong>? Hàng
-                  đang giữ cho đơn sẽ được nhả ra để bán.
+                  Bạn có chắc muốn hủy đơn <strong>{b.orderCode}</strong>? Số lượng của đơn
+                  sẽ không còn tính vào &quot;Khách đặt&quot;.
                   {b.paidAmount > 0 && (
                     <div className="mt-3 space-y-2">
                       <div>

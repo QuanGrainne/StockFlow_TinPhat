@@ -4,7 +4,10 @@
 // bố cục theo mẫu: Tên, Mã, Điện thoại 1/2, Sinh nhật, Giới tính, Email, Facebook, Địa chỉ, Hạn mức nợ, Ghi chú.
 // Dùng chung cho màn Khách hàng và nút thêm nhanh khách ở POS.
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+// Dùng chung quy tắc số điện thoại với màn Nhà cung cấp, thay cho regex viết lại tại chỗ
+import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
+import type { ApiClientError } from '@/lib/api/client';
 import { ChevronDown, ChevronUp, UserRound, X } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { customerService } from '../services/customerService';
@@ -71,15 +74,32 @@ function CustomerFormBody({
   const [otherOpen, setOtherOpen] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  /** Ô điện thoại đang sai (sai định dạng hoặc trùng khách khác): tô đỏ và đưa con trỏ về ô đó */
+  const [badPhoneField, setBadPhoneField] = useState<'phone' | 'phone2' | null>(null);
+  const phoneRef = useRef<HTMLInputElement | null>(null);
+  const phone2Ref = useRef<HTMLInputElement | null>(null);
+
+  /** Báo lỗi gắn với một trong hai ô điện thoại */
+  const failPhone = (field: 'phone' | 'phone2', message: string) => {
+    setBadPhoneField(field);
+    setError(message);
+    (field === 'phone' ? phoneRef : phone2Ref).current?.focus();
+  };
 
   const handleSubmit = async () => {
     if (saving) return;
     // Kiểm tra giống CreateCustomerCommandValidator để báo lỗi ngay trên form (không chờ máy chủ trả "Dữ liệu không hợp lệ")
     if (!name.trim()) return setError('Tên khách hàng không được để trống.');
     if (name.trim().length < 2) return setError('Tên khách hàng phải có từ 2 ký tự trở lên.');
-    if (!phone.trim() && !email.trim()) return setError('Cần nhập ít nhất Số điện thoại hoặc Email.');
-    if (phone.trim() && !/^(?:\+84|0)[1-9]\d{8,9}$/.test(phone.replace(/[\s.-]+/g, '')))
-      return setError('Số điện thoại không đúng định dạng (10–11 số, ví dụ: 0912 345 678 hoặc +84912345678).');
+    if (!phone.trim() && !phone2.trim() && !email.trim())
+      return setError('Cần nhập ít nhất Số điện thoại hoặc Email.');
+    if (phone.trim() && !isValidVnPhone(phone)) return failPhone('phone', PHONE_INVALID_MESSAGE);
+    // Điện thoại 2 nay cũng là phương thức liên hệ nên phải đúng định dạng
+    if (phone2.trim() && !isValidVnPhone(phone2)) return failPhone('phone2', `Điện thoại 2: ${PHONE_INVALID_MESSAGE}`);
+    // Trùng ngay trong form: hai ô điện thoại của cùng một khách không được giống nhau
+    if (phone.trim() && phone.replace(/\D/g, '') === phone2.replace(/\D/g, ''))
+      return failPhone('phone2', 'Điện thoại 1 và Điện thoại 2 không được trùng nhau.');
+    setBadPhoneField(null);
     if (email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Email không đúng định dạng.');
     setSaving(true);
     setError('');
@@ -101,7 +121,11 @@ function CustomerFormBody({
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Không lưu được khách hàng.';
-      setError(msg.replace(/^CUSTOMER_CODE_EXISTS:/, ''));
+      // apiClient đã tách mã lỗi khỏi câu hiển thị; trùng SĐT thì gắn lỗi vào đúng ô vi phạm
+      const code = (err as ApiClientError)?.code;
+      if (code === 'PHONE_EXISTS') return failPhone('phone', msg);
+      if (code === 'PHONE2_EXISTS') return failPhone('phone2', msg);
+      setError(msg);
     } finally {
       setSaving(false);
     }
@@ -167,11 +191,29 @@ function CustomerFormBody({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Điện thoại 1</label>
-                  <input value={phone} maxLength={11} onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))} className={inputCls} />
+                  <input
+                    ref={phoneRef}
+                    value={phone}
+                    maxLength={11}
+                    onChange={(e) => {
+                      setPhone(e.target.value.replace(/\D/g, ''));
+                      if (badPhoneField === 'phone') setBadPhoneField(null);
+                    }}
+                    className={`${inputCls} ${badPhoneField === 'phone' ? 'border-[#fb2c36]' : ''}`}
+                  />
                 </div>
                 <div>
                   <label className={labelCls}>Điện thoại 2</label>
-                  <input value={phone2} maxLength={11} onChange={(e) => setPhone2(e.target.value.replace(/\D/g, ''))} className={inputCls} />
+                  <input
+                    ref={phone2Ref}
+                    value={phone2}
+                    maxLength={11}
+                    onChange={(e) => {
+                      setPhone2(e.target.value.replace(/\D/g, ''));
+                      if (badPhoneField === 'phone2') setBadPhoneField(null);
+                    }}
+                    className={`${inputCls} ${badPhoneField === 'phone2' ? 'border-[#fb2c36]' : ''}`}
+                  />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">

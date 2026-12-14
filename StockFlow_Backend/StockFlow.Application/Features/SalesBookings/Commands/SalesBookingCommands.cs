@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Application.Features.SalesBookings.Common;
 using StockFlow.Application.Features.SalesBookings.DTOs;
@@ -37,7 +38,9 @@ public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBooki
         {
             i.RuleFor(l => l.ProductId).GreaterThan(0).WithMessage("Hàng hóa không hợp lệ.");
             i.RuleFor(l => l.Quantity).GreaterThan(0).WithMessage("Số lượng đặt phải lớn hơn 0.")
-                .LessThanOrEqualTo(100000).WithMessage("Số lượng đặt vượt quá giới hạn 100.000.");
+                // Cùng mốc với hóa đơn POS: mốc số lượng chung 10^12 (MoneyValidationConstants.MaxQuantity)
+                .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
+                .WithMessage("Số lượng đặt vượt quá giới hạn 1.000.000.000.000.");
             i.RuleFor(l => l.OriginalPrice).GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm.")
                 .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
             i.RuleFor(l => l.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.");

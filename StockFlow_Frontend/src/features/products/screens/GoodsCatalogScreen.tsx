@@ -72,7 +72,7 @@ import {
   getNextProductCode,
   createProductCodeAllocator,
   formatRealDateTime,
-  formatNumberWithCommas,
+  formatThousands,
   parseCleanNumber,
   getItemCreatedTime,
   parseDateToComparable,
@@ -114,7 +114,7 @@ export {
   STOCKFLOW_GOODS_STORAGE_KEY,
   getNextProductCode,
   formatRealDateTime,
-  formatNumberWithCommas,
+  formatThousands,
   parseCleanNumber,
   getItemCreatedTime,
 } from '../components/catalog/goodsCatalogUtils';
@@ -518,7 +518,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const formStandardPricePendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (formCostPricePendingCaret.current !== null && formCostPriceRef.current) {
-      const formatted = formatNumberWithCommas(formCostPrice);
+      const formatted = formatThousands(formCostPrice);
       const pos = indexAfterNDigits(formatted, formCostPricePendingCaret.current);
       formCostPriceRef.current.setSelectionRange(pos, pos);
       formCostPricePendingCaret.current = null;
@@ -526,7 +526,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   }, [formCostPrice]);
   useLayoutEffect(() => {
     if (formStandardPricePendingCaret.current !== null && formStandardPriceRef.current) {
-      const formatted = formatNumberWithCommas(formStandardPrice);
+      const formatted = formatThousands(formStandardPrice);
       const pos = indexAfterNDigits(formatted, formStandardPricePendingCaret.current);
       formStandardPriceRef.current.setSelectionRange(pos, pos);
       formStandardPricePendingCaret.current = null;
@@ -981,6 +981,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const tName = (target.name || '').trim().toLowerCase();
     return (!!tCode && wCode === tCode) || (!!tName && wName === tName);
   };
+
+  // Thiếu hàng cho đơn đặt tại 1 kho = Khách đặt − Tồn thực tế (tồn âm coi như 0). Chỉ cảnh báo.
+  // Nhiều kho: cộng phần thiếu từng kho, không lấy tổng đặt − tổng tồn (kho thừa không bù cho kho thiếu).
+  const bookingShortageOf = (actual: number, reserved: number): number =>
+    Math.max(0, Math.round((reserved - Math.max(0, actual)) * 100) / 100);
 
   // Helper tính toán số lượng tồn kho và giá vốn theo chi nhánh kho đang chọn
   const getProductStockForWarehouse = (item: GoodsItem, whCodeOrName: string) => {
@@ -3431,7 +3436,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                       {/* Khách Đặt */}
                       <td className="py-3 px-4 text-right font-mono text-xs">
                         {itemStock.reserved > 0 ? (
-                          // Bấm số khách đặt → màn Đặt hàng lọc các đơn đang giữ hàng này (Phiếu tạm) tại chi nhánh đang xem
+                          // Bấm số khách đặt → màn Đặt hàng lọc các đơn đang đặt hàng này (Phiếu tạm) tại chi nhánh đang xem
                           <Link
                             href={`/sales-booking?${new URLSearchParams({
                               product: item.code,
@@ -3449,6 +3454,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           </Link>
                         ) : (
                           <span className="text-slate-400">0</span>
+                        )}
+                        {bookingShortageOf(itemStock.actual, itemStock.reserved) > 0 && (
+                          <div className="mt-1">
+                            <span
+                              className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap"
+                              title={`Khách đặt nhiều hơn tồn thực tế tại ${warehouseFilter}: cần sản xuất / nhập thêm`}
+                            >
+                              Thiếu {bookingShortageOf(itemStock.actual, itemStock.reserved).toLocaleString('vi-VN')}
+                            </span>
+                          </div>
                         )}
                       </td>
 
@@ -3864,6 +3879,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
                               const totalActual = stockRows.reduce((sum, r) => sum + r.actual, 0);
                               const totalAvailable = stockRows.reduce((sum, r) => sum + r.available, 0);
+                              const totalShortage = stockRows.reduce(
+                                (sum, r) => sum + bookingShortageOf(r.actual, Math.max(0, r.actual - r.available)),
+                                0
+                              );
                               const currentStockRow = stockRows.find((r) => r.isCurrentFilter) ?? stockRows[0];
 
                               if (!currentStockRow) {
@@ -3925,7 +3944,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                       <tbody className="divide-y divide-slate-100">
                                         {stockRows.map((r) => {
                                           const isOutOfStock = r.actual <= 0;
-                                          // Khách đặt = phần tồn đang giữ cho đơn khách (tồn thực tế − khả dụng)
+                                          // Khách đặt = SL các đơn đặt còn mở (tồn thực tế − khả dụng); chỉ để xem, không giữ hàng
                                           const customerOrdered = Math.max(0, r.actual - r.available);
                                           const isDiscontinued = item.status === 'DISCONTINUED';
                                           return (
@@ -3969,6 +3988,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                                   {customerOrdered.toLocaleString('vi-VN')}
                                                 </span>{' '}
                                                 <span className="text-[11px] text-slate-400">{item.uom}</span>
+                                                {bookingShortageOf(r.actual, customerOrdered) > 0 && (
+                                                  <div className="mt-1">
+                                                    <span className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap">
+                                                      Thiếu {bookingShortageOf(r.actual, customerOrdered).toLocaleString('vi-VN')} {item.uom}
+                                                    </span>
+                                                  </div>
+                                                )}
                                               </td>
                                               <td className="py-3 px-4 text-center">
                                                 <span
@@ -3995,6 +4021,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                           </td>
                                           <td className="py-3 px-4 text-right font-mono text-xs font-bold text-slate-800">
                                             {Math.max(0, totalActual - totalAvailable).toLocaleString('vi-VN')} {item.uom}
+                                            {totalShortage > 0 && (
+                                              <div className="mt-1">
+                                                <span
+                                                  className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap"
+                                                  title="Cộng phần thiếu của từng chi nhánh (kho thừa không bù cho kho thiếu)"
+                                                >
+                                                  Thiếu {totalShortage.toLocaleString('vi-VN')} {item.uom}
+                                                </span>
+                                              </div>
+                                            )}
                                           </td>
                                           <td className="py-3 px-4 text-center text-[11px] text-slate-500 font-normal">
                                             Tất cả {stockRows.length} chi nhánh
@@ -4122,6 +4158,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                 const stocks = entry.members.map((m) => getProductStockForWarehouse(m, warehouseFilter));
                 const totalActual = stocks.reduce((sum, st) => sum + st.actual, 0);
                 const totalReserved = stocks.reduce((sum, st) => sum + st.reserved, 0);
+                // Mỗi hàng con tính riêng (hàng thừa không bù cho hàng thiếu)
+                const totalShortage = stocks.reduce((sum, st) => sum + bookingShortageOf(st.actual, st.reserved), 0);
                 const first = entry.members[0];
                 const toggleOpen = () => {
                   if (isOpen) {
@@ -4208,6 +4246,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <span className="font-bold text-amber-700">{totalReserved.toLocaleString('vi-VN')}</span>
                         ) : (
                           <span className="text-slate-400">0</span>
+                        )}
+                        {totalShortage > 0 && (
+                          <div className="mt-1">
+                            <span
+                              className="inline-block text-[10px] font-semibold text-orange-700 bg-orange-50 border border-orange-300 px-1.5 py-0.5 rounded whitespace-nowrap"
+                              title="Cộng phần thiếu của từng hàng trong nhóm"
+                            >
+                              Thiếu {totalShortage.toLocaleString('vi-VN')}
+                            </span>
+                          </div>
                         )}
                       </td>
                       <td className={`py-3 px-4 text-slate-500 text-[11px] ${edge('mid')}`}>{getItemCreatedTime(first)}</td>
@@ -4631,7 +4679,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             ref={formCostPriceRef}
                             type="text"
                             inputMode="numeric"
-                            value={formatNumberWithCommas(formCostPrice)}
+                            value={formatThousands(formCostPrice)}
                             onChange={(e) => {
                               const result = guardUnitPriceKeystroke(e.target, Number(formCostPrice) || 0, MAX_UNIT_PRICE_DIGITS);
                               if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
@@ -4678,7 +4726,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             ref={formStandardPriceRef}
                             type="text"
                             inputMode="numeric"
-                            value={formatNumberWithCommas(formStandardPrice)}
+                            value={formatThousands(formStandardPrice)}
                             onChange={(e) => {
                               const result = guardUnitPriceKeystroke(e.target, Number(formStandardPrice) || 0, MAX_UNIT_PRICE_DIGITS);
                               if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
@@ -4729,7 +4777,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             <GuardedNumberField
                               value={formStockQuantity}
                               onChange={handleStockQuantityChange}
-                              format={formatNumberWithCommas}
+                              format={formatThousands}
                               errorMessage={`Tồn kho không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                               onBlur={() => {
                                 if (formStockQuantity === '') handleStockQuantityChange(0);
@@ -4744,7 +4792,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <GuardedNumberField
                             value={formMinSafe}
                             onChange={setFormMinSafe}
-                            format={formatNumberWithCommas}
+                            format={formatThousands}
                             errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
                               if (formMinSafe === '') setFormMinSafe(0);
@@ -4757,7 +4805,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <GuardedNumberField
                             value={formMaxSafe}
                             onChange={setFormMaxSafe}
-                            format={formatNumberWithCommas}
+                            format={formatThousands}
                             errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
                               if (formMaxSafe === '') setFormMaxSafe(999999999);
@@ -4851,7 +4899,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <GuardedNumberField
                                 value={formWeight}
                                 onChange={setFormWeight}
-                                format={formatNumberWithCommas}
+                                format={formatThousands}
                                 errorMessage={`Trọng lượng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                                 onBlur={() => {
                                   if (formWeight === '') setFormWeight(0);
@@ -5004,7 +5052,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <input
                                 type="text"
                                 inputMode="numeric"
-                                value={formatNumberWithCommas(curQty)}
+                                value={formatThousands(curQty)}
                                 onChange={(e) => {
                                   const raw = e.target.value.replace(/\D/g, '');
                                   const val = raw === '' ? 0 : Number(raw);
@@ -5543,13 +5591,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   className="w-full h-8 px-2 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
                                   title={`Giá vốn bình quân hiện tại × ${v.conversionRate}. Tự cập nhật khi nhập hàng; muốn sửa thì sửa ô Giá vốn của hàng hóa.`}
                                 >
-                                  {formatNumberWithCommas(v.costPrice)}
+                                  {formatThousands(v.costPrice)}
                                 </div>
                               ) : (
                                 <input
                                   type="text"
                                   inputMode="numeric"
-                                  value={formatNumberWithCommas(v.costPrice)}
+                                  value={formatThousands(v.costPrice)}
                                   onChange={(e) => {
                                     const raw = e.target.value.replace(/\D/g, '');
                                     handleUpdateVariantRow(v.id, 'costPrice', raw === '' ? 0 : Number(raw));
@@ -5562,7 +5610,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <input
                                 type="text"
                                 inputMode="numeric"
-                                value={formatNumberWithCommas(v.salePrice)}
+                                value={formatThousands(v.salePrice)}
                                 onChange={(e) => {
                                   const raw = e.target.value.replace(/\D/g, '');
                                   // Dòng đơn vị cơ bản của chính hàng = Giá bán của hàng: bấm Xong thì ô Giá bán đổi theo và
@@ -5584,13 +5632,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                     className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
                                     title={`Tồn hiện tại tại kho đang làm việc ÷ ${v.conversionRate}. Thay đổi tồn qua nhập hàng / kiểm kho / ô Tồn kho của hàng hóa.`}
                                   >
-                                    {formatNumberWithCommas(v.stock)}
+                                    {formatThousands(v.stock)}
                                   </div>
                                 ) : (
                                   <input
                                     type="text"
                                     inputMode="numeric"
-                                    value={formatNumberWithCommas(v.stock)}
+                                    value={formatThousands(v.stock)}
                                     onChange={(e) => {
                                       const raw = e.target.value.replace(/\D/g, '');
                                       handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));

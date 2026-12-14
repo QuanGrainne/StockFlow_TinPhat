@@ -31,13 +31,14 @@ import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { adminService } from '@/features/admin/services/adminService';
 import { productService, BackendProduct } from '@/features/products/services/productService';
 import { supplierService } from '@/features/suppliers/services/supplierService';
+import { purchasePayableError } from '../utils/payableLimit';
 import { Supplier } from '@/features/suppliers/types';
 import { purchaseService } from '@/features/purchases/services/purchaseService';
 import { purchaseOrderService } from '@/features/purchase-orders/services/purchaseOrderService';
 import type { PurchaseOrderItem } from '@/features/purchase-orders/types';
 import { PO_STATUS } from '@/features/purchase-orders/utils/purchaseOrderUtils';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay, formatMoneyFull } from '@/lib/utils/money';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, MAX_QUANTITY_DIGITS, exceedsMaxAggregateAmount, formatMoneyDisplay, formatMoneyFull } from '@/lib/utils/money';
 import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddSupplierModal';
 import { SupplierPickerDropdown } from '@/features/purchases/components/SupplierPickerDropdown';
 import { AddFromCategoryPopover } from '@/features/purchases/components/AddFromCategoryPopover';
@@ -306,6 +307,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [status, setStatus] = useState<'DRAFT' | 'COMPLETED'>('DRAFT');
   // Trạng thái gốc của phiếu đang mở để sửa (null = phiếu mới / sao chép)
   const [originalStatus, setOriginalStatus] = useState<'DRAFT' | 'COMPLETED' | null>(null);
+  const [originalTotal, setOriginalTotal] = useState(0);
   const isCompletedEdit = Boolean(editPurchaseId) && originalStatus === 'COMPLETED';
   const loadedSourceRef = useRef<string | null>(null);
   // Phiếu đặt hàng nhập đang sửa: trạng thái gốc (null = phiếu mới / sao chép)
@@ -476,6 +478,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
             setStatus(st);
             setOriginalStatus(st);
             if (st === 'COMPLETED') {
+              setOriginalTotal(detail.totalAmount);
               setPaidAmount(detail.paidAmount || 0);
               setReceiptDeposit(detail.depositAmount ?? 0);
               if (detail.paymentMethod === 'BANK_TRANSFER') setPaymentMethod('BANK_TRANSFER');
@@ -497,6 +500,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           if (detail.partnerId) {
             setSelectedSupplier({
               id: String(detail.partnerId),
+              currentPayable: detail.partnerCurrentPayable,
               code: detail.partnerCode,
               name: detail.partnerName,
               phone: detail.partnerPhone || undefined,
@@ -1144,24 +1148,27 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   // ─── Validate giới hạn số lượng & tiền tránh tràn DB (NUMERIC(18,4)/(18,2)) ─
-  const validateAmountLimits = (): string | null => {
+  const validateAmountLimits = (completing: boolean): typeof toastMessage => {
     for (const row of items) {
       if (row.quantity + (row.defectQuantity ?? 0) > MAX_PURCHASE_QTY) {
-        return `Số lượng của ${row.productCode} không được vượt quá ${MAX_PURCHASE_QTY.toLocaleString('vi-VN')}`;
+        return { text: `Số lượng của ${row.productCode} không được vượt quá ${MAX_PURCHASE_QTY.toLocaleString('vi-VN')}`, type: 'warning' };
       }
       if (row.unitPrice > MAX_UNIT_PRICE) {
-        return `Đơn giá nhập của ${row.productCode} không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} đ`;
+        return { text: `Đơn giá nhập của ${row.productCode} không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} đ`, type: 'warning' };
       }
     }
-    // Tổng tiền/aggregate dùng mốc 10^24 — so sánh bằng chuỗi chữ số, không qua Number để không mất độ chính xác
-    if (
-      digitStringExceeds(Math.round(totalGoods).toString(), MAX_AGGREGATE_AMOUNT_DIGITS) ||
-      digitStringExceeds(Math.round(finalPayable).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)
-    ) {
-      return 'Tổng tiền phiếu vượt quá giới hạn tối đa cho phép (10^24 đ)';
+    const amountError = documentAmountError(totalGoods, 'phiếu nhập hàng');
+    if (amountError) return { text: amountError, type: 'warning' };
+    if (!isOrder && exceedsMaxAggregateAmount(paidAmount)) {
+      return { text: 'Tiền trả nhà cung cấp vượt quá giới hạn tối đa cho phép (10^24 đ)', type: 'warning' };
     }
-    if (!isOrder && digitStringExceeds(Math.round(paidAmount).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)) {
-      return 'Tiền trả nhà cung cấp vượt quá giới hạn tối đa cho phép (10^24 đ)';
+    if (completing && selectedSupplier) {
+      const currentPayable = selectedSupplier.currentPayable
+        ?? suppliers.find((s) => s.id === selectedSupplier.id)?.currentPayable;
+      if (currentPayable != null) {
+        const text = purchasePayableError(currentPayable, finalPayable, isCompletedEdit ? originalTotal : paidAmount);
+        if (text) return { text, type: 'error' };
+      }
     }
     return null;
   };
@@ -1316,18 +1323,12 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
 
     if (warnZeroReceived()) return;
-    const receiptLimitErr = validateAmountLimits();
+    const receiptLimitErr = validateAmountLimits(targetStatus === 'COMPLETED');
     if (receiptLimitErr) {
-      showToast(receiptLimitErr, 'warning');
+      showToast(receiptLimitErr.text, receiptLimitErr.type);
       return;
     }
 
-    // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (giới hạn trùng backend MoneyLimits)
-    const receiptAmountError = documentAmountError(totalGoods, 'phiếu nhập hàng');
-    if (receiptAmountError) {
-      showToast(receiptAmountError, 'error');
-      return;
-    }
     // Đã trả trước NCC theo phiếu đặt: tiền trả thêm lần này không vượt phần còn cần trả
     if (targetStatus === 'COMPLETED' && depositApplied > 0 && paidAmount > Math.round(finalPayable - depositApplied)) {
       showToast(
@@ -1415,6 +1416,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       showToast('Vui lòng chọn ít nhất 1 mặt hàng vào phiếu nhập', 'warning');
       return;
     }
+    const limitError = validateAmountLimits(true);
+    if (limitError) {
+      showToast(limitError.text, limitError.type);
+      return;
+    }
     setConfirmModal({
       isOpen: true,
       title: 'Cập nhật phiếu nhập hàng',
@@ -1444,9 +1450,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
     // Nhập theo phiếu đặt: SL giao vượt SL còn phải nhập bị chặn hẳn ở warnZeroReceived (không còn "Vẫn nhập hàng")
     if (warnZeroReceived()) return;
-    const receiptLimitErr = validateAmountLimits();
+    const receiptLimitErr = validateAmountLimits(true);
     if (receiptLimitErr) {
-      showToast(receiptLimitErr, 'warning');
+      showToast(receiptLimitErr.text, receiptLimitErr.type);
       return;
     }
 

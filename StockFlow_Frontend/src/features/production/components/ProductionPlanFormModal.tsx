@@ -5,8 +5,9 @@
 // - Sửa kế hoạch Đã duyệt (isLimitedEdit): không đổi tên, kỳ; số lượng không thấp hơn số đã lập lệnh;
 //   không xóa dòng đã có lệnh; dòng thêm mới phải có BOM đang áp dụng (BR-PP-13).
 // Mỗi thành phẩm một dòng (BR-PP-06). Thành phẩm chưa có BOM được lưu nháp kèm cảnh báo (BR-PP-09).
-// Chỉ chọn thành phẩm / bán thành phẩm (Q-V2); số lượng đọc kiểu Việt Nam, tối đa 999.999.999,99 (V-05, Q-V7);
-// kỳ đã qua bắt buộc ghi chú (Q-V1); gửi kèm mã phiên bản để phát hiện sửa đồng thời (Q-V5).
+// Chỉ chọn thành phẩm / bán thành phẩm (Q-V2); số lượng đọc kiểu Việt Nam, tối đa 10^12 và chặn ngay lúc gõ (V-05, Q-V7);
+// kỳ tối đa 366 ngày (bằng cửa sổ MRP), tối đa 200 dòng; kỳ đã qua bắt buộc ghi chú (Q-V1);
+// gửi kèm mã phiên bản để phát hiện sửa đồng thời (Q-V5).
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
@@ -18,7 +19,9 @@ import { todayIso } from '../utils/productionFormat';
 import {
   planStockWarehouseId,
   PLAN_MAX_DATE,
+  PLAN_MAX_ITEMS,
   PLAN_MIN_DATE,
+  PLAN_NAME_COUNTER_FROM,
   PLAN_NAME_MAX,
   PLAN_NOTES_MAX,
   PLAN_PRODUCT_TYPES,
@@ -27,6 +30,7 @@ import {
   isDateInRange,
   isPastPeriod,
   parsePlanQty,
+  planQtyExceedsMax,
   planErrorText,
   validatePlanForm,
 } from '../utils/productionPlanFormat';
@@ -175,7 +179,35 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
     }
   }
 
-  const addProduct = (p: ProductionProductLookup) =>
+  /**
+   * Ô số lượng: chặn ngay lúc gõ / dán nếu phần nguyên vượt mốc 10^12 — khôi phục chuỗi cũ và đặt
+   * lại con trỏ ngay trước ký tự vừa gõ, giống cơ chế guardNumericKeystroke của các màn khác.
+   * Ô này nhận chuỗi kiểu Việt (1.000,5) nên không dùng lại được hàm chung vốn làm việc với số.
+   */
+  const onQuantityChange = (e: React.ChangeEvent<HTMLInputElement>, line: PlanFormLine) => {
+    const input = e.currentTarget;
+    const next = input.value;
+    if (planQtyExceedsMax(next)) {
+      const caret = Math.max(0, (input.selectionStart ?? next.length) - 1);
+      input.value = line.quantityText;
+      requestAnimationFrame(() => {
+        try {
+          input.setSelectionRange(caret, caret);
+        } catch {
+          /* input có thể đã unmount */
+        }
+      });
+      return;
+    }
+    patchLine(line.productId, { quantityText: next });
+  };
+
+  const addProduct = (p: ProductionProductLookup) => {
+    // Chặn ngay khi thêm, đỡ phải bấm Lưu mới biết vượt giới hạn dòng
+    if (form.lines.length >= PLAN_MAX_ITEMS) {
+      message.warning(`Một kế hoạch tối đa ${PLAN_MAX_ITEMS} dòng thành phẩm. Vui lòng tách thành nhiều kế hoạch.`);
+      return;
+    }
     setForm((f) => ({
       ...f,
       lines: [
@@ -197,6 +229,7 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
         },
       ],
     }));
+  };
 
   async function save() {
     setTouched(true);
@@ -295,6 +328,14 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
             className={`${inputCls} ${showErr('planName') ? 'border-[#fb2c36]' : ''}`}
           />
           {showErr('planName') && <p className="mt-1 text-xs text-[#fb2c36]">{errors.planName}</p>}
+          {/* Ô có maxLength nên trình duyệt cắt ở ký tự thứ 150; đếm ký tự để người dùng thấy trước, không bị cắt âm thầm */}
+          {!limited && form.planName.length >= PLAN_NAME_COUNTER_FROM && (
+            <p className={`mt-1 text-[11px] ${form.planName.length >= PLAN_NAME_MAX ? 'text-[#d97706]' : 'text-[#677484]'}`}>
+              {form.planName.length >= PLAN_NAME_MAX
+                ? `Đã đạt giới hạn ${PLAN_NAME_MAX} ký tự, không nhập thêm được.`
+                : `${form.planName.length}/${PLAN_NAME_MAX} ký tự`}
+            </p>
+          )}
         </div>
         <div>
           <label className={labelCls}>
@@ -460,7 +501,7 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
                           inputMode="decimal"
                           value={l.quantityText}
                           placeholder="VD 1.000,5"
-                          onChange={(e) => patchLine(l.productId, { quantityText: e.target.value })}
+                          onChange={(e) => onQuantityChange(e, l)}
                           className={`${lineInput} w-24 text-right ${err ? 'border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'}`}
                         />
                         {qtyHint && <div className="mt-0.5 text-[10px] text-[#677484]">{qtyHint}</div>}

@@ -10,7 +10,7 @@ import { message } from 'antd';
 import type { ProductionOrderDetail, ProductionPlanDetail } from '../types';
 import { productionPlanService } from '../services/productionPlanService';
 import { fmtQty, todayIso } from '../utils/productionFormat';
-import { fmtDateOnly, newClientRequestId, parsePlanQty, planErrorText } from '../utils/productionPlanFormat';
+import { fmtDateOnly, newClientRequestId, parsePlanQty, planErrorText, planQtyExceedsMax } from '../utils/productionPlanFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 
 interface CreateOrderFromPlanModalProps {
@@ -52,6 +52,28 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
     return null;
   };
   const errors = rows.map(rowError);
+
+  /**
+   * Chặn ngay lúc gõ / dán nếu vượt mốc số lượng 10^12 — khôi phục chuỗi cũ và đặt lại con trỏ
+   * ngay trước ký tự vừa gõ. Cùng cơ chế với ô số lượng ở màn Lập kế hoạch sản xuất.
+   */
+  const onQuantityChange = (e: React.ChangeEvent<HTMLInputElement>, row: Row) => {
+    const input = e.currentTarget;
+    const next = input.value;
+    if (planQtyExceedsMax(next)) {
+      const caret = Math.max(0, (input.selectionStart ?? next.length) - 1);
+      input.value = row.quantityText;
+      requestAnimationFrame(() => {
+        try {
+          input.setSelectionRange(caret, caret);
+        } catch {
+          /* input có thể đã unmount */
+        }
+      });
+      return;
+    }
+    patch(row.productId, { quantityText: next });
+  };
 
   const selectedEnds = selected.map((r) => byId.get(r.productId)?.plannedEndDate).filter((d): d is string => !!d);
   const defaultDeadline = selectedEnds.length ? [...selectedEnds].sort()[selectedEnds.length - 1] : '';
@@ -166,7 +188,7 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
                             inputMode="decimal"
                             disabled={!r.selected}
                             value={r.quantityText}
-                            onChange={(e) => patch(r.productId, { quantityText: e.target.value })}
+                            onChange={(e) => onQuantityChange(e, r)}
                             className={`h-7 w-24 px-2 text-xs text-right border rounded-[6px] focus:outline-none disabled:bg-slate-50 ${
                               err ? 'border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
                             }`}

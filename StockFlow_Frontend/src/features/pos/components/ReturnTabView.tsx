@@ -175,7 +175,20 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
               </div>
             </div>
           ) : (
-            tab.lines.map((l, idx) => {
+            <>
+              {/* Tiêu đề cột: bề rộng từng cột khớp đúng dòng hàng bên dưới (kể cả viền 1px + px-4 của thẻ) */}
+              <div className="sticky top-0 z-10 flex items-center gap-3 rounded-xl border border-slate-200 bg-[#e8f2ff] px-4 py-2 text-[12px] font-semibold uppercase tracking-wide text-[#15171a]">
+                <span className="w-5 text-center">STT</span>
+                <span className="w-[18px] shrink-0" />
+                <span className="w-12 shrink-0" />
+                <span className="w-24 shrink-0">Mã hàng</span>
+                <span className="flex-1 min-w-[110px]">Tên hàng</span>
+                <span className="w-[84px] shrink-0 text-center">ĐVT</span>
+                <span className="w-[130px] shrink-0 text-center">Số lượng</span>
+                <span className="w-28 shrink-0 text-right">Đơn giá</span>
+                <span className="w-24 shrink-0 text-right">Thành tiền</span>
+              </div>
+              {tab.lines.map((l, idx) => {
               return (
                 <div key={l.key} className={`bg-white rounded-xl border px-4 py-3 ${l.quantity > 0 ? 'border-[#0070f4]/50' : 'border-transparent'}`}>
                   <div className="flex items-center gap-3">
@@ -193,10 +206,15 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                     <span className="flex-1 min-w-[110px] line-clamp-2" title={l.name}>
                       {l.name}
                     </span>
-                    <span className="shrink-0 max-w-[110px] truncate px-2 py-0.5 rounded bg-[#e6f1fe] text-[#0070f4] text-[13px]">{l.uom}</span>
+                    {/* ĐVT: bề rộng cố định để thẳng cột với tiêu đề bảng */}
+                    <span className="w-[84px] shrink-0 flex justify-center">
+                      <span className="max-w-full truncate px-2 py-0.5 rounded bg-[#e6f1fe] text-[#0070f4] text-[13px]" title={l.uom}>
+                        {l.uom}
+                      </span>
+                    </span>
 
                     {/* SL trả / còn được trả */}
-                    <div className="shrink-0 flex flex-col items-center">
+                    <div className="w-[130px] shrink-0 flex flex-col items-center">
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
@@ -229,16 +247,20 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                       )}
                     </div>
 
-                    {/* Giá nhập lại */}
-                    <div className="w-28 shrink-0" title="Giá nhập lại (tiền trả khách / 1 đơn vị)">
-                      <MoneyInput value={l.unitPrice} onChange={(v) => updateLine(l.key, { unitPrice: v })} />
+                    {/* Giá nhập lại: giữ nguyên đơn giá của hóa đơn gốc, không cho sửa */}
+                    <div
+                      className="w-28 shrink-0 text-right tabular-nums"
+                      title="Đơn giá theo hóa đơn gốc, không sửa được"
+                    >
+                      {fmt(l.unitPrice)}
                     </div>
 
-                    <span className="w-24 shrink-0 text-right font-bold">{fmt(l.quantity * l.unitPrice)}</span>
+                    <span className="w-24 shrink-0 text-right font-bold tabular-nums">{fmt(l.quantity * l.unitPrice)}</span>
                   </div>
                 </div>
               );
-            })
+              })}
+            </>
           )}
         </div>
 

@@ -23,6 +23,8 @@ public static class ProductionMessages
         "Lệnh sản xuất phải theo đúng định mức đang áp dụng. Muốn đổi định mức, vui lòng cập nhật định mức trước.";
     public const string QuantityLimit =
         "Số lượng hoặc nhu cầu nguyên vật liệu vượt giới hạn lưu trữ của hệ thống. Vui lòng giảm số lượng hoặc kiểm tra định mức."; // V-04
+    public const string OrderQuantityTooLarge =
+        "Số lượng kế hoạch của từng thành phẩm tối đa 1.000.000.000.000."; // số khớp MoneyValidationConstants.MaxQuantity
 }
 
 public static class ProductionHelper

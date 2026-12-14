@@ -82,6 +82,11 @@ public class UpdateSupplierCommandHandler : IRequestHandler<UpdateSupplierComman
             partner.IsActive = req.IsActive.Value;
         }
 
+        // Sửa sang số điện thoại của NCC khác cũng bị chặn (bỏ qua chính NCC đang sửa)
+        var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(
+            _context, req.Phone, PartnerPhoneCheck.SupplierTypes, partner.PartnerId, cancellationToken);
+        if (phoneError != null) return Result.Failure<SupplierDto>($"PHONE_EXISTS:{phoneError}");
+
         // Hồ sơ NCC + mặt hàng cung cấp: không gửi thì giữ nguyên (VD cập nhật hàng loạt từ file Excel)
         if (req.Profile != null)
         {
