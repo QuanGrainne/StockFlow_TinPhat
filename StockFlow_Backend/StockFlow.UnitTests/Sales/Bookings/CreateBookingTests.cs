@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.SalesBookings.Commands;
 using StockFlow.Application.Features.SalesBookings.Common;
 using StockFlow.UnitTests.Common;
@@ -77,20 +78,38 @@ public class CreateBookingTests
         Assert.Contains("Vui lòng chọn khách hàng đặt hàng.", result.Errors.Select(e => e.ErrorMessage));
     }
 
-    [Fact(DisplayName = "CreateBooking/UTCID04 – số lượng 100.001 (validator)")]
+    // Mốc cũ 100.000 của workbook đã được gom về mốc chung MoneyValidationConstants.MaxQuantity (10^12)
+    // ngày 11/12/2026, bằng đúng trần của ô nhập số lượng ở màn POS. Cần cập nhật lại sheet CreateBooking.
+    [Fact(DisplayName = "CreateBooking/UTCID04 – số lượng 1.000.000.000.001 (validator)")]
     [Trait("Function", Function)]
     [Trait("UTCID", "CreateBooking/UTCID04")]
     [Trait("Type", "A")]
     public void UTCID04_QuantityAboveLimit_ValidatorRejects()
     {
         // Arrange
-        var command = new SaveSalesBookingCommand(null, Booking(SalesData.KhHm01, 100_001));
+        var command = new SaveSalesBookingCommand(null, Booking(SalesData.KhHm01, MoneyValidationConstants.MaxQuantity + 1));
 
         // Act
         var result = new SaveSalesBookingCommandValidator().Validate(command);
 
         // Assert
-        Assert.Contains("Số lượng đặt vượt quá giới hạn 100.000.", result.Errors.Select(e => e.ErrorMessage));
+        Assert.Contains("Số lượng đặt vượt quá giới hạn 1.000.000.000.000.", result.Errors.Select(e => e.ErrorMessage));
+    }
+
+    [Fact(DisplayName = "CreateBooking/UTCID04b – số lượng đúng bằng 1.000.000.000.000 (validator, ca biên)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreateBooking/UTCID04b")]
+    [Trait("Type", "B")]
+    public void UTCID04b_QuantityAtLimit_ValidatorAccepts()
+    {
+        // Arrange
+        var command = new SaveSalesBookingCommand(null, Booking(SalesData.KhHm01, MoneyValidationConstants.MaxQuantity));
+
+        // Act
+        var result = new SaveSalesBookingCommandValidator().Validate(command);
+
+        // Assert – đúng bằng mốc thì không có lỗi số lượng (các lỗi khác, nếu có, không thuộc ca này)
+        Assert.DoesNotContain(result.Errors.Select(e => e.ErrorMessage), m => m.Contains("Số lượng đặt vượt quá giới hạn"));
     }
 
     [Fact(DisplayName = "CreateBooking/UTCID05 – tổng 500.000, trả trước 600.000")]

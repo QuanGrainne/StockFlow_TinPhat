@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using StockFlow.Application.Common;
 using StockFlow.Application.Features.Customers.Commands;
 using StockFlow.Application.Features.Customers.DTOs;
 using StockFlow.Application.Features.Purchases.DTOs;
@@ -262,7 +263,60 @@ public sealed class FinanceAndCreditTests : InventoryTestBase
         check.Equal("HTTP status", 400, res.StatusCode);
         check.Contains("Mã CUS-009", "CUS-009", res);
         check.Message("Thông báo", "Khoản nợ 2.000.000 đ vượt quá hạn mức tín dụng còn lại ...", res);
+        // 13/12/2026: câu chặn kèm hạn mức tối thiểu do server tính (9.000.000 nợ + 2.000.000 nợ mới)
+        check.Equal<decimal?>("Hạn mức tối thiểu kèm theo", 11_000_000m, CreditLimitTag.From(res.Message));
         check.Equal("Không tạo hóa đơn", 0, await CountOrdersAsync("INVOICE"));
+        check.Assert();
+    }
+
+    /// <summary>
+    /// Lỗi 13/12/2026 (bế tắc hạn mức): duyệt nâng hạn mức xong POS vẫn chặn, mà màn gửi yêu cầu lại báo
+    /// "chưa vượt hạn mức". Nguyên nhân: POS so bằng decimal còn số gửi lên do frontend tính bằng kiểu số
+    /// thực. Ca này đi trọn vòng: POS chặn → lấy đúng con số trong câu chặn → gửi yêu cầu → duyệt đúng
+    /// mức tối thiểu đó → POS phải đi qua được, và dư nợ sau cùng bằng đúng hạn mức vừa duyệt.
+    /// </summary>
+    [Fact(DisplayName = "INT-CRD-06-08 | Blocked → request → approve → POS passes (minimum limit round-trip)")]
+    public async Task INT_CRD_06_08_MinLimitRoundTrip()
+    {
+        var (s, m) = await ArrangeCreditAsync();
+        var check = new Checks(Output);
+        var sale = Pos(Ids.KhHm01, K001, "DEBT", 0m, new[] { (Ids.PTest, 20m, PTestPrice) });
+
+        // 1. POS chặn và đính hạn mức tối thiểu dạng máy đọc
+        var blocked = await PostAsync(s, "/api/orders/pos", sale);
+        check.Equal("HTTP status khi bị chặn", 400, blocked.StatusCode);
+        var minLimitRaw = CreditLimitTag.RawFrom(blocked.Message);   // giữ nguyên dạng chuỗi như apiClient
+        Actual("Hạn mức tối thiểu server gửi kèm", minLimitRaw);
+        check.Equal<decimal?>("Đọc được hạn mức tối thiểu", 11_000_000m, CreditLimitTag.From(blocked.Message));
+
+        // 2. Gửi yêu cầu duyệt, chuyển tiếp nguyên văn chuỗi đó (như apiClient của frontend)
+        var request = await PostAsync(s, "/api/credit-requests", new CreateCreditRequestRequest
+        {
+            PartnerId = Ids.KhHm01,
+            // Cố tình gửi số sai lệch 1 đ: theo công thức cũ thì 9.000.000 + 1 ≤ hạn mức 10.000.000 nên API
+            // sẽ báo "chưa vượt hạn mức, không cần gửi yêu cầu" – đúng hình dạng của lỗi 13/12/2026.
+            // Không để 0 được vì CreateCreditRequestCommandValidator vẫn bắt buộc "Nợ mới dự kiến phải lớn hơn 0."
+            ExpectedNewDebt = 1m,
+            MinLimitFromBlock = minLimitRaw,
+            RequestedLimit = null,           // bỏ trống → hệ thống lấy đúng mức tối thiểu server đã tính
+            Reason = "Khách quen",
+        });
+        check.Success(request);
+        var saved = await QueryAsync(db => db.TrxCreditLimitRequests.OrderByDescending(r => r.RequestId).FirstOrDefaultAsync());
+        check.Equal("Hạn mức đề xuất = mức tối thiểu server tính", 11_000_000m, saved?.RequestedLimit);
+
+        // 3. Kế toán trưởng duyệt đúng mức tối thiểu đó
+        if (saved != null)
+        {
+            var approve = await PostAsync(m, $"/api/credit-requests/{saved.RequestId}/approve", NewLimit(11_000_000m));
+            check.Success(approve);
+            check.Equal("Hạn mức khách sau duyệt", 11_000_000m, await CreditLimitAsync(Ids.KhHm01));
+        }
+
+        // 4. Bán lại chính hóa đơn đó: không còn bị chặn
+        var retry = await PostAsync(s, "/api/orders/pos", sale);
+        check.Success(retry);
+        check.Equal("Dư nợ sau cùng đúng bằng hạn mức vừa duyệt", 11_000_000m, await DebtAsync(Ids.KhHm01));
         check.Assert();
     }
 

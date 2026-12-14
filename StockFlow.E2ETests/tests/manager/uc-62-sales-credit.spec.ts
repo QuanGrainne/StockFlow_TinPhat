@@ -8,7 +8,7 @@ import { PosPage } from '../../pages/PosPage';
 import { E2E_ACCOUNTS, SEEDED } from '../../fixtures/accounts';
 import { ApiSession } from '../../fixtures/api';
 import { addStock, createProduct, type ProductDto } from '../../fixtures/data';
-import { createBooking, createCreditRequest, createCustomer, createInvoice, setCreditLimit, type CustomerDto } from '../../fixtures/sales';
+import { createBooking, createCreditRequest, createCustomer, createInvoice, minLimitFromBlockMessage, setCreditLimit, type CustomerDto } from '../../fixtures/sales';
 import { creditHistory, creditRequestsOf, partnerById } from '../../fixtures/dbq3';
 import { userByUsername } from '../../fixtures/dbq';
 import { backendError, readToast, uiBlocksAction } from '../../fixtures/ui';
@@ -186,6 +186,69 @@ test.describe(SHEET, () => {
       }
     });
     expect((await creditRequestsOf(db, c.partnerId))[0].status).toBe('APPROVED');
+  });
+
+  // ───── Ca bổ sung 13/12/2026: bế tắc hạn mức (duyệt xong POS vẫn chặn). Chưa có trong workbook 5.3 ─────
+
+  test('SYS-MSC-10 – Chặn → gửi yêu cầu → duyệt đúng mức tối thiểu → bán được; người dùng không thấy đoạn máy đọc', async ({ page, browser, env, db, adminApi, uid, dialogs }, testInfo) => {
+    traceTc(testInfo, 'SYS-MSC-10', SHEET);
+    const price = priceOf(uid, 350_000);
+    const p = await createProduct(adminApi, { suffix: uid, price });
+    await addStock(adminApi, p.productId, 'K001', 20);
+    const c = await createCustomer(adminApi, { suffix: uid });
+    await setCreditLimit(adminApi, c.partnerId, 100_000);
+    const sales = await ApiSession.login(env, SEEDED.sales.username, env.defaultPassword);
+    const invoice = { partnerId: c.partnerId, lines: [{ productId: p.productId, qty: 1, price }], paid: 0, requestId: `msc10-${uid}` };
+    let minLimitRaw: string | null = null;
+
+    await test.step('1. POS ghi nợ vượt hạn mức: bị chặn, câu chặn mang theo hạn mức tối thiểu do server tính', async () => {
+      const message = await backendError(() => createInvoice(sales, invoice));
+      minLimitRaw = minLimitFromBlockMessage(message);
+      testInfo.annotations.push({ type: 'observed', description: `Câu chặn: ${message}` });
+      expect(message).toContain('CUS-009');
+      // Hạn mức tối thiểu = dư nợ hiện tại (0) + khoản nợ mới của hóa đơn này
+      expect(Number(minLimitRaw), 'đọc được hạn mức tối thiểu trong câu chặn').toBe(price);
+    });
+
+    await test.step('2. Màn Bán hàng KHÔNG hiển thị đoạn máy đọc cho người dùng', async () => {
+      // apiClient bóc " [[minLimit=...]]" khỏi câu hiển thị; đây là phần chỉ E2E mới kiểm được
+      const s = await newUserContext(browser, testInfo, dialogs);
+      await new LoginPage(s.page).loginOk(SEEDED.sales.username, env.defaultPassword);
+      const pos = new PosPage(s.page);
+      await pos.goto();
+      await pos.selectCustomer(c.name);
+      await expect(s.page.getByText(/\[\[minLimit/)).toHaveCount(0);
+      await s.context.close();
+    });
+
+    await test.step('3. Gửi yêu cầu duyệt với số frontend SAI (1 đ) + hạn mức tối thiểu của server', async () => {
+      // Theo công thức cũ, 0 nợ + 1 đ chưa vượt hạn mức 100.000 → API sẽ báo "không cần gửi yêu cầu";
+      // chuyển tiếp đúng chuỗi của server thì yêu cầu phải được tạo với hạn mức đề xuất = mức tối thiểu.
+      await createCreditRequest(sales, {
+        partnerId: c.partnerId,
+        expectedNewDebt: 1,
+        minLimitFromBlock: minLimitRaw ?? undefined,
+        reason: `E2E bế tắc hạn mức ${uid}`,
+      });
+      const r = (await creditRequestsOf(db, c.partnerId))[0];
+      expect(Number(r.requested_limit), 'hạn mức đề xuất lấy theo con số server').toBe(price);
+      expect(r.status).toBe('PENDING');
+    });
+
+    const reqCode = (await creditRequestsOf(db, c.partnerId))[0].request_code ?? c.name;
+    await test.step('4. Kế toán trưởng duyệt đúng mức tối thiểu đó', async () => {
+      const ap = await openRequest(page, env, reqCode);
+      expect(await ap.decide('Duyệt nâng hạn mức', `E2E duyệt đúng mức tối thiểu ${uid}`, price)).toBe(200);
+      expect(Number((await partnerById(db, c.partnerId))?.credit_limit)).toBe(price);
+    });
+
+    await test.step('5. Bán lại chính hóa đơn đó: không còn bị chặn', async () => {
+      const ok = await createInvoice(sales, { ...invoice, requestId: `msc10-${uid}-retry` });
+      testInfo.annotations.push({ type: 'observed', description: `Hóa đơn sau khi duyệt: ${ok.orderCode}` });
+      expect(Number((await partnerById(db, c.partnerId))?.current_debt), 'dư nợ đúng bằng hạn mức vừa duyệt').toBe(price);
+    });
+
+    await sales.dispose();
   });
 
 });

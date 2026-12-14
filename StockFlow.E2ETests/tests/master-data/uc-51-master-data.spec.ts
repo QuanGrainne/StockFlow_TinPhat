@@ -571,4 +571,92 @@ test.describe(SHEET, () => {
     expect.soft(shown, 'câu thông báo').toBe(expected);
     expect(await bomsOfProduct(db, fg.productId)).toEqual([]);
   });
+
+  // ───── Ca bổ sung 12/12/2026 (VR-05b – chống trùng số điện thoại đối tác): chưa có trong workbook 5.3 ─────
+
+  test('SYS-MST-21 – Trùng số điện thoại khách hàng bị từ chối, báo ngay tại ô Điện thoại', async ({ page, env, db, adminApi, uid }, testInfo) => {
+    traceTc(testInfo, 'SYS-MST-21', SHEET);
+    const holder = await createCustomer(adminApi, { suffix: uid, namePrefix: 'KH giữ số', salt: 41 });
+    const typed = phoneFrom(uid, 41);
+    const name = `KH trùng SĐT ${uid}`;
+    await login(page, env);
+    const cp = new CustomersAdminPage(page);
+    await cp.goto();
+    await cp.openCreate();
+    await cp.fill({ name, phone: typed });
+
+    const res = await cp.save();
+
+    testInfo.annotations.push({ type: 'observed', description: `HTTP ${res?.status() ?? '(không gửi)'}; khách giữ số ${holder.code}` });
+    // Backend trả "PHONE_EXISTS:..." để frontend bóc tiền tố, tô đỏ và focus đúng ô Điện thoại 1
+    await expect(cp.form.getByText(`Số điện thoại '${typed}' đã tồn tại trong hệ thống.`)).toBeVisible();
+    await expect(cp.form.getByText('PHONE_EXISTS:')).toHaveCount(0);
+    expect(await partnersByName(db, name)).toEqual([]);
+  });
+
+  test('SYS-MST-22 – Trùng SĐT dù gõ khác cách (dấu cách / +84) vẫn bị từ chối', async ({ page, env, db, adminApi, uid }, testInfo) => {
+    traceTc(testInfo, 'SYS-MST-22', SHEET);
+    const holder = await createCustomer(adminApi, { suffix: uid, namePrefix: 'KH giữ số', salt: 42 });
+    const plain = phoneFrom(uid, 42);                                   // 09xxxxxxxx
+    const spaced = `${plain.slice(0, 4)} ${plain.slice(4, 7)} ${plain.slice(7)}`;  // 09xx xxx xxx
+    const name = `KH trùng SĐT cách gõ ${uid}`;
+    await login(page, env);
+    const cp = new CustomersAdminPage(page);
+    await cp.goto();
+    await cp.openCreate();
+    await cp.fill({ name, phone: spaced });
+
+    const res = await cp.save();
+
+    testInfo.annotations.push({ type: 'observed', description: `gõ "${spaced}" so với số đã có "${plain}" (${holder.code}); HTTP ${res?.status() ?? '(không gửi)'}` });
+    await expect(cp.form.getByText(/đã tồn tại trong hệ thống/)).toBeVisible();
+    expect(await partnersByName(db, name)).toEqual([]);
+  });
+
+  test('SYS-MST-23 – Điện thoại 1 trùng Điện thoại 2 bị chặn ngay ở frontend', async ({ page, env, db, uid }, testInfo) => {
+    traceTc(testInfo, 'SYS-MST-23', SHEET);
+    const phone = phoneFrom(uid, 43);
+    const name = `KH hai ô trùng nhau ${uid}`;
+    await login(page, env);
+    const cp = new CustomersAdminPage(page);
+    await cp.goto();
+    await cp.openCreate();
+    await cp.fill({ name, phone, phone2: phone });
+
+    // Luật cục bộ của CustomerFormModal: chặn trước khi gửi request
+    const res = await cp.save(3_000);
+
+    testInfo.annotations.push({ type: 'observed', description: `HTTP ${res?.status() ?? '(không gửi request – đúng mong đợi)'}` });
+    await expect(cp.form.getByText('Điện thoại 1 và Điện thoại 2 không được trùng nhau.')).toBeVisible();
+    expect(await partnersByName(db, name)).toEqual([]);
+  });
+
+  test('SYS-MST-24 – Trùng số điện thoại nhà cung cấp bị từ chối', async ({ page, env, db, uid }, testInfo) => {
+    traceTc(testInfo, 'SYS-MST-24', SHEET);
+    const phone = phoneFrom(uid, 44);
+    const first = `NCC giữ số ${uid}`;
+    const second = `NCC trùng SĐT ${uid}`;
+    await login(page, env);
+    const sp = new SuppliersPage(page);
+    await sp.goto();
+
+    await test.step('1. Tạo NCC giữ số', async () => {
+      await sp.openCreate();
+      await sp.form.getByPlaceholder('Bắt buộc').fill(first);
+      await fieldAfter(sp.form, 'Điện thoại').fill(phone);
+      const res = await sp.save();
+      expect(res?.status(), res ? await res.text() : 'không gửi request').toBeLessThan(300);
+    });
+
+    await test.step('2. Tạo NCC thứ hai cùng số: bị từ chối', async () => {
+      await sp.goto();
+      await sp.openCreate();
+      await sp.form.getByPlaceholder('Bắt buộc').fill(second);
+      await fieldAfter(sp.form, 'Điện thoại').fill(phone);
+      const res = await sp.save();
+      testInfo.annotations.push({ type: 'observed', description: `HTTP ${res?.status() ?? '(không gửi)'}` });
+      await expect(page.getByText(/đã tồn tại trong hệ thống/).first()).toBeVisible();
+      expect(await partnersByName(db, second)).toEqual([]);
+    });
+  });
 });
