@@ -246,16 +246,16 @@ public class CreatePosOrderTests
         Assert.Equal(0m, (await db.MstBusinessPartners.AsNoTracking().SingleAsync(p => p.PartnerId == SalesData.KhHm01)).CurrentDebt);
     }
 
-    [Fact(DisplayName = "CreatePosOrder/UTCID11 (mục H) – tồn 10, đơn đặt khác giữ 8, bán 5")]
+    [Fact(DisplayName = "CreatePosOrder/UTCID11 (mục H) – tồn 10, đơn đặt khác đặt 8, bán 5")]
     [Trait("Function", Function)]
     [Trait("UTCID", "CreatePosOrder/UTCID11")]
     [Trait("Type", "A")]
-    [Trait("Source", "Review mục H")]
-    public async Task UTCID11_SellReservedStock_ReturnsError()
+    [Trait("Source", "Review mục H; Report 3 V1.1 BR-16")]
+    public async Task UTCID11_SellBookedStock_Succeeds()
     {
         // Arrange
         using var _ = new VietnameseCulture();
-        // Cài đặt tắt "bán hàng vượt tồn kho" (mặc định từ 24/11/2026 là cho phép) → không bán phần hàng khách đã đặt
+        // Tắt "bán hàng vượt tồn kho"; đơn đặt không giữ hàng (Report 3 V1.1) → chỉ so với tồn thực tế 10
         var (db, handler) = Arrange(stock: 10, settings: st => st.AllowNegativeStockSale = false);
         SalesData.AddBooking(db, "DH0009", SalesData.KhHm02, TestData.K001, SalesBookingOps.Draft,
             new[] { (TestData.PTest, 8m, SalesData.PTestPrice) });
@@ -264,10 +264,8 @@ public class CreatePosOrderTests
         var result = await handler.Handle(new CreatePosOrderCommand(Sale(0, 5, "CASH", 500_000)), CancellationToken.None);
 
         // Assert
-        Assert.False(result.IsSuccess);
-        Assert.Equal(
-            "Sản phẩm 'Sản phẩm test' (Mã: P-TEST) có tồn kho 10 nhưng đang tạm giữ 8 cho các đơn đặt hàng khác. Tồn khả dụng: 2, Yêu cầu xuất: 5. Cài đặt hiện không cho bán hàng vượt tồn kho.",
-            result.Error);
-        Assert.Equal(10, TestData.StockOf(db, TestData.K001));
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal("COMPLETED", result.Value!.Status);
+        Assert.Equal(5, TestData.StockOf(db, TestData.K001));
     }
 }
