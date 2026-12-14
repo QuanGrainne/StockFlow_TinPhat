@@ -52,7 +52,9 @@ export function digitStringExceeds(rawDigits: string, limitDigits: string): bool
  * Nhận cả number lẫn string để gọi được từ chỗ đã có sẵn number (vd `Math.round(total)`).
  */
 export function exceedsMaxAggregateAmount(value: number | string): boolean {
-  const rawDigits = typeof value === 'number' ? Math.trunc(Math.abs(value)).toString() : value.replace(/\D/g, '');
+  // Từ 10^21, Number.toString() dùng dạng mũ nên không thể so độ dài chuỗi.
+  if (typeof value === 'number') return !Number.isFinite(value) || Math.abs(value) > Number(MAX_AGGREGATE_AMOUNT_DIGITS);
+  const rawDigits = value.replace(/\D/g, '');
   if (!rawDigits) return false;
   return digitStringExceeds(rawDigits, MAX_AGGREGATE_AMOUNT_DIGITS);
 }

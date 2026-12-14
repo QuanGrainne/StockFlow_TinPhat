@@ -49,6 +49,7 @@ import { linkDateFilter, readDocumentLink, scrollToWhenReady } from '@/lib/navig
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import * as XLSX from 'xlsx';
 import PurchaseFilterSidebar from '@/features/purchases/components/PurchaseFilterSidebar';
+import { purchasePayableError } from '../utils/payableLimit';
 import { purchaseService } from '@/features/purchases/services/purchaseService';
 import { printPurchaseReceipt } from '@/features/purchases/utils/printPurchaseReceipt';
 import { PurchaseListRecord, PurchaseDetail, PurchaseItem, PurchasePayment, PurchaseReturnSummary, isProductionReturn } from '@/features/purchases/types';
@@ -533,6 +534,12 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
     if (!completingRecord) return;
     try {
       setIsSubmittingAction(true);
+      const detail = detailsCache[completingRecord.grId] ?? await purchaseService.getPurchaseById(completingRecord.grId);
+      const limitError = purchasePayableError(detail.partnerCurrentPayable, detail.totalAmount, completePaidAmount);
+      if (limitError) {
+        message.warning(limitError);
+        return;
+      }
       const res = await purchaseService.completePurchase(completingRecord.grId, {
         paidAmount: completePaidAmount,
         paymentMethod: completePaymentMethod,

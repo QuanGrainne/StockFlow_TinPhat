@@ -19,13 +19,17 @@ interface Props {
   customer: { partnerId: number; code: string; name: string; creditLimit: number; currentDebt: number };
   /** Nợ mới dự kiến (gồm phần tiền trả trước của đơn đặt được cộng lại khi so hạn mức) */
   expectedNewDebt: number;
+  /** Hạn mức tối thiểu do server tính lúc chặn, dạng chuỗi — chuyển tiếp nguyên văn, không ép số */
+  minLimitFromBlock?: string;
   /** Thông báo chặn của POS (CUS-008/009) — hiện khi rê chuột vào ô cảnh báo */
   blockMessage: string;
   onClose: () => void;
   onSubmitted: (request: CreditRequest, message: string) => void;
 }
 
-export function CreditRequestDialog({ customer, expectedNewDebt, blockMessage, onClose, onSubmitted }: Props) {
+export function CreditRequestDialog({ customer, expectedNewDebt, minLimitFromBlock, blockMessage, onClose, onSubmitted }: Props) {
+  // Hiển thị: số tính ở client, đủ dùng để người bán hình dung. Quyết định: server dùng
+  // `minLimitFromBlock` (chuỗi chính xác do chính nó tính lúc chặn), xem CreditLimitMeta.
   const minLimit = customer.currentDebt + expectedNewDebt;
   const [reason, setReason] = useState('');
   const [requestedLimit, setRequestedLimit] = useState<number | null>(null);
@@ -56,6 +60,7 @@ export function CreditRequestDialog({ customer, expectedNewDebt, blockMessage, o
       const res = await creditRequestService.create({
         partnerId: customer.partnerId,
         expectedNewDebt,
+        minLimitFromBlock,
         requestedLimit: requestedLimit != null && requestedLimit > 0 ? requestedLimit : undefined,
         reason: reason.trim(),
       });
