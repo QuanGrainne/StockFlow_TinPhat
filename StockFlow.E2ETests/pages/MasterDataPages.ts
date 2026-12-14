@@ -105,10 +105,11 @@ export class CustomersAdminPage {
     await expect(this.form.getByPlaceholder('Bắt buộc')).toBeVisible();
   }
 
-  async fill(opts: { name?: string; code?: string; phone?: string }): Promise<void> {
+  async fill(opts: { name?: string; code?: string; phone?: string; phone2?: string }): Promise<void> {
     if (opts.name !== undefined) await this.form.getByPlaceholder('Bắt buộc').fill(opts.name);
     if (opts.code !== undefined) await this.form.getByPlaceholder('Tự động').fill(opts.code);
     if (opts.phone !== undefined) await fieldAfter(this.form, 'Điện thoại 1').fill(opts.phone);
+    if (opts.phone2 !== undefined) await fieldAfter(this.form, 'Điện thoại 2').fill(opts.phone2);
   }
 
   async save(timeout = 6_000): Promise<Response | null> {
