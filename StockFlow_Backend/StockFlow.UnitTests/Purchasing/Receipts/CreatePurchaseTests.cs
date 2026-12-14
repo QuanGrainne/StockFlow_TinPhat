@@ -15,7 +15,7 @@ namespace StockFlow.UnitTests.Purchasing.Receipts;
 /// <summary>
 /// Report 5.1 – sheet CreatePurchase (LucDT): lưu phiếu tạm hoặc nhập hàng (UC-31, BR-23, BR-25, BR-29).
 /// Người dùng 1 có quyền K001 (authorized = [3]). Ca "Success" kiểm theo D.2; UTCID15 theo câu chữ mới ở D.1.
-/// UTCID28: nhóm chốt 24/11/2026 chấp nhận nhập lệch SL đặt (tiền phiếu đặt theo SL đã nhập).
+/// UTCID28: nếu nhập vượt số lượng còn phải nhập, phải sửa phiếu đặt trước.
 /// UTCID29: đã sửa ISS-01 (chỉ nhận đối tác là nhà cung cấp).
 /// </summary>
 public class CreatePurchaseTests
@@ -324,24 +324,26 @@ public class CreatePurchaseTests
         Assert.Equal(1000.667m, db.MstProducts.AsNoTracking().Single(p => p.ProductId == TestData.PTest).MovingAverageCost);
     }
 
-    [Fact(DisplayName = "CreatePurchase/UTCID28 – nhập 11 khi phiếu đặt chỉ đặt 10: chấp nhận nhập lệch, tiền phiếu đặt theo SL đã nhập")]
+    [Fact(DisplayName = "CreatePurchase/UTCID28 – từ chối nhập 11 khi phiếu đặt chỉ còn phải nhập 10")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID28")][Trait("Type", "B")]
-    public async Task UTCID28_OverOrderedQty_AcceptedAndAmountByReceived()
+    public async Task UTCID28_OverRemainingQty_Rejected()
     {
         var db = PurchaseData.Db();
         var poId = PurchaseData.AddPo(db, "PDN000001", "ORDERED", new[] { (TestData.PTest, 10m, 6000m) });
         var u = CurrentUser.WithWarehouses(TestData.UserId, TestData.K001).Object;
         var r = await new CreatePurchaseCommandHandler(db, u, new InventoryLedger(db))
             .Handle(new CreatePurchaseCommand(Req(poId: poId, items: Line(qty: 11))), CancellationToken.None);
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(11, TestData.StockOf(db, TestData.K001));
+        Assert.False(r.IsSuccess);
+        Assert.Equal("SL nhập kho của P-TEST (11) vượt SL còn phải nhập theo phiếu đặt PDN000001 (10). Muốn nhận thêm, vui lòng sửa phiếu đặt trước.", r.Error);
+        AssertNothingPosted(db);
+        Assert.Empty(db.DtlGoodsReceiptItems.AsNoTracking());
+        Assert.Equal(0m, TestData.StockOf(db, TestData.K001));
 
-        // Phiếu đặt hiển thị tiền theo SL đã nhập: 11 × 6.000 = 66.000 (giá trị đặt lưu trong DB vẫn 60.000)
         var po = await new PurchaseOrderQueryHandler(db, u).Handle(new GetPurchaseOrderByIdQuery(poId), CancellationToken.None);
         Assert.True(po.IsSuccess, po.Error);
-        Assert.Equal("COMPLETED", po.Value!.Status);
-        Assert.Equal(66_000m, Assert.Single(po.Value.Items).LineTotal);
-        Assert.Equal(66_000m, po.Value.TotalAmount);
+        Assert.Equal("ORDERED", po.Value!.Status);
+        Assert.Equal(60_000m, Assert.Single(po.Value.Items).LineTotal);
+        Assert.Equal(60_000m, po.Value.TotalAmount);
     }
 
     [Fact(DisplayName = "CreatePurchase/UTCID29 – đối tác là khách hàng: phải bị từ chối")]
