@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Orders.Commands;
 using StockFlow.Application.Features.Orders.DTOs;
 using StockFlow.Application.Features.SalesBookings.Common;
@@ -138,6 +139,43 @@ public class CreatePosOrderTests
         Assert.Contains("Số lượng sản phẩm phải lớn hơn 0 (POS-005, POS-006).", result.Errors.Select(e => e.ErrorMessage));
     }
 
+    // POS-008: mốc cũ của workbook là 100.000, đã gom về mốc chung MoneyValidationConstants.MaxQuantity
+    // (10^12) ngày 11/12/2026 cho bằng trần ô nhập số lượng ở màn POS. Cần cập nhật lại sheet CreatePosOrder.
+    [Fact(DisplayName = "CreatePosOrder/UTCID05a – số lượng 1.000.000.000.001 (validator, POS-008)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreatePosOrder/UTCID05a")]
+    [Trait("Type", "A")]
+    public void UTCID05a_QuantityAboveLimit_ValidatorRejects()
+    {
+        // Arrange – đơn giá 1 đ để tổng tiền không chạm mốc tổng (10^24), ca này chỉ kiểm mốc số lượng
+        var request = Sale(SalesData.KhHm01, MoneyValidationConstants.MaxQuantity + 1, "CASH", 0);
+        request.Items[0].UnitPrice = 1m;
+
+        // Act
+        var result = new CreatePosOrderCommandValidator().Validate(new CreatePosOrderCommand(request));
+
+        // Assert
+        Assert.False(result.IsValid);
+        Assert.Contains("Số lượng sản phẩm vượt quá giới hạn 1.000.000.000.000 (POS-008).", result.Errors.Select(e => e.ErrorMessage));
+    }
+
+    [Fact(DisplayName = "CreatePosOrder/UTCID05b – số lượng đúng bằng 1.000.000.000.000 (validator, ca biên)")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreatePosOrder/UTCID05b")]
+    [Trait("Type", "B")]
+    public void UTCID05b_QuantityAtLimit_ValidatorAccepts()
+    {
+        // Arrange
+        var request = Sale(SalesData.KhHm01, MoneyValidationConstants.MaxQuantity, "CASH", 0);
+        request.Items[0].UnitPrice = 1m;
+
+        // Act
+        var result = new CreatePosOrderCommandValidator().Validate(new CreatePosOrderCommand(request));
+
+        // Assert – đúng bằng mốc thì không có lỗi số lượng
+        Assert.DoesNotContain(result.Errors.Select(e => e.ErrorMessage), m => m.Contains("Số lượng sản phẩm vượt quá giới hạn"));
+    }
+
     [Fact(DisplayName = "CreatePosOrder/UTCID06 – khách lẻ ghi nợ 50%")]
     [Trait("Function", Function)]
     [Trait("UTCID", "CreatePosOrder/UTCID06")]
@@ -174,8 +212,56 @@ public class CreatePosOrderTests
         // Assert – workbook ghi tắt phần giữa bằng "..."
         Assert.False(result.IsSuccess);
         Assert.StartsWith("Khoản nợ 300.000 đ vượt quá hạn mức tín dụng còn lại", result.Error);
-        Assert.EndsWith("(CUS-009).", result.Error);
+        // Từ 13/12/2026 câu chặn có thêm hậu tố máy đọc " [[minLimit=...]]" (CreditLimitMeta) để màn gửi
+        // yêu cầu duyệt dùng lại đúng con số server tính; apiClient bóc hậu tố này ra khỏi câu hiển thị.
+        Assert.Contains("(CUS-009).", result.Error);
+        Assert.EndsWith(CreditLimitMeta.Tag(10_200_000m), result.Error);   // 9.900.000 nợ cũ + 300.000 nợ mới
         Assert.Equal(9_900_000m, (await db.MstBusinessPartners.AsNoTracking().SingleAsync(p => p.PartnerId == SalesData.KhHm01)).CurrentDebt);
+    }
+
+    [Fact(DisplayName = "CreatePosOrder/UTCID07a – nợ 10.000.000 bằng hạn mức: chặn CUS-008 kèm hạn mức tối thiểu 10.300.000")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreatePosOrder/UTCID07a")]
+    [Trait("Type", "A")]
+    public async Task UTCID07a_LimitUsedUp_ReturnsErrorWithMinLimitTag()
+    {
+        // Arrange – dư nợ đúng bằng hạn mức → nhánh CUS-008
+        using var _ = new VietnameseCulture();
+        var (db, handler) = Arrange(currentDebt: 10_000_000m);
+
+        // Act
+        var result = await handler.Handle(new CreatePosOrderCommand(Sale(SalesData.KhHm01, 3, "DEBT", 0)), CancellationToken.None);
+
+        // Assert
+        Assert.False(result.IsSuccess);
+        Assert.Contains("(CUS-008).", result.Error);
+        Assert.EndsWith(CreditLimitMeta.Tag(10_300_000m), result.Error);
+        Assert.Equal(10_000_000m, (await db.MstBusinessPartners.AsNoTracking().SingleAsync(p => p.PartnerId == SalesData.KhHm01)).CurrentDebt);
+    }
+
+    /// <summary>
+    /// Ca gốc của lỗi 13/12/2026: frontend tính hạn mức tối thiểu bằng kiểu số thực của JS nên ở mức lớn
+    /// bị sai (duyệt xong vẫn bị chặn). Dùng dư nợ 2^53 + 1 – con số KHÔNG biểu diễn được bằng double –
+    /// để chứng minh hậu tố do server tính là decimal chính xác tuyệt đối, không đi qua phép tính số thực.
+    /// </summary>
+    [Fact(DisplayName = "CreatePosOrder/UTCID07b – dư nợ 9.007.199.254.740.993 (2^53+1): hạn mức tối thiểu trong câu chặn chính xác từng đồng")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreatePosOrder/UTCID07b")]
+    [Trait("Type", "B")]
+    public async Task UTCID07b_HugeDebt_MinLimitTagIsExact()
+    {
+        // Arrange
+        using var _ = new VietnameseCulture();
+        const decimal hugeDebt = 9_007_199_254_740_993m;   // 2^53 + 1
+        var (db, handler) = Arrange(creditLimit: hugeDebt, currentDebt: hugeDebt);
+
+        // Act – ghi nợ thêm 300.000
+        var result = await handler.Handle(new CreatePosOrderCommand(Sale(SalesData.KhHm01, 3, "DEBT", 0)), CancellationToken.None);
+
+        // Assert – 9.007.199.254.740.993 + 300.000 = 9.007.199.255.040.993 (qua double sẽ ra ...992, lệch 1 đồng)
+        Assert.False(result.IsSuccess);
+        Assert.EndsWith(" [[minLimit=9007199255040993]]", result.Error);
+        Assert.Equal(9_007_199_255_040_993m, CreditLimitMeta.Parse("9007199255040993"));
     }
 
     [Fact(DisplayName = "CreatePosOrder/UTCID08 – người dùng chỉ có quyền K002, bán từ K001")]

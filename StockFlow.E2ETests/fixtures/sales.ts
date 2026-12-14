@@ -15,7 +15,13 @@ export interface CustomerDto {
   currentDebt: number;
 }
 
-/** Số điện thoại duy nhất theo hậu tố test (10 số, bắt đầu 09) */
+/**
+ * Số điện thoại duy nhất theo hậu tố test (10 số, bắt đầu 09).
+ *
+ * LƯU Ý: chữ cái trong `uid` bị bỏ, nên `${uid}a` và `${uid}b` cho RA CÙNG MỘT SỐ. Từ 12/12/2026 một số
+ * điện thoại chỉ thuộc về một khách hàng (VR-05b), nên khi một test tạo nhiều đối tác thì phải truyền
+ * `salt` khác nhau, không chỉ đổi hậu tố chữ.
+ */
 export function phoneFrom(uid: string, salt = 0): string {
   const digits = `${uid.replace(/\D/g, '')}${salt}`;
   return `09${digits.slice(-8).padStart(8, '0')}`;
@@ -128,11 +134,26 @@ export interface CreditRequestDto {
   status: string;
 }
 
+/**
+ * Gửi yêu cầu duyệt vượt hạn mức.
+ * `minLimitFromBlock`: chuỗi hạn mức tối thiểu do server đính vào câu chặn của POS (xem {@link minLimitFromBlockMessage}).
+ * Từ 13/12/2026 đây mới là mốc chuẩn để kiểm BR-12; `expectedNewDebt` chỉ còn để hiển thị cho người duyệt
+ * (nhưng validator vẫn bắt buộc > 0 nên không bỏ được khỏi body).
+ */
 export async function createCreditRequest(
   api: ApiSession,
-  opts: { partnerId: number; expectedNewDebt: number; requestedLimit?: number; reason: string }
+  opts: { partnerId: number; expectedNewDebt: number; requestedLimit?: number; reason: string; minLimitFromBlock?: string }
 ): Promise<CreditRequestDto> {
   return api.post<CreditRequestDto>('/api/credit-requests', opts);
+}
+
+/**
+ * Bóc " [[minLimit=...]]" khỏi câu chặn hạn mức của POS, giữ nguyên dạng chuỗi như apiClient của frontend.
+ * Trả null nếu câu không có đoạn này. Con số đi ra từ cột numeric(18,2) nên có phần thập phân ("11000000.00").
+ */
+export function minLimitFromBlockMessage(message: string): string | null {
+  const match = /\[\[minLimit=([^\]]+)\]\]/.exec(message);
+  return match ? match[1] : null;
 }
 
 export interface RoleFeatures {

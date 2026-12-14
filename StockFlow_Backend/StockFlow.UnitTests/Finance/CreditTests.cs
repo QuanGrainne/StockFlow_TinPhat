@@ -58,8 +58,8 @@ public class CreateCreditRequestTests
     private const string Function = "CreateCreditRequest";
 
     private static CreateCreditRequestRequest Req(int partnerId = SalesData.KhHm01, decimal expected = 2_000_000, decimal? requested = 12_000_000,
-        string reason = "Khách quen") =>
-        new() { PartnerId = partnerId, ExpectedNewDebt = expected, RequestedLimit = requested, Reason = reason };
+        string reason = "Khách quen", string? minLimit = null) =>
+        new() { PartnerId = partnerId, ExpectedNewDebt = expected, RequestedLimit = requested, Reason = reason, MinLimitFromBlock = minLimit };
 
     private static async Task<(TestStockFlowDbContext Db, Result<CreditRequestActionResultDto> R)> Run(CreateCreditRequestRequest req)
     {
@@ -122,6 +122,61 @@ public class CreateCreditRequestTests
     public Task UTCID06_InactiveCustomer_ReturnsError() =>
         AssertRejected(Req(partnerId: CreditData.Inactive, expected: 1_000_000, requested: null),
             "Khách hàng đang ngừng hoạt động, không thể gửi yêu cầu (CUS-003).");
+
+    // ───── Ca bổ sung 13/12/2026: mốc BR-12 lấy theo con số SERVER tính lúc chặn hóa đơn (CreditLimitMeta),
+    // thay cho số frontend tự tính bằng kiểu số thực. Chưa có trong workbook Report 5.1. ─────
+
+    [Fact(DisplayName = "CreateCreditRequest/UTCID07 – có hạn mức tối thiểu từ POS: dùng số đó làm mốc BR-12 và hạn mức đề xuất")]
+    [Trait("Function", Function)][Trait("UTCID", "CreateCreditRequest/UTCID07")][Trait("Type", "N")]
+    public async Task UTCID07_MinLimitFromBlock_WinsOverFrontendNumber()
+    {
+        using var _ = new VietnameseCulture();   // Parse dùng InvariantCulture → culture vi-VN không được làm lệch
+
+        // ExpectedNewDebt = 1 đ (số frontend tính sai, theo công thức cũ là 9.000.001 ≤ hạn mức → "chưa vượt"),
+        // nhưng server đã chốt mốc 10.000.000,01. Không dùng 0 vì validator bắt "Nợ mới dự kiến phải lớn hơn 0."
+        var (db, r) = await Run(Req(expected: 1, requested: null, minLimit: "10000000.01"));
+
+        Assert.True(r.IsSuccess, r.Error);
+        var saved = await db.TrxCreditLimitRequests.AsNoTracking().SingleAsync();
+        Assert.Equal(10_000_000.01m, saved.RequestedLimit);
+        Assert.Equal(10_000_000m, saved.CurrentLimit);
+    }
+
+    [Fact(DisplayName = "CreateCreditRequest/UTCID08 – hạn mức tối thiểu từ POS chưa vượt hạn mức: từ chối dù số frontend nói đã vượt")]
+    [Trait("Function", Function)][Trait("UTCID", "CreateCreditRequest/UTCID08")][Trait("Type", "A")]
+    public Task UTCID08_MinLimitBelowLimit_ReturnsError() =>
+        // Số frontend (9.000.000 nợ + 2.000.000) = 11.000.000 > hạn mức 10.000.000 → công thức cũ sẽ cho qua.
+        // Con số server (9.500.000) mới là mốc chuẩn → chưa vượt, không cần gửi yêu cầu.
+        AssertRejected(Req(expected: 2_000_000, requested: null, minLimit: "9500000"),
+            "Khoản nợ dự kiến chưa vượt hạn mức tín dụng của khách hàng, không cần gửi yêu cầu duyệt (BR-12).");
+
+    [Theory(DisplayName = "CreateCreditRequest/UTCID09 – chuỗi hạn mức không đọc được: rơi về công thức cũ, không nổ")]
+    [Trait("Function", Function)][Trait("UTCID", "CreateCreditRequest/UTCID09")][Trait("Type", "B")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("10.000.000,01")]     // kiểu Việt: Parse không nhận
+    public async Task UTCID09_UnparsableMinLimit_FallsBackToFrontendNumber(string? minLimit)
+    {
+        // Fallback = dư nợ 9.000.000 + nợ mới 2.000.000 = 11.000.000 > hạn mức 10.000.000 → vẫn gửi được
+        var (db, r) = await Run(Req(expected: 2_000_000, requested: null, minLimit: minLimit));
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(11_000_000m, (await db.TrxCreditLimitRequests.AsNoTracking().SingleAsync()).RequestedLimit);
+    }
+
+    [Fact(DisplayName = "CreateCreditRequest/UTCID10 – hạn mức đề xuất thấp hơn mốc server: bị từ chối theo mốc server")]
+    [Trait("Function", Function)][Trait("UTCID", "CreateCreditRequest/UTCID10")][Trait("Type", "A")]
+    public async Task UTCID10_RequestedBelowServerMinimum_ReturnsError()
+    {
+        using var _ = new VietnameseCulture();
+
+        var (db, r) = await Run(Req(expected: 1, requested: 11_000_000, minLimit: "12000000"));
+
+        Assert.False(r.IsSuccess);
+        Assert.Contains("12.000.000", r.Error);
+        Assert.Empty(db.TrxCreditLimitRequests.AsNoTracking());
+    }
 }
 
 /// <summary>
