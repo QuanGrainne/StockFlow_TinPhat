@@ -604,7 +604,11 @@ test.describe(SHEET, () => {
     const cp = new CustomersAdminPage(page);
     await cp.goto();
     await cp.openCreate();
-    await cp.fill({ name, phone: spaced });
+    await cp.fill({ name });
+    // Ô giới hạn 11 ký tự và loại dấu cách sau mỗi phím. fill() sẽ cắt mất số cuối.
+    const phone = fieldAfter(cp.form, 'Điện thoại 1');
+    await phone.pressSequentially(spaced);
+    await expect(phone).toHaveValue(plain);
 
     const res = await cp.save();
 

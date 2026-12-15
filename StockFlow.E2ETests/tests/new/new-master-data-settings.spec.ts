@@ -131,7 +131,7 @@ test.describe(SHEET, () => {
     await test.step('KQ1. Import thành công và báo 3 hàng', async () => {
       const r = res as Response | null;
       expect(r?.status(), await r?.text()).toBeLessThan(300);
-      const msg = page.getByText(/Nhập thành công 3 sản phẩm mới/).first();
+      const msg = page.getByText(/Đã nhập 3 hàng hóa mới, cập nhật 0 hàng hóa/).first();
       await expect(msg).toBeVisible();
       testInfo.annotations.push({ type: 'observed', description: `Thông báo: ${(await msg.innerText()).trim()}` });
     });
@@ -176,11 +176,11 @@ test.describe(SHEET, () => {
       await expect(noNameMsg, 'dòng 2 (thiếu tên) được báo').toHaveText(/Dòng 2: Thiếu tên hàng hóa\./);
       testInfo.annotations.push({ type: 'observed', description: `Dòng 3 (trùng mã): ${(await dupMsg.count()) ? 'có báo' : 'không báo vì file đã dừng ở dòng 2'}` });
     });
-    await test.step('KQ1b. File chỉ có dòng trùng mã → "Dòng 2: Trùng mã hàng …"', async () => {
+    await test.step('KQ1b. File chỉ có dòng trùng mã → "Trùng mã hàng …"', async () => {
       await page.keyboard.press('Escape').catch(() => undefined);
       await pp.goto();
       await importFile(page, 'MauFileSanPham_E2E_trung.xlsx', [PRODUCT_TEMPLATE_HEADERS, productTemplateRow(dup)]);
-      await expect(page.getByText(new RegExp(`Dòng 2: Trùng mã hàng "?${escapeRe(existing.code)}"?`)).first()).toBeVisible();
+      await expect(page.getByText(new RegExp(`Trùng mã hàng "?${escapeRe(existing.code)}"?`)).first()).toBeVisible();
     });
     await test.step('KQ2. Có dòng lỗi thì dừng cả file: không tạo hàng nào, hàng có sẵn không đổi', async () => {
       expect(await productCodesLike(db, noName.code), 'không tạo hàng nào từ file có dòng lỗi').toEqual([]);

@@ -139,16 +139,17 @@ export class ReceiptFormPage {
   constructor(readonly page: Page) {}
 
   line(code: string): Locator {
-    return lineOf(this.page, code, 'Xóa hàng hóa khỏi phiếu');
+    // Dòng nhập từ phiếu đặt không có nút xóa. Mã hàng nằm trực tiếp trong dòng.
+    return this.page.getByTitle(code, { exact: true }).locator('..');
   }
 
-  /** Ô dòng: [Ghi chú, SL nhận, SL lỗi, Đơn giá] */
+  /** SL giao gồm cả hàng lỗi. */
   received(code: string): Locator {
-    return this.line(code).getByRole('textbox').nth(1);
+    return this.line(code).getByRole('textbox', { name: /^Số lượng nhà cung cấp giao tới/ });
   }
 
   defect(code: string): Locator {
-    return this.line(code).getByRole('textbox', { name: /^SL lỗi/ });
+    return this.line(code).getByRole('textbox', { name: /^Hàng lỗi trả lại NCC/ });
   }
 
   /** Ô Đơn giá của dòng (ô thứ 4: Ghi chú, SL nhận, SL lỗi, Đơn giá) */

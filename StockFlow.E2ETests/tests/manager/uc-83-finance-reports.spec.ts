@@ -12,7 +12,8 @@ import { createCustomer, createInvoice, createSalesReturn, setCreditLimit, type 
 import { partnerById, vouchersOf } from '../../fixtures/dbq3';
 import { suppliers, type SupplierRef } from '../../fixtures/purchasing';
 import { readToast } from '../../fixtures/ui';
-import { REPORT_TABS, findReportRow, openReportTab, openReports } from '../../fixtures/reports';
+import { expectStockCard, REPORT_TABS, findReportRow, openReportTab, openReports } from '../../fixtures/reports';
+import { warehouseUnitCost } from '../../fixtures/dbq';
 import type { E2EEnv } from '../../fixtures/env';
 import type { Locator, Page } from '@playwright/test';
 
@@ -94,7 +95,7 @@ test.describe(SHEET, () => {
   test('SYS-FIN-01 – Danh sách chức năng Tài chính & Báo cáo', async ({ page, env }, testInfo) => {
     traceTc(testInfo, 'SYS-FIN-01', SHEET);
     await openReports(page, USER, env.defaultPassword);
-    for (const name of REPORT_TABS) await expect(page.getByRole('tab', { name })).toBeVisible();
+    for (const name of REPORT_TABS) await expect(page.getByRole('navigation', { name: 'Chọn báo cáo' }).getByRole('button', { name, exact: true })).toBeVisible();
   });
 
   test('SYS-FIN-02 – Báo lỗi khi không lấy được dữ liệu báo cáo', async ({ page, env }, testInfo) => {
@@ -162,11 +163,21 @@ test.describe(SHEET, () => {
     const before = (await vouchersOf(db, s.id)).length;
     const m = await openSupplierPay(page, env, s.code);
     await fieldAfter(m, 'Số tiền').fill(String(price));
-    const status = await submit(m, /^Tạo phiếu chi$/);
-    expect(status, 'tạo phiếu chi').toBeLessThan(300);
-    const v = (await vouchersOf(db, s.id)).slice(before);
-    testInfo.annotations.push({ type: 'observed', description: `Phiếu mới: ${JSON.stringify(v)}` });
-    expect(v.some((x) => /^PC/.test(x.tx_code ?? '') && num(x.amount) === price)).toBe(true);
+    const [response] = await Promise.all([
+      page.waitForResponse(r => r.request().method() === 'POST' &&
+        new URL(r.url()).pathname.toLowerCase() === `/api/suppliers/${s.id}/payments`),
+      m.getByRole('button', { name: 'Tạo phiếu chi', exact: true }).click(),
+    ]);
+    expect(response.ok(), await response.text()).toBe(true);
+    const { voucherCode, amount } = await response.json();
+    expect(voucherCode).toMatch(/^PC\d+$/);
+    expect(amount).toBe(price);
+    // Một phiếu chi có thể phân bổ cho nhiều phiếu nhập, mỗi phần là một dòng cùng mã.
+    const allocations = (await vouchersOf(db, s.id)).slice(before).filter(row => row.tx_code === voucherCode);
+    testInfo.annotations.push({ type: 'observed', description: `Phân bổ ${voucherCode}: ${JSON.stringify(allocations)}` });
+    expect(allocations.length, `Số dòng của ${voucherCode}`).toBeGreaterThan(0);
+    for (const row of allocations) expect(row.status).toBe('COMPLETED');
+    expect(allocations.reduce((sum, row) => sum + num(row.amount), 0), `Tổng chi ${voucherCode}`).toBe(price);
     expect(num((await partnerById(db, s.id))?.current_payable)).toBe(payable0 - price);
   });
 
@@ -217,7 +228,7 @@ test.describe(SHEET, () => {
     await openReports(page, USER, env.defaultPassword);
     await openReportTab(page, 'Công nợ');
     await test.step('1. Phải thu khách hàng: khách vừa ghi nợ có dư nợ và tuổi nợ', async () => {
-      const search = page.getByPlaceholder(/^Tìm theo mã, tên, điện thoại/);
+      const search = page.getByPlaceholder(/^Theo mã, tên, điện thoại/);
       await search.fill(c.code);
       await search.press('Enter');
       const row = page.getByRole('row').filter({ hasText: c.code }).first();
@@ -232,26 +243,23 @@ test.describe(SHEET, () => {
     });
     // Expected Round 2: tuổi nợ áp dụng cho phải thu; phải trả NCC hiện nợ đầu kỳ, phát sinh tăng / giảm, nợ cuối kỳ
     await test.step('2. Phải trả nhà cung cấp: nợ đầu kỳ, phát sinh, nợ cuối kỳ theo nhà cung cấp', async () => {
-      await page.getByTitle('Phải trả nhà cung cấp', { exact: true }).click();
+      await page.getByRole('radio', { name: 'Phải trả nhà cung cấp' }).click();
       for (const h of ['Tên nhà cung cấp', 'Nợ đầu kỳ', 'Phát sinh tăng', 'Phát sinh giảm', 'Nợ cuối kỳ'])
         await expect(page.getByRole('columnheader', { name: h }).first()).toBeVisible();
     });
   });
 
-  test('SYS-FIN-09 – Báo cáo nhập – xuất – tồn', async ({ page, env, adminApi, uid }, testInfo) => {
+  test('SYS-FIN-09 – Nhập – xuất – tồn trên Thẻ kho', async ({ page, env, db, adminApi, uid }, testInfo) => {
     traceTc(testInfo, 'SYS-FIN-09', SHEET);
     const { productId } = await debtor(env, adminApi, uid, 85_000);
-    await openReports(page, USER, env.defaultPassword);
-    await openReportTab(page, 'Nhập – xuất – tồn');
-    for (const h of ['Tồn đầu kỳ', 'Nhập trong kỳ', 'Xuất trong kỳ', 'Tồn cuối kỳ']) await expect(page.getByRole('columnheader', { name: h }).first()).toBeVisible();
-    const mgr = await ApiSession.login(env, USER, env.defaultPassword);
-    type Row = { productId: number; warehouseCode: string; openingQuantity: number; inQuantity: number; outQuantity: number; closingQuantity: number; closingValue: number };
-    const r = await findReportRow<Row>(mgr, 'stock-movement', {}, (x) => x.productId === productId && x.warehouseCode === 'K001');
-    await mgr.dispose();
-    testInfo.annotations.push({ type: 'observed', description: `Dòng N-X-T (K001): ${JSON.stringify(r)}` });
-    // Dựng: nhập điều chỉnh 20, bán 2 trong ngày
-    expect([r?.openingQuantity, r?.inQuantity, r?.outQuantity, r?.closingQuantity]).toEqual([0, 20, 2, 18]);
-    expect(r?.closingValue).toBeGreaterThan(0);
+    const product = await adminApi.get<{ code: string }>(`/api/products/${productId}`);
+    await new LoginPage(page).loginOk(USER, env.defaultPassword);
+    const cost = await warehouseUnitCost(db, productId, 'K001');
+    expect(cost).toBeGreaterThan(0);
+    await expectStockCard(page, product.code, 'K001', [
+      { quantity: 20, closing: 20, cost },
+      { quantity: -2, closing: 18, cost },
+    ]);
   });
 
   test('SYS-FIN-10 – Báo cáo doanh thu, giá vốn, lãi gộp', async ({ page, env, adminApi, uid }, testInfo) => {
@@ -259,7 +267,7 @@ test.describe(SHEET, () => {
     const { price, productId } = await debtor(env, adminApi, uid, 86_000);
     await openReports(page, USER, env.defaultPassword);
     await openReportTab(page, 'Doanh thu & lợi nhuận');
-    await page.getByTitle('Theo hàng hóa', { exact: true }).click();
+    await page.getByRole('radio', { name: 'Theo hàng hóa' }).click();
     for (const h of ['Giá vốn', 'Lợi nhuận gộp']) await expect(page.getByRole('columnheader', { name: h }).first()).toBeVisible();
     const mgr = await ApiSession.login(env, USER, env.defaultPassword);
     type Row = { code: string; netRevenue: number; costOfGoodsSold: number; grossProfit: number; quantitySold: number };

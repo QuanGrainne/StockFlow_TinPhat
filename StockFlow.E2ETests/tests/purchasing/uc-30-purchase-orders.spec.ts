@@ -67,7 +67,7 @@ test.describe(SHEET, () => {
     });
     await test.step('2. Mở phiếu: chi tiết hiện SL đặt 10 và SL đã nhập 4', async () => {
       const panel = await list.open(partial.code);
-      await expect(panel.getByText('Đã nhập / Đã đặt')).toBeVisible();
+      await expect(panel.getByText('Đã nhập kho / Đã đặt')).toBeVisible();
       await expect(panel).toContainText('4 / 10');
       const item = panel.getByRole('row').filter({ has: page.getByRole('cell', { name: p.code, exact: true }) });
       // Cột: Mã hàng, Tên hàng, SL đặt, SL đã nhập, ...

@@ -168,9 +168,11 @@ test.describe(SHEET, () => {
       await new LoginPage(page).loginOk(u.username, env.defaultPassword);
       const list = new TransferListPage(page);
       await list.goto();
+      await expect(list.row(moving.code).first()).toBeVisible();
       const visible = await list.row(draft.code).count();
       let observed = '(không thấy phiếu trong danh sách)';
       let opened = false;
+      let expectedError = msgIssue;
       if (visible) {
         await list.row(draft.code).first().click();
         const open = page.getByRole('button', { name: 'Mở phiếu', exact: true });
@@ -185,11 +187,15 @@ test.describe(SHEET, () => {
             page.waitForResponse((r) => r.request().method() !== 'GET' && /\/api\/transfers\/\d+(\/complete)?$/.test(new URL(r.url()).pathname)),
             page.getByRole('button', { name: 'Đồng ý tiếp tục' }).click(),
           ]);
+          // Hoàn thành phiếu tạm có thể bị chặn ngay ở bước lưu chỉnh sửa (PUT).
+          if (res.request().method() === 'PUT') expectedError = 'Bạn không có quyền sửa phiếu chuyển hàng của kho xuất này.';
+          expect(res.status()).toBe(400);
+          expect((await res.json()).message).toBe(expectedError);
           observed = `${res.request().method()} ${new URL(res.url()).pathname} → HTTP ${res.status()} ${(await res.text()).slice(0, 160)}`;
         } else observed = '(dòng phiếu không có nút Mở phiếu)';
       }
       testInfo.annotations.push({ type: 'observed', description: `${u.username}: ${observed}` });
-      if (opened) await expect.soft(page.getByText(msgIssue)).toBeVisible();
+      if (opened) await expect.soft(page.getByText(expectedError)).toBeVisible();
       else {
         const api = await ApiSession.login(env, u.username, env.defaultPassword);
         const be = await backendError(() => api.post(`/api/transfers/${draft.id}/complete`));

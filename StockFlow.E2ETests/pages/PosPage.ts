@@ -53,8 +53,8 @@ export class PosPage {
   cartLine(code: string): Locator {
     return this.page
       .locator('div')
-      .filter({ hasText: code })
-      .filter({ has: this.page.getByRole('button', { name: 'Xóa hàng' }) })
+      .filter({ has: this.page.getByText(code, { exact: true }) })
+      .filter({ has: this.page.getByRole('textbox') })
       .last();
   }
 
@@ -135,10 +135,16 @@ export class PosPage {
     await this.paidInput().press('Tab');
   }
 
+  async confirmPayment(): Promise<void> {
+    await this.page.getByRole('dialog', { name: 'Xác nhận thanh toán' })
+      .getByRole('button', { name: 'Thanh toán', exact: true }).click();
+  }
+
   async pay(): Promise<Response> {
+    await this.payButton.click();
     const [res] = await Promise.all([
       this.page.waitForResponse((r) => r.url().endsWith('/api/orders/pos') && r.request().method() === 'POST'),
-      this.payButton.click(),
+      this.confirmPayment(),
     ]);
     return res;
   }
@@ -147,6 +153,8 @@ export class PosPage {
   async tryPay(timeout = 5_000): Promise<Response | null> {
     const resp = this.page.waitForResponse((r) => r.url().endsWith('/api/orders/pos') && r.request().method() === 'POST', { timeout }).catch(() => null);
     await this.payButton.click();
+    // Nếu dữ liệu không hợp lệ, POS báo lỗi trước khi mở hộp xác nhận.
+    if (await this.page.getByRole('dialog', { name: 'Xác nhận thanh toán' }).isVisible()) await this.confirmPayment();
     return resp;
   }
 
@@ -156,6 +164,10 @@ export class PosPage {
       .waitForResponse((r) => /\/api\/sales-bookings(\/\d+)?$/.test(new URL(r.url()).pathname) && ['POST', 'PUT'].includes(r.request().method()), { timeout })
       .catch(() => null);
     await this.bookingButton.click();
+    const dialog = this.page.getByRole('dialog', { name: /^(Xác nhận đặt hàng|Lưu đơn đặt hàng |Lưu thay đổi đơn đặt )/ });
+    if (await dialog.isVisible()) {
+      await dialog.getByRole('button', { name: /^(Đặt hàng|Lưu đơn|Lưu đơn đặt|Vẫn lưu đơn đặt)$/ }).click();
+    }
     return resp;
   }
 }

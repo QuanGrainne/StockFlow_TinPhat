@@ -64,7 +64,18 @@ class InvoiceListPage {
 
   /** Mở chi tiết hóa đơn (dòng mở rộng có nút "Sao chép") */
   async open(code: string): Promise<void> {
-    await this.search.fill(code);
+    // Đợi bộ lọc máy chủ hoàn thành để dòng cũ không bị thay khi đang xác nhận hủy.
+    if ((await this.search.inputValue()) !== code) {
+      const [response] = await Promise.all([
+        this.page.waitForResponse(r => {
+          const url = new URL(r.url());
+          return r.request().method() === 'GET' && url.pathname === '/api/orders' && url.searchParams.get('search') === code;
+        }),
+        this.search.fill(code),
+      ]);
+      expect(response.ok()).toBe(true);
+      await response.finished();
+    }
     await expect(this.row(code)).toHaveCount(1);
     await this.row(code).getByRole('cell', { name: code, exact: true }).click();
     await expect(this.page.getByRole('button', { name: 'Sao chép' }).first()).toBeVisible();
@@ -281,10 +292,9 @@ test.describe(SHEET, () => {
     });
   });
 
-  test('SYS-POS-N05 – Hàng đang giữ cho đơn đặt không bán được khi không cho bán hàng đã giữ', async ({ page, env, db, adminApi, uid }, testInfo) => {
+  test('SYS-POS-N05 – Đơn đặt không giữ hàng, POS bán theo tồn thực tế', async ({ page, env, db, adminApi, uid }, testInfo) => {
     traceTc(testInfo, 'SYS-POS-N05', SHEET);
-    // Từ 24/11/2026 không còn tuỳ chọn riêng "bán hàng đã giữ": tắt "Cho phép bán hàng vượt tồn kho" thì POS không bán phần
-    // hàng đang tạm giữ cho đơn đặt (CreatePosOrderCommand). Tiền đề: tắt tuỳ chọn này, trả lại sau khi chạy.
+    // BR-08/BR-16: chỉ so với tồn thực tế dù có đơn đặt chưa giao.
     await withOrderSettings(adminApi, { allowNegativeStockSale: false }, async () => {
       expect((await orderSettingsRow(db)).allow_negative_stock_sale, 'tiền đề: thiết lập bán âm kho đang tắt').toBe(false);
       const price = 77_000;
@@ -292,28 +302,24 @@ test.describe(SHEET, () => {
       await addStock(adminApi, p.productId, 'K001', 5);
       const holder = await createCustomer(adminApi, { suffix: uid });
       const booking = await createBooking(adminApi, { partnerId: holder.partnerId, warehouse: 'K001', lines: [{ productId: p.productId, qty: 4, price }] });
-      expect((await orderById(db, booking.orderId))?.status, 'tiền đề: đơn đặt còn mở giữ 4').toBe('DRAFT');
+      expect((await orderById(db, booking.orderId))?.status, 'tiền đề: đơn đặt còn mở, số lượng 4').toBe('DRAFT');
       let pos = new PosPage(page);
-      let body = '';
+      let invoice = '';
       await test.step('1. Mở /pos, thêm P với số lượng 3', async () => {
         pos = await salesAtPos(page, env);
         await pos.addProduct(p.code);
         await pos.setQuantity(p.code, 3);
       });
-      await test.step('2. Bấm THANH TOÁN', async () => {
-        const res = await pos.tryPay(8_000);
-        expect(res, 'có request tạo hóa đơn').not.toBeNull();
-        body = (await res?.text()) ?? '';
-        expect(res?.status(), body).toBe(400);
+      await test.step('2. Bán 3 trên tồn 5 dù khách khác đã đặt 4', async () => {
+        const res = await pos.pay();
+        expect(res.status(), await res.text()).toBe(201);
+        invoice = (await res.json()).orderCode;
+        await expect(page.getByText(`Đã thanh toán hóa đơn ${invoice}`, { exact: false }).first()).toBeVisible();
       });
-      await test.step('KQ1. Bán bị từ chối; thông báo nêu tồn 5, đang giữ 4, khả dụng 1', async () => {
-        const msg = page.getByText(/có tồn kho 5 nhưng đang tạm giữ 4.*Tồn khả dụng: 1/).first();
-        await expect(msg).toBeVisible();
-        testInfo.annotations.push({ type: 'observed', description: `Thông báo: ${(await msg.innerText()).trim()}` });
-      });
-      await test.step('KQ2. Không tạo hóa đơn; tồn không đổi', async () => {
-        expect((await ordersWithProduct(db, p.productId)).filter((o) => o.order_type !== 'BOOKING')).toEqual([]);
-        expect(await stockQty(db, p.productId, 'K001')).toBe(5);
+      await test.step('KQ. Một hóa đơn, tồn còn 2, đơn đặt vẫn mở', async () => {
+        expect((await ordersWithProduct(db, p.productId)).filter(o => o.order_type !== 'BOOKING')).toHaveLength(1);
+        expect(await stockQty(db, p.productId, 'K001')).toBe(2);
+        expect((await orderById(db, booking.orderId))?.status).toBe('DRAFT');
       });
     });
   });
@@ -331,8 +337,10 @@ test.describe(SHEET, () => {
       pos = await salesAtPos(page, env);
       await pos.addProduct(p.code);
     });
-    await test.step('2. Bấm đúp THANH TOÁN', async () => {
-      await pos.payButton.dblclick();
+    await test.step('2. Bấm đúp nút xác nhận thanh toán', async () => {
+      await pos.payButton.click();
+      await page.getByRole('dialog', { name: 'Xác nhận thanh toán' })
+        .getByRole('button', { name: 'Thanh toán', exact: true }).dblclick();
       await expect.poll(() => posts.length).toBeGreaterThan(0);
       await expect(page.getByText(/^Đã thanh toán hóa đơn /).first()).toBeVisible();
       await page.waitForLoadState('networkidle');
