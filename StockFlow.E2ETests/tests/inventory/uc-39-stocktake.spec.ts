@@ -98,9 +98,10 @@ test.describe(SHEET, () => {
         // Tiêu đề hộp "Xuất NVL sản xuất · <mã lệnh>" (menu bên cũng có mục cùng tên nhưng ẩn)
         await expect(page.getByText(`· ${order.orderCode}`).first()).toBeVisible();
         await page.getByPlaceholder('0', { exact: true }).filter({ visible: true }).first().fill('1');
+        await page.getByRole('button', { name: 'Xác nhận xuất kho', exact: true }).click();
         const [res] = await Promise.all([
           page.waitForResponse((r) => r.request().method() === 'POST' && /\/api\/production\/material-issues$/.test(new URL(r.url()).pathname)),
-          page.getByRole('button', { name: 'Xác nhận xuất kho', exact: true }).click(),
+          page.getByRole('dialog', { name: /^Xuất NVL cho lệnh/ }).getByRole('button', { name: 'Xuất kho', exact: true }).click(),
         ]);
         results.materialIssue = res.status() >= 400 && (await guardShown(page));
         record(testInfo, 'Xuất NVL', results.materialIssue, `HTTP ${res.status()}`);

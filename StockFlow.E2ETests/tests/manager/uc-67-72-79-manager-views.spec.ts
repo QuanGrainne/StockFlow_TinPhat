@@ -4,18 +4,18 @@
 import { test, expect, traceTc } from '../../fixtures/test';
 import { LoginPage } from '../../pages/LoginPage';
 import { PoListPage } from '../../pages/PurchasingPages';
-import { SuppliersPage } from '../../pages/MasterDataPages';
+import { ProductsPage, SuppliersPage } from '../../pages/MasterDataPages';
 import { TransferListPage } from '../../pages/TransferPages';
-import { SEEDED } from '../../fixtures/accounts';
+import { SEEDED, WAREHOUSES } from '../../fixtures/accounts';
 import { ApiSession } from '../../fixtures/api';
 import { addStock, createProduct } from '../../fixtures/data';
 import { createPo, receivePoViaApi, suppliers } from '../../fixtures/purchasing';
 import { inTransitTransfer, receiveTransferViaApi, draftTransfer } from '../../fixtures/inventory';
-import { transferDatePlusMinutes } from '../../fixtures/dbq';
+import { transferDatePlusMinutes, warehouseUnitCost } from '../../fixtures/dbq';
 import { vouchersOf } from '../../fixtures/dbq3';
 import { createCustomer, createInvoice, createSalesReturn, setCreditLimit } from '../../fixtures/sales';
 import type { Page } from '@playwright/test';
-import { findReportRow, openReportTab, openReports } from '../../fixtures/reports';
+import { expectStockCard, todayVn, openReports } from '../../fixtures/reports';
 import type { E2EEnv } from '../../fixtures/env';
 
 const USER = SEEDED.manager.username;
@@ -44,7 +44,7 @@ test.describe('UC-67 Purchasing and Receiving', () => {
     const cells = (await item.getByRole('cell').allInnerTexts()).map((x) => x.trim());
     testInfo.annotations.push({ type: 'observed', description: `Dòng hàng: ${cells.join(' | ')}` });
     expect([cells[2], cells[3]]).toEqual(['10', '4']);
-    expect(cells).toContain('-6');
+    await expect(item.getByRole('cell').nth(5)).toHaveText('6'); // Còn phải nhập = 10 − 4
     await panel.getByRole('button', { name: 'Lịch sử nhập hàng (1)' }).click();
     // Tab lịch sử thay nội dung dòng mở rộng (không còn nút Đóng) → tìm trên trang
     await expect(page.getByRole('cell', { name: gr.code }).first()).toBeVisible();
@@ -82,31 +82,27 @@ test.describe('UC-72 Manage Inventory', () => {
     traceTc(testInfo, 'SYS-MIN-01', SHEET);
     await openReports(page, USER, env.defaultPassword);
     await expect(page.getByText('Giá trị tồn kho', { exact: true }).first()).toBeVisible();
-    await expect(page.getByText('Hàng dưới định mức', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('Tại thời điểm hiện tại', { exact: true }).first()).toBeVisible();
     await expect(page.getByText('Việc chờ xử lý', { exact: true })).toBeVisible();
     await expect(page.getByText('Phiếu chuyển đang về kho', { exact: true })).toBeVisible();
   });
 
-  test('SYS-MIN-02 – Bảng tồn, giá vốn, giá trị theo kho', async ({ page, env, adminApi, uid }, testInfo) => {
+  test('SYS-MIN-02 – Bảng tồn, giá vốn, giá trị theo kho', async ({ page, env, db, adminApi, uid }, testInfo) => {
     traceTc(testInfo, 'SYS-MIN-02', SHEET);
     const p = await createProduct(adminApi, { suffix: uid, price: priceOf(uid, 61_000) });
     await addStock(adminApi, p.productId, 'K001', 12);
     await addStock(adminApi, p.productId, 'K002', 5);
-    await openReports(page, USER, env.defaultPassword);
-    await openReportTab(page, 'Nhập – xuất – tồn');
-    await expect(page.getByRole('columnheader', { name: 'Kho' }).first()).toBeVisible();
-    await expect(page.getByRole('columnheader', { name: 'Tồn cuối kỳ' }).first()).toBeVisible();
+    await login(page, env);
     const mgr = await ApiSession.login(env, USER, env.defaultPassword);
-    type Row = { productId: number; warehouseCode: string; closingQuantity: number; closingValue: number };
-    const k1 = await findReportRow<Row>(mgr, 'stock-movement', {}, (x) => x.productId === p.productId && x.warehouseCode === 'K001');
-    const k2 = await findReportRow<Row>(mgr, 'stock-movement', {}, (x) => x.productId === p.productId && x.warehouseCode === 'K002');
-    const onlyK2 = await findReportRow<Row>(mgr, 'stock-movement', { warehouseId: 4 }, (x) => x.productId === p.productId && x.warehouseCode === 'K001');
+    const detail = await mgr.get<{ warehouses: { warehouseCode: string; quantity: number; unitCost: number }[] }>(`/api/products/${p.productId}`);
     await mgr.dispose();
-    testInfo.annotations.push({ type: 'observed', description: `K001: ${JSON.stringify(k1)}; K002: ${JSON.stringify(k2)}` });
-    expect([k1?.closingQuantity, k2?.closingQuantity]).toEqual([12, 5]);
-    // Giá vốn bình quân = giá trị / số lượng; lọc theo kho K002 thì không có dòng K001
-    expect(k1?.closingValue ?? 0).toBeGreaterThan(0);
-    expect(onlyK2, 'lọc theo kho K002').toBeUndefined();
+    for (const [wh, quantity] of [['K001', 12], ['K002', 5]] as const) {
+      const cost = await warehouseUnitCost(db, p.productId, wh);
+      expect(cost).toBeGreaterThan(0);
+      const balance = detail.warehouses.find(w => w.warehouseCode === wh);
+      expect(balance).toMatchObject({ quantity, unitCost: cost });
+      await expectStockCard(page, p.code, wh, [{ quantity, closing: quantity, cost }]);
+    }
   });
 
   test('SYS-MIN-03 – Phiếu chuyển theo trạng thái, phiếu nhận thiếu hiện ghi chú chênh lệch', async ({ page, env, db, adminApi, uid }, testInfo) => {
@@ -140,11 +136,20 @@ test.describe('UC-72 Manage Inventory', () => {
   test('SYS-MIN-13 – Cảnh báo hàng chạm điểm đặt hàng lại', async ({ page, env, adminApi, uid }, testInfo) => {
     traceTc(testInfo, 'SYS-MIN-13', SHEET);
     // Điểm đặt hàng lại rất cao để hàng chắc chắn đứng đầu danh sách "Hàng dưới định mức" (tối đa 20 dòng, xếp theo mức thiếu)
-    const p = await createProduct(adminApi, { suffix: uid, price: priceOf(uid, 62_000), extra: { reorderPoint: 999_999 } });
+    const p = await createProduct(adminApi, { suffix: uid, price: priceOf(uid, 62_000), extra: { reorderPoint: 999_999, minSafeStock: 999_999 } });
     await addStock(adminApi, p.productId, 'K001', 3);
     await openReports(page, USER, env.defaultPassword);
-    const section = page.locator('div').filter({ has: page.getByText('Hàng dưới định mức', { exact: true }) }).filter({ has: page.getByRole('table') }).last();
-    await expect(section.getByRole('row').filter({ hasText: p.code }).first()).toBeVisible();
+    const day = todayVn();
+    const mgr = await ApiSession.login(env, USER, env.defaultPassword);
+    const result = await mgr.get<{ lowStock: { productCode: string; quantity: number; reorderPoint: number }[] }>(
+      `/api/reports/dashboard?from=${day}&to=${day}&warehouseId=${WAREHOUSES.K001.id}`
+    );
+    await mgr.dispose();
+    expect(result.lowStock.find(row => row.productCode === p.code)).toMatchObject({ quantity: 3, reorderPoint: 999_999 });
+    const products = new ProductsPage(page);
+    await products.goto();
+    await products.search(p.code);
+    await expect(products.row(p.code).getByText('Tồn thấp (3/999999 Cái)')).toBeVisible();
   });
 });
 

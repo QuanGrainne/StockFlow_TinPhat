@@ -79,9 +79,10 @@ function refundInput(pos: Page): Locator {
 }
 
 async function submitReturn(pos: Page): Promise<string> {
+  await pos.getByRole('button', { name: /^TRẢ HÀNG/ }).click();
   const [res] = await Promise.all([
     pos.waitForResponse((r) => new URL(r.url()).pathname === '/api/sales-returns' && r.request().method() === 'POST'),
-    pos.getByRole('button', { name: /^TRẢ HÀNG/ }).click(),
+    pos.getByRole('dialog', { name: 'Xác nhận trả hàng' }).getByRole('button', { name: 'Trả hàng', exact: true }).click(),
   ]);
   expect(res.status(), await res.text()).toBeLessThan(300);
   const msg = pos.getByText(/^Đã tạo phiếu trả hàng /);
@@ -120,6 +121,8 @@ test.describe(SHEET, () => {
     const pos = await openReturnFor(page, inv.orderCode);
     dialogs.attach(pos);
     await setReturnQty(pos, p.code, 1);
+    await refundInput(pos).fill(String(price));
+    await refundInput(pos).press('Tab');
     await expect(refundInput(pos)).toHaveValue(price.toLocaleString('vi-VN'));
     const msg = await submitReturn(pos);
     testInfo.annotations.push({ type: 'observed', description: msg });

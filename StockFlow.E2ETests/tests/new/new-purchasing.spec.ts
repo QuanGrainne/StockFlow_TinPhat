@@ -6,11 +6,13 @@ import { test, expect, traceTc } from '../../fixtures/test';
 import { LoginPage } from '../../pages/LoginPage';
 import { PoFormPage, PurchaseReturnFormPage, ReceiptFormPage, ReceiptListPage } from '../../pages/PurchasingPages';
 import { E2E_ACCOUNTS, SEEDED } from '../../fixtures/accounts';
+import { SuppliersPage } from '../../pages/MasterDataPages';
 import { addStock, createProduct } from '../../fixtures/data';
 import { productMac, receiptByCode, stockQty, supplierPayable, warehouseUnitCost } from '../../fixtures/dbq';
 import { purchaseReturnByCode } from '../../fixtures/dbq4';
 import { vouchersOf } from '../../fixtures/dbq3';
 import { directReceiptViaApi, purchaseReturnViaApi, suppliers, type SupplierRef } from '../../fixtures/purchasing';
+import { phoneFrom } from '../../fixtures/sales';
 import { backendError, uiBlocksAction } from '../../fixtures/ui';
 import type { ApiSession } from '../../fixtures/api';
 import type { Locator, Page, Response } from '@playwright/test';
@@ -224,7 +226,11 @@ test.describe(SHEET, () => {
     traceTc(testInfo, 'SYS-PUR-N04', SHEET);
     testInfo.annotations.push({ type: 'note', description: 'Pre không nêu vai trò; dùng Quản lý manager01 (K001)' });
     const price = 40_000;
-    const s = await supplier(adminApi);
+    // Phiếu thu phân bổ cho phiếu hoàn thành cũ nhất nên cần NCC riêng, không có công nợ từ ca trước.
+    const name = `NCC hoàn tiền ${uid}`;
+    await adminApi.post('/api/Suppliers', { name, phone: phoneFrom(uid, 74) });
+    const s = (await suppliers(adminApi)).find(row => row.name === name);
+    if (!s) throw new Error(`Không tìm thấy ${name}`);
     const p = await createProduct(adminApi, { suffix: uid, price: 65_000 });
     // Phiếu nhập đã trả đủ NCC: nếu phiếu nhập còn nợ, giá trị trả hàng tự trừ vào công nợ phiếu nhập (NCC cần trả 0, không có nút Thanh toán)
     testInfo.annotations.push({ type: 'note', description: 'Tiền đề: phiếu nhập gốc đã trả đủ NCC (nếu còn nợ, tiền trả hàng tự trừ vào công nợ phiếu nhập, không còn khoản NCC phải trả lại)' });
@@ -235,16 +241,22 @@ test.describe(SHEET, () => {
     const payable0 = await supplierPayable(db, s.id);
     const vouchers0 = (await vouchersOf(db, s.id)).length;
     await new LoginPage(page).loginOk(SEEDED.manager.username, env.defaultPassword);
-    await test.step('1. Trên phiếu trả đã hoàn thành ghi nhận tiền NCC trả', async () => {
-      const panel = await openPurchaseReturn(page, done.code);
-      await panel.getByRole('button', { name: 'Thanh toán', exact: true }).click();
-      await expect(page.getByText('Tiền nhà cung cấp trả')).toBeVisible();
+    await test.step('1. Thu tiền NCC qua Nợ cần trả nhà cung cấp', async () => {
+      expect(payable0).toBe(-2 * price);
+      const list = new SuppliersPage(page);
+      await list.goto();
+      await list.expand(s.code);
+      await page.getByRole('button', { name: 'Nợ cần trả nhà cung cấp' }).click();
+      await page.getByRole('button', { name: 'Thu tiền NCC' }).click();
+      await expect(page.getByLabel('Tiền NCC trả')).toHaveValue(vnd(2 * price));
       const [res] = await Promise.all([
-        page.waitForResponse((r) => isApi(r, 'POST', `/api/PurchaseReturns/${done.id}/refunds`)),
+        page.waitForResponse((r) => isApi(r, 'POST', `/api/Suppliers/${s.id}/refunds`)),
         page.getByRole('button', { name: 'Tạo phiếu thu' }).click(),
       ]);
       expect(res.status(), await res.text()).toBeLessThan(300);
-      await expect(page.getByText(`Đã ghi nhận nhà cung cấp trả ${vnd(2 * price)} cho phiếu ${done.code}`, { exact: true })).toBeVisible();
+      const { voucherCode } = await res.json();
+      expect(voucherCode).toMatch(/^PT/);
+      await expect(page.getByText(`Đã lập phiếu thu ${voucherCode}`, { exact: false }).first()).toBeVisible();
     });
     await test.step('KQ1. Phiếu thu đã lưu; công nợ NCC cập nhật', async () => {
       expect(Number((await purchaseReturnByCode(db, done.code))?.refund_amount)).toBe(2 * price);

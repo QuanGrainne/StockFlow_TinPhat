@@ -89,9 +89,10 @@ export class TransferListPage {
 
   /** Bấm "Nhận hàng" trên màn nhận hàng; trả về phản hồi POST /api/transfers/{id}/receive */
   async confirmReceive(): Promise<Response> {
+    await this.page.getByRole('button', { name: 'Nhận hàng', exact: true }).last().click();
     const [res] = await Promise.all([
       this.page.waitForResponse((r) => /\/api\/transfers\/\d+\/receive$/i.test(new URL(r.url()).pathname) && r.request().method() === 'POST'),
-      this.page.getByRole('button', { name: 'Nhận hàng', exact: true }).last().click(),
+      this.page.getByRole('dialog', { name: /^Nhận hàng phiếu/ }).getByRole('button', { name: 'Nhận hàng', exact: true }).click(),
     ]);
     return res;
   }
