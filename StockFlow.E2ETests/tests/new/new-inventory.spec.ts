@@ -237,11 +237,8 @@ test.describe(SHEET, () => {
       const t = await transferByCode(db, code);
       testInfo.annotations.push({ type: 'observed', description: `Giờ chuyển (DB) ${JSON.stringify(t)}; giờ nhận mặc định "${await input.inputValue()}"; giây hiện tại ${new Date().getSeconds()}` });
       await test.step('3. Bấm Nhận hàng', async () => {
-        const res = other.page
-          .waitForResponse((r) => /\/api\/transfers\/\d+\/receive$/i.test(new URL(r.url()).pathname) && r.request().method() === 'POST', { timeout: 6_000 })
-          .catch(() => null);
-        await other.page.getByRole('button', { name: 'Nhận hàng', exact: true }).last().click();
-        const r = await res;
+        const r = await list.confirmReceive();
+        expect(r.status(), await r.text()).toBeLessThan(300);
         // Toast chỉ hiện vài giây → đọc từ bản ghi chữ đã xuất hiện trên trang
         refused = (await texts(/Thời gian nhận hàng.*phải sau thời gian chuyển hàng/))[0] ?? '';
         testInfo.annotations.push({ type: 'observed', description: `Nhận hàng → ${r ? `HTTP ${r.status()} ${(await r.text()).slice(0, 160)}` : 'không gửi request'}${refused ? `; thông báo "${refused}"` : ''}` });

@@ -111,6 +111,8 @@ export class MaterialIssuePage {
       .waitForResponse((r) => r.request().method() === 'POST' && /\/api\/production\/material-issues$/.test(new URL(r.url()).pathname), { timeout })
       .catch(() => null);
     await this.page.getByRole('button', { name: 'Xác nhận xuất kho', exact: true }).click();
+    const dialog = this.page.getByRole('dialog', { name: /^Xuất NVL cho lệnh/ });
+    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Xuất kho', exact: true }).click();
     return res;
   }
 }
@@ -159,6 +161,8 @@ export class FinishedGoodsPage {
       .waitForResponse((r) => r.request().method() === 'POST' && /\/api\/production\/orders\/\d+\/approve$/.test(new URL(r.url()).pathname), { timeout })
       .catch(() => null);
     await this.page.getByRole('button', { name: 'Duyệt hoàn thành', exact: true }).last().click();
+    const dialog = this.page.getByRole('dialog', { name: /^Duyệt hoàn thành lệnh/ });
+    if (await dialog.isVisible()) await dialog.getByRole('button', { name: 'Duyệt hoàn thành', exact: true }).click();
     return res;
   }
 }

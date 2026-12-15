@@ -82,9 +82,10 @@ test.describe(SHEET, () => {
     await test.step('2. Nhập hàng, số lượng, lý do; lưu (TRẢ HÀNG)', async () => {
       await setReturnQty(pos, p.code, 1);
       await pos.getByPlaceholder('Lý do trả hàng / ghi chú').fill(`E2E trả hàng ${uid}`);
+      await pos.getByRole('button', { name: /^TRẢ HÀNG/ }).click();
       const [res] = await Promise.all([
         pos.waitForResponse((r) => new URL(r.url()).pathname === '/api/sales-returns' && r.request().method() === 'POST'),
-        pos.getByRole('button', { name: /^TRẢ HÀNG/ }).click(),
+        pos.getByRole('dialog', { name: 'Xác nhận trả hàng' }).getByRole('button', { name: 'Trả hàng', exact: true }).click(),
       ]);
       expect(res.status(), await res.text()).toBeLessThan(300);
       await expect(pos.getByText(/^Đã tạo phiếu trả hàng /)).toBeVisible();

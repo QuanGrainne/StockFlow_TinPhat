@@ -31,7 +31,14 @@ test.describe(SHEET, () => {
     const name = `E2E ACC01 ${uid}`;
     const staff = await test.step('1–2. Admin mở Nhân viên (/staff): danh sách hiện đủ tài khoản', async () => {
       const s = await adminStaff(page, env);
-      await expect(s.dataRows()).toHaveCount((await listStaff(adminApi)).length);
+      const accounts = await listStaff(adminApi);
+      const names: string[] = [];
+      for (let offset = 0; offset < accounts.length; offset += 15) {
+        if (offset) await page.getByRole('button', { name: 'Trang sau', exact: true }).click();
+        await expect(s.dataRows()).toHaveCount(Math.min(15, accounts.length - offset));
+        for (const row of await s.dataRows().allInnerTexts()) names.push(row.match(/@(\S+)/)?.[1] ?? '');
+      }
+      expect(names.sort()).toEqual(accounts.map(a => a.username).sort());
       return s;
     });
     await test.step('3a. Thêm → "Đã thêm nhân viên mới <tên>"', async () => {

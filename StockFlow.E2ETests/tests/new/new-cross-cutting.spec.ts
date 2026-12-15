@@ -294,6 +294,7 @@ test.describe(SHEET, () => {
       code = ((await res.json()) as { orderCode: string }).orderCode;
     });
     let html = '';
+    let invoiceDate = '';
     await test.step('2. Mở hóa đơn và bản xem trước khi in', async () => {
       await page.goto('/orders');
       await page.getByPlaceholder('Theo mã hóa đơn, tên hoặc SĐT khách (F3)').fill(code);
@@ -301,6 +302,7 @@ test.describe(SHEET, () => {
       await expect(row).toHaveCount(1);
       await expect(row).toContainText('1.250.000');
       await expect(row.getByRole('cell').filter({ hasText: /^\d{2}\/\d{2}\/\d{4}/ }).first(), 'ô thời gian dd/MM/yyyy').toBeVisible();
+      invoiceDate = await row.getByRole('cell').filter({ hasText: /^\d{2}\/\d{2}\/\d{4}/ }).first().innerText();
       await row.getByRole('cell', { name: code, exact: true }).click();
       await expect(page.getByRole('button', { name: 'Sao chép' }).first()).toBeVisible();
       const framePromise = page.waitForEvent('frameattached');
@@ -315,7 +317,7 @@ test.describe(SHEET, () => {
       expect(html).not.toMatch(/\b1,250,000\b/);
     });
     await test.step('KQ2. Ngày hiển thị dd/MM/yyyy', async () => {
-      const detailDates = await page.getByText(/\b\d{1,4}[/-]\d{1,2}[/-]\d{2,4}\b/).allInnerTexts();
+      const detailDates = [invoiceDate, await page.locator('body').innerText()];
       const numeric = [...detailDates.join(' ').matchAll(/\b\d{1,4}[/-]\d{1,2}[/-]\d{2,4}\b/g)].map((m) => m[0]);
       const printDates = [...html.replace(/<[^>]+>/g, ' ').matchAll(/\b\d{1,4}[/-]\d{1,2}[/-]\d{2,4}\b/g)].map((m) => m[0]);
       const wordDate = /Ngày \d{2} Tháng \d{2} Năm \d{4}/.exec(html)?.[0] ?? '';

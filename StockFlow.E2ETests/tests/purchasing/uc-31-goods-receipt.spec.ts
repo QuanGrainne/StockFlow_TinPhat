@@ -53,8 +53,9 @@ test.describe(SHEET, () => {
     const payable0 = await supplierPayable(db, s.id);
     await new LoginPage(page).loginOk(USER, env.defaultPassword);
     let grCode = '';
-    await test.step('1. Mở phiếu ORDERED → Nhập hàng → nhận đủ 10 → Hoàn thành', async () => {
+    await test.step('1. Mở phiếu ORDERED → Nhập hàng → nhập SL giao 10 → Hoàn thành', async () => {
       const form = await openReceive(page, po.code, po.id);
+      await form.setReceived(p.code, 10);
       await expect(form.received(p.code)).toHaveValue('10');
       await form.openComplete();
       const res = await form.confirmComplete();
@@ -164,18 +165,11 @@ test.describe(SHEET, () => {
     await new LoginPage(page).loginOk(USER, env.defaultPassword);
     const form = await openReceive(page, po.code, po.id);
     await form.setReceived(p.code, 12);
-    const title = await form.openComplete();
-    await test.step('KQ. Cảnh báo nhập vượt', async () => {
-      await expect(title).toHaveText('Nhập vượt số lượng phiếu đặt');
-      await expect(page.getByText(`${p.code}: nhận 12, phiếu đặt còn 10 (vượt 2)`)).toBeVisible();
-    });
-    await test.step('Ghi nhận hành vi khi vẫn đồng ý (Note: Record actual behaviour)', async () => {
-      const res = await form.confirmComplete();
-      const after = await stockQty(db, p.productId, 'K001');
-      testInfo.annotations.push({
-        type: 'observed',
-        description: `Đồng ý sau cảnh báo → HTTP ${res.status()}; tồn ${before} → ${after}; phiếu đặt ${(await poRow(db, po.id))?.status}`,
-      });
+    await test.step('KQ. Cảnh báo và giới hạn SL giao theo phần còn phải nhập', async () => {
+      await expect(page.getByText(`${p.code}: phiếu đặt ${po.code} chỉ còn phải nhập 10`, { exact: false })).toBeVisible();
+      await expect(form.received(p.code)).toHaveValue('10');
+      expect(await stockQty(db, p.productId, 'K001')).toBe(before);
+      expect((await poRow(db, po.id))?.status).toBe('ORDERED');
     });
   });
 
@@ -242,7 +236,7 @@ test.describe(SHEET, () => {
     await test.step('1. Nhận 65, lỗi 5 (đạt 60), ghi lý do ở ghi chú dòng', async () => {
       await form.setReceived(p.code, 65);
       await form.setDefect(p.code, 5);
-      await expect(form.line(p.code)).toContainText('Đạt: 60');
+      await expect(form.line(p.code).getByTitle(/^SL nhập kho =/)).toHaveText('60');
       await form.line(p.code).getByPlaceholder('Ghi chú...').fill(`5 cái vỡ khi vận chuyển ${uid}`);
       await form.openComplete();
       const res = await form.confirmComplete();
