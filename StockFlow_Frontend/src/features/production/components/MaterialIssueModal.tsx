@@ -11,7 +11,7 @@ import { AlertTriangle, RefreshCcw } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
-import type { MaterialIssue, ProductionOrderDetail } from '../types';
+import type { MaterialIssue, ProductionMaterial, ProductionOrderDetail } from '../types';
 import { errorText, fmtQty, guardQtyInput, parseQty, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
@@ -24,13 +24,168 @@ interface MaterialIssueModalProps {
   onDone: (issue: MaterialIssue) => void;
 }
 
+interface OrderItemLite {
+  productionOrderItemId: number;
+  productId: number;
+  productCode: string;
+  productName: string;
+  unitName: string;
+  plannedQuantity: number;
+}
+
+/**
+ * Một dòng NVL trên phiếu xuất. Lệnh nhiều thành phẩm dùng chung một NVL (vd Kẽm 0.24 cho 2 thành phẩm)
+ * thì gộp thành 1 dòng: nhu cầu / đã xuất / còn thiếu cộng dồn, tồn kho hiện 1 lần, nhập 1 ô SL thực xuất.
+ */
+interface MaterialGroup {
+  materialId: number;
+  materialCode: string;
+  materialName: string;
+  unitName: string;
+  /** Các dòng định mức (mỗi thành phẩm 1 dòng) của NVL này, theo thứ tự trong lệnh */
+  requirements: ProductionMaterial[];
+  finishedCodes: string[];
+  requiredQty: number;
+  issuedQty: number;
+  shortageQty: number;
+  availableQty: number | null;
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
+const floor2 = (n: number) => Math.floor(n * 100 + 1e-9) / 100;
+const addQty = (a: number, b: number) => Math.round((a + b) * 10000) / 10000;
+
+/** Thành phẩm của lệnh; lệnh cũ 1 thành phẩm (không có items) thì lấy từ summary */
+function orderItemsOf(detail: ProductionOrderDetail): OrderItemLite[] {
+  const s = detail.summary;
+  return s.items && s.items.length > 0
+    ? s.items
+    : [
+        {
+          productionOrderItemId: 0,
+          productId: s.productId,
+          productCode: s.productCode,
+          productName: s.productName,
+          unitName: s.unitName,
+          plannedQuantity: s.plannedQuantity,
+        },
+      ];
+}
+
+/** Gộp dòng định mức theo NVL, giữ thứ tự xuất hiện đầu tiên */
+function groupMaterials(detail: ProductionOrderDetail): MaterialGroup[] {
+  const groups = new Map<number, MaterialGroup>();
+  for (const m of detail.materials) {
+    const fpCode = m.finishedProductCode ?? detail.summary.productCode;
+    const g = groups.get(m.materialId);
+    if (!g) {
+      groups.set(m.materialId, {
+        materialId: m.materialId,
+        materialCode: m.materialCode,
+        materialName: m.materialName,
+        unitName: m.unitName,
+        requirements: [m],
+        finishedCodes: [fpCode],
+        requiredQty: m.requiredQty,
+        issuedQty: m.issuedQty,
+        shortageQty: m.shortageQty,
+        // Cùng NVL, cùng kho xuất → cùng một số tồn
+        availableQty: m.availableQty,
+      });
+      continue;
+    }
+    g.requirements.push(m);
+    if (!g.finishedCodes.includes(fpCode)) g.finishedCodes.push(fpCode);
+    g.requiredQty = addQty(g.requiredQty, m.requiredQty);
+    g.issuedQty = addQty(g.issuedQty, m.issuedQty);
+    g.shortageQty = addQty(g.shortageQty, m.shortageQty);
+  }
+  return [...groups.values()];
+}
+
+const finishedIdOf = (m: ProductionMaterial, detail: ProductionOrderDetail) => m.finishedProductId ?? detail.summary.productId;
+
+/**
+ * Nhu cầu đợt này của từng dòng định mức: thành phẩm không chọn = 0;
+ * SL sản xuất đợt này = SL theo lệnh thì lấy phần còn thiếu, khác thì SL đợt × định mức × (1 + hao hụt).
+ */
+function batchNeeds(
+  detail: ProductionOrderDetail,
+  selected: Record<number, boolean>,
+  batchQtys: Record<number, string>
+): Record<number, number> {
+  const items = orderItemsOf(detail);
+  const needs: Record<number, number> = {};
+  for (const m of detail.materials) {
+    const fpId = finishedIdOf(m, detail);
+    if (!(selected[fpId] ?? true)) {
+      needs[m.requirementId] = 0;
+      continue;
+    }
+    const batchNum = parseQty(batchQtys[fpId] ?? '');
+    const plannedNum = items.find((oi) => oi.productId === fpId)?.plannedQuantity ?? detail.summary.plannedQuantity;
+    let need = m.shortageQty;
+    if (!Number.isNaN(batchNum) && batchNum > 0 && plannedNum > 0 && Math.abs(batchNum - plannedNum) >= 0.0001) {
+      need = round2(batchNum * m.normPerUnit * (1 + m.wastageRate / 100));
+    }
+    needs[m.requirementId] = Math.max(0, need);
+  }
+  return needs;
+}
+
+/** Gợi ý SL thực xuất mỗi NVL = tổng nhu cầu đợt này của các thành phẩm, không vượt tồn */
+function suggestedInputs(groups: MaterialGroup[], needs: Record<number, number>): Record<number, string> {
+  return Object.fromEntries(
+    groups.map((g) => {
+      const need = g.requirements.reduce((s, r) => addQty(s, needs[r.requirementId] ?? 0), 0);
+      const suggest = Math.max(0, Math.min(need, g.availableQty ?? 0));
+      return [g.materialId, suggest > 0 ? String(round2(suggest)) : ''];
+    })
+  );
+}
+
+/**
+ * Chia SL thực xuất của 1 NVL cho các dòng định mức (thành phẩm) đang chọn, vì backend ghi theo từng dòng:
+ * 1) lấp nhu cầu đợt này của từng dòng theo thứ tự; 2) phần dư lấp tiếp phần còn thiếu của từng dòng;
+ * 3) còn dư nữa (xuất vượt nhu cầu / xuất bổ sung) thì chia theo tỷ lệ nhu cầu định mức, dòng cuối nhận phần lẻ.
+ */
+function allocateToRequirements(qty: number, reqs: ProductionMaterial[], needs: Record<number, number>): Record<number, number> {
+  const out: Record<number, number> = Object.fromEntries(reqs.map((r) => [r.requirementId, 0]));
+  if (reqs.length === 0 || !(qty > 0)) return out;
+  let left = round2(qty);
+  const fill = (cap: (r: ProductionMaterial) => number) => {
+    for (const r of reqs) {
+      if (left <= 0) return;
+      const take = round2(Math.min(left, Math.max(0, cap(r))));
+      out[r.requirementId] = round2(out[r.requirementId] + take);
+      left = round2(left - take);
+    }
+  };
+  fill((r) => needs[r.requirementId] ?? 0);
+  fill((r) => r.shortageQty - out[r.requirementId]);
+  if (left > 0) {
+    const totalRequired = reqs.reduce((s, r) => s + Math.max(0, r.requiredQty), 0);
+    let given = 0;
+    reqs.forEach((r, i) => {
+      const share =
+        i === reqs.length - 1
+          ? round2(left - given)
+          : totalRequired > 0
+            ? floor2((left * Math.max(0, r.requiredQty)) / totalRequired)
+            : 0;
+      out[r.requirementId] = round2(out[r.requirementId] + share);
+      given = round2(given + share);
+    });
+  }
+  return out;
+}
 
 export function MaterialIssueModal({ productionOrderId, supplementary = false, onClose, onDone }: MaterialIssueModalProps) {
   const { activeWarehouse, warehouses } = useActiveWarehouse();
   const [warehouseId, setWarehouseId] = useState<number>(activeWarehouse.warehouseId);
   const [isSupplementary, setIsSupplementary] = useState(supplementary);
   const [reason, setReason] = useState('');
+  /** SL thực xuất đang nhập, theo NVL (materialId) — mỗi NVL 1 ô dù dùng cho nhiều thành phẩm */
   const [inputs, setInputs] = useState<Record<number, string>>({});
   const [selectedProducts, setSelectedProducts] = useState<Record<number, boolean>>({});
   const [batchQtys, setBatchQtys] = useState<Record<number, string>>({});
@@ -43,28 +198,13 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   const loading = loaded.key !== requestKey;
   const detail = loaded.detail;
 
-  const orderItems = useMemo(() => {
-    if (!detail) return [];
-    return detail.summary.items && detail.summary.items.length > 0
-      ? detail.summary.items
-      : [
-          {
-            productionOrderItemId: 0,
-            productId: detail.summary.productId,
-            productCode: detail.summary.productCode,
-            productName: detail.summary.productName,
-            unitName: detail.summary.unitName,
-            bomId: detail.summary.bomId,
-            bomCode: detail.summary.bomCode,
-            bomVersion: detail.summary.bomVersion,
-            plannedQuantity: detail.summary.plannedQuantity,
-            receivedQuantity: detail.summary.receivedQuantity,
-            remainingQuantity: Math.max(0, detail.summary.plannedQuantity - detail.summary.receivedQuantity),
-            progressPercent: detail.summary.progressPercent,
-            notes: null,
-          },
-        ];
-  }, [detail]);
+  const orderItems = useMemo(() => (detail ? orderItemsOf(detail) : []), [detail]);
+  const groups = useMemo(() => (detail ? groupMaterials(detail) : []), [detail]);
+  /** Nhu cầu đợt này của từng dòng định mức (theo thành phẩm đang chọn và SL sản xuất đợt này) */
+  const needs = useMemo(
+    () => (detail && !isSupplementary ? batchNeeds(detail, selectedProducts, batchQtys) : {}),
+    [detail, isSupplementary, selectedProducts, batchQtys]
+  );
 
   useEffect(() => {
     let stale = false;
@@ -79,26 +219,17 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
           return;
         }
         setLoaded({ key: requestKey, detail: d });
-        const itemsList =
-          d.summary.items && d.summary.items.length > 0
-            ? d.summary.items
-            : [
-                {
-                  productionOrderItemId: 0,
-                  productId: d.summary.productId,
-                  plannedQuantity: d.summary.plannedQuantity,
-                },
-              ];
-        setSelectedProducts(Object.fromEntries(itemsList.map((it) => [it.productId, true])));
-        setBatchQtys(Object.fromEntries(itemsList.map((it) => [it.productId, String(it.plannedQuantity)])));
-        // Gợi ý SL thực xuất = phần còn thiếu, không vượt tồn (xuất chính); xuất bổ sung để trống
+        const itemsList = orderItemsOf(d);
+        const initSelected = Object.fromEntries(itemsList.map((it) => [it.productId, true]));
+        const initBatch = Object.fromEntries(itemsList.map((it) => [it.productId, String(it.plannedQuantity)]));
+        setSelectedProducts(initSelected);
+        setBatchQtys(initBatch);
+        // Gợi ý SL thực xuất mỗi NVL = tổng phần còn thiếu của các thành phẩm, không vượt tồn (xuất chính); xuất bổ sung để trống
+        const dGroups = groupMaterials(d);
         setInputs(
-          Object.fromEntries(
-            d.materials.map((m) => {
-              const suggest = supplementary ? 0 : Math.max(0, Math.min(m.shortageQty, m.availableQty ?? 0));
-              return [m.requirementId, suggest > 0 ? String(round2(suggest)) : ''];
-            })
-          )
+          supplementary
+            ? Object.fromEntries(dGroups.map((g) => [g.materialId, '']))
+            : suggestedInputs(dGroups, batchNeeds(d, initSelected, initBatch))
         );
       })
       .catch((err: unknown) => {
@@ -111,35 +242,19 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
 
   function applyProductBatchSelection(nextSelected: Record<number, boolean>, nextBatchQtys: Record<number, string>) {
     if (!detail) return;
-    const nextInputs: Record<number, string> = {};
-    for (const m of detail.materials) {
-      const fpId = m.finishedProductId ?? detail.summary.productId;
-      const isChecked = nextSelected[fpId] ?? true;
-      if (!isChecked) {
-        nextInputs[m.requirementId] = '';
-        continue;
-      }
-      if (isSupplementary) {
-        nextInputs[m.requirementId] = inputs[m.requirementId] ?? '';
-        continue;
-      }
-      const batchStr = nextBatchQtys[fpId] ?? '';
-      const batchNum = parseQty(batchStr);
-      const itemInfo = orderItems.find((oi) => oi.productId === fpId);
-      const plannedNum = itemInfo?.plannedQuantity ?? detail.summary.plannedQuantity;
-      const available = Math.max(0, m.availableQty ?? 0);
-      let neededForBatch = m.shortageQty;
-      if (!Number.isNaN(batchNum) && batchNum > 0 && plannedNum > 0) {
-        if (Math.abs(batchNum - plannedNum) < 0.0001) {
-          neededForBatch = m.shortageQty;
-        } else {
-          neededForBatch = round2(batchNum * m.normPerUnit * (1 + m.wastageRate / 100));
-        }
-      }
-      const suggest = Math.max(0, Math.min(neededForBatch, available));
-      nextInputs[m.requirementId] = suggest > 0 ? String(round2(suggest)) : '';
+    if (isSupplementary) {
+      // Xuất bổ sung: giữ SL đang nhập; NVL không còn thành phẩm nào được chọn thì xoá
+      setInputs(
+        Object.fromEntries(
+          groups.map((g) => {
+            const anyChecked = g.requirements.some((r) => nextSelected[finishedIdOf(r, detail)] ?? true);
+            return [g.materialId, anyChecked ? inputs[g.materialId] ?? '' : ''];
+          })
+        )
+      );
+      return;
     }
-    setInputs(nextInputs);
+    setInputs(suggestedInputs(groups, batchNeeds(detail, nextSelected, nextBatchQtys)));
   }
 
   function toggleProductSelection(productId: number, checked: boolean) {
@@ -156,22 +271,34 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
 
   const rows = useMemo(
     () =>
-      (detail?.materials ?? []).map((m) => {
-        const raw = inputs[m.requirementId] ?? '';
-        const qty = raw.trim() === '' ? 0 : parseQty(raw);
-        const available = Math.max(0, m.availableQty ?? 0);
-        const invalid = Number.isNaN(qty) || qty < 0 || qty > available;
-        const exceeds = !invalid && m.issuedQty + qty > m.requiredQty;
-        return { m, qty: Number.isNaN(qty) ? 0 : qty, available, invalid, exceeds };
+      groups.map((g) => {
+        const raw = inputs[g.materialId] ?? '';
+        const parsedQty = raw.trim() === '' ? 0 : parseQty(raw);
+        const qty = Number.isNaN(parsedQty) ? 0 : parsedQty;
+        const available = Math.max(0, g.availableQty ?? 0);
+        // Chỉ chia SL cho thành phẩm đang chọn
+        const activeReqs = detail ? g.requirements.filter((r) => selectedProducts[finishedIdOf(r, detail)] ?? true) : [];
+        const noProduct = activeReqs.length === 0;
+        // BR-33: tổng SL thực xuất của NVL ≤ tồn hiện có
+        const invalid = Number.isNaN(parsedQty) || parsedQty < 0 || parsedQty > available || (noProduct && parsedQty > 0);
+        const allocation = invalid ? {} : allocateToRequirements(qty, activeReqs, needs);
+        // BR-34: luỹ kế của một dòng định mức vượt nhu cầu
+        const exceeds = !invalid && activeReqs.some((r) => r.issuedQty + (allocation[r.requirementId] ?? 0) > r.requiredQty + 1e-9);
+        const activeShortage = activeReqs.reduce((s, r) => addQty(s, r.shortageQty), 0);
+        return { g, qty, available, invalid, exceeds, noProduct, allocation, activeShortage };
       }),
-    [detail, inputs]
+    [groups, inputs, detail, selectedProducts, needs]
   );
 
-  // Xem trước số thành phẩm làm được: theo NVL đã xuất, và sau khi xuất thêm SL thực xuất đang nhập
-  const extraIssued = useMemo(
-    () => Object.fromEntries(rows.filter((r) => !r.invalid && r.qty > 0).map((r) => [r.m.requirementId, r.qty])),
-    [rows]
-  );
+  // Xem trước số thành phẩm làm được: theo NVL đã xuất, và sau khi xuất thêm SL thực xuất đang nhập (đã chia theo thành phẩm)
+  const extraIssued = useMemo(() => {
+    const extra: Record<number, number> = {};
+    for (const r of rows) {
+      if (r.invalid) continue;
+      for (const [reqId, q] of Object.entries(r.allocation)) if (q > 0) extra[Number(reqId)] = q;
+    }
+    return extra;
+  }, [rows]);
   const producibleOf = (oi: { productionOrderItemId: number; plannedQuantity: number }, withExtra: boolean): number | null =>
     detail ? producibleFromIssued(detail.materials, oi.plannedQuantity, oi.productionOrderItemId || null, withExtra ? extraIssued : undefined) : null;
 
@@ -211,11 +338,16 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         warehouseId,
         isSupplementary,
         reason: reason.trim() || null,
-        items: rows.filter((r) => r.qty > 0).map((r) => ({ requirementId: r.m.requirementId, quantity: round2(r.qty) })),
+        // Backend ghi theo từng dòng định mức: gửi phần SL đã chia cho từng thành phẩm
+        items: rows.flatMap((r) =>
+          Object.entries(r.allocation)
+            .filter(([, q]) => q > 0)
+            .map(([reqId, q]) => ({ requirementId: Number(reqId), quantity: round2(q) }))
+        ),
       });
       message.success(`Đã ghi nhận phiếu xuất NVL ${issue.issueCode} cho lệnh ${detail.summary.code}.`);
       // MSG39: còn NVL chưa xuất đủ
-      if (rows.some((r) => r.m.shortageQty - r.qty > 0.004)) {
+      if (rows.some((r) => r.activeShortage - r.qty > 0.004)) {
         message.warning('Tồn kho chưa đủ / chưa xuất đủ. Phần NVL còn thiếu đã được ghi nhận cho lệnh sản xuất.');
       }
       onDone(issue);
@@ -393,47 +525,50 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                 </td>
               </tr>
             ) : (
-              rows.map(({ m, available, invalid, exceeds }, i) => {
-                const fpId = m.finishedProductId ?? detail.summary.productId;
-                const fpChecked = selectedProducts[fpId] ?? true;
-                return (
-                  <tr key={m.requirementId} className={fpChecked ? '' : 'opacity-45 bg-slate-50'}>
-                    <td className="py-2 px-3 text-center text-slate-400">{i + 1}</td>
-                    <td className="py-2 px-3 font-mono font-semibold">
-                      <ProductCodeLink code={m.materialCode} productId={m.materialId} />
+              rows.map(({ g, available, invalid, exceeds, noProduct }, i) => (
+                <tr key={g.materialId} className={noProduct ? 'opacity-45 bg-slate-50' : ''}>
+                  <td className="py-2 px-3 text-center text-slate-400">{i + 1}</td>
+                  <td className="py-2 px-3 font-mono font-semibold">
+                    <ProductCodeLink code={g.materialCode} productId={g.materialId} />
+                  </td>
+                  <td className="py-2 px-3 font-medium">{g.materialName}</td>
+                  {orderItems.length > 1 && (
+                    // NVL dùng chung cho nhiều thành phẩm: liệt kê các thành phẩm, số liệu đã cộng dồn
+                    <td
+                      className="py-2 px-3 font-mono text-[11px] text-[#0070f4]"
+                      title={g.finishedCodes.length > 1 ? 'Dùng chung cho các thành phẩm này; nhu cầu, đã xuất, còn thiếu đã cộng dồn' : undefined}
+                    >
+                      {g.finishedCodes.map((code) => (
+                        <div key={code}>{code}</div>
+                      ))}
                     </td>
-                    <td className="py-2 px-3 font-medium">{m.materialName}</td>
-                    {orderItems.length > 1 && (
-                      <td className="py-2 px-3 font-mono text-[11px] text-[#0070f4]">
-                        {m.finishedProductCode ?? detail.summary.productCode}
-                      </td>
-                    )}
-                    <td className="py-2 px-3 text-center text-slate-500">{m.unitName}</td>
-                    <td className="py-2 px-3 text-right">{fmtQty(m.requiredQty)}</td>
-                    <td className="py-2 px-3 text-right">{fmtQty(m.issuedQty)}</td>
-                    <td className={`py-2 px-3 text-right font-semibold ${m.shortageQty > 0 ? 'text-[#d97706]' : 'text-[#16a34a]'}`}>
-                      {fmtQty(m.shortageQty)}
-                    </td>
-                    <td className={`py-2 px-3 text-right ${available <= 0 ? 'text-[#fb2c36]' : ''}`}>{fmtQty(m.availableQty)}</td>
-                    <td className="py-1.5 px-3">
-                      <input
-                        inputMode="decimal"
-                        value={inputs[m.requirementId] ?? ''}
-                        onChange={(e) =>
-                          guardQtyInput(e.currentTarget, inputs[m.requirementId] ?? '', (v) =>
-                            setInputs((prev) => ({ ...prev, [m.requirementId]: v }))
-                          )
-                        }
-                        placeholder="0"
-                        className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none ${
-                          invalid ? 'border-[#fb2c36] bg-[#fef2f2]' : exceeds ? 'border-amber-400' : 'border-slate-300 focus:border-[#0070f4]'
-                        }`}
-                        title={invalid ? 'Không được âm và không vượt tồn kho' : exceeds ? 'Luỹ kế vượt nhu cầu' : undefined}
-                      />
-                    </td>
-                  </tr>
-                );
-              })
+                  )}
+                  <td className="py-2 px-3 text-center text-slate-500">{g.unitName}</td>
+                  <td className="py-2 px-3 text-right">{fmtQty(g.requiredQty)}</td>
+                  <td className="py-2 px-3 text-right">{fmtQty(g.issuedQty)}</td>
+                  <td className={`py-2 px-3 text-right font-semibold ${g.shortageQty > 0 ? 'text-[#d97706]' : 'text-[#16a34a]'}`}>
+                    {fmtQty(g.shortageQty)}
+                  </td>
+                  <td className={`py-2 px-3 text-right ${available <= 0 ? 'text-[#fb2c36]' : ''}`}>{fmtQty(g.availableQty)}</td>
+                  <td className="py-1.5 px-3">
+                    <input
+                      inputMode="decimal"
+                      disabled={noProduct}
+                      value={inputs[g.materialId] ?? ''}
+                      onChange={(e) =>
+                        guardQtyInput(e.currentTarget, inputs[g.materialId] ?? '', (v) =>
+                          setInputs((prev) => ({ ...prev, [g.materialId]: v }))
+                        )
+                      }
+                      placeholder="0"
+                      className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none disabled:bg-slate-50 ${
+                        invalid ? 'border-[#fb2c36] bg-[#fef2f2]' : exceeds ? 'border-amber-400' : 'border-slate-300 focus:border-[#0070f4]'
+                      }`}
+                      title={invalid ? 'Không được âm và không vượt tồn kho' : exceeds ? 'Luỹ kế vượt nhu cầu' : undefined}
+                    />
+                  </td>
+                </tr>
+              ))
             )}
           </tbody>
         </table>

@@ -4,11 +4,11 @@
 // hệ thống TỰ SINH phiếu nhập thành phẩm vào kho đã chọn. Nhập đủ kế hoạch thì lệnh chuyển Hoàn thành;
 // chưa đủ thì lệnh vẫn Đang sản xuất để duyệt nhập tiếp đợt sau (BR-38); tick "Kết thúc lệnh" (bắt buộc lý do)
 // để chuyển Hoàn thành luôn khi không sản xuất bù (vd có thành phẩm lỗi).
-// Vị trí lưu kho: chọn từ trường "Vị trí" của danh mục Hàng hóa, không bắt buộc.
+// Vị trí lưu kho: đã ẩn khỏi form (danh sách cũ lấy "Vị trí" của mọi hàng hóa, không theo kho nhận) → gửi null.
 // Giữ luật của nhập thành phẩm: BR-35 vượt kế hoạch hỏi [Có]/[Không], BR-36 chỉ SL đạt vào tồn,
 // BR-37 cần nhiều NVL hơn số đã xuất → bắt buộc ghi chú (phiếu gắn cờ xem xét).
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
@@ -49,9 +49,6 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const s = detail.summary;
   const { activeWarehouse, warehouses } = useActiveWarehouse();
   const [warehouseId, setWarehouseId] = useState<number>(activeWarehouse.warehouseId);
-  /** Các vị trí đang dùng trong danh mục Hàng hóa (trường "Vị trí") */
-  const [locations, setLocations] = useState<string[]>([]);
-  const [locationName, setLocationName] = useState('');
   const [lotNumber, setLotNumber] = useState(s.code);
   const [productionDate, setProductionDate] = useState(todayIso());
   const [notes, setNotes] = useState('');
@@ -92,21 +89,6 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
       };
     });
   });
-
-  useEffect(() => {
-    let stale = false;
-    productionService
-      .getLocations()
-      .then((items) => {
-        if (!stale) setLocations(items);
-      })
-      .catch(() => {
-        if (!stale) setLocations([]);
-      });
-    return () => {
-      stale = true;
-    };
-  }, []);
 
   const parsed = useMemo(
     () =>
@@ -181,7 +163,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
       const result = await productionService.approveOrder(s.productionOrderId, {
         warehouseId,
         locationId: null,
-        locationName: locationName || null,
+        locationName: null,
         lotNumber: lotNumber.trim() || null,
         productionDate: productionDate || null,
         notes: notes.trim() || null,
@@ -404,18 +386,6 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                 {warehouses.map((w) => (
                   <option key={w.warehouseId} value={w.warehouseId}>
                     {w.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className={labelCls}>Vị trí lưu kho</label>
-              {/* Lấy từ trường "Vị trí" của danh mục Hàng hóa; không bắt buộc */}
-              <select value={locationName} onChange={(e) => setLocationName(e.target.value)} className={inputCls}>
-                <option value="">{locations.length === 0 ? 'Danh mục hàng hóa chưa có vị trí' : 'Không chọn vị trí'}</option>
-                {locations.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
                   </option>
                 ))}
               </select>

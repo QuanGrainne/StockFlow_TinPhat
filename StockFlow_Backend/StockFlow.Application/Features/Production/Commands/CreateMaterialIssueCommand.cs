@@ -106,15 +106,18 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
         var stocktakeError = await StocktakeGuard.CheckAsync(_context, req.WarehouseId, materialIds, ct);
         if (stocktakeError != null) return Result.Failure<MaterialIssueDto>(stocktakeError);
 
-        // BR-33: không vượt tồn hiện có
+        // BR-33: không vượt tồn hiện có. Một NVL dùng cho nhiều thành phẩm của lệnh có nhiều dòng định mức
+        // → so TỔNG SL thực xuất của NVL đó trên phiếu với tồn (so từng dòng thì cộng lại có thể vượt tồn).
         var available = await ProductionStockOps.AvailableAsync(_context, req.WarehouseId, materialIds, ct);
         var materials = await _context.MstProducts.Where(p => materialIds.Contains(p.ProductId)).ToDictionaryAsync(p => p.ProductId, ct);
-        foreach (var l in lines)
+        var issuedByMaterial = lines
+            .GroupBy(l => requirements[l.RequirementId].MaterialId)
+            .Select(g => new { MaterialId = g.Key, Quantity = g.Sum(l => l.Quantity) });
+        foreach (var m in issuedByMaterial)
         {
-            var r = requirements[l.RequirementId];
-            if (l.Quantity > Math.Max(0, available.GetValueOrDefault(r.MaterialId)))
+            if (m.Quantity > Math.Max(0, available.GetValueOrDefault(m.MaterialId)))
                 return Result.Failure<MaterialIssueDto>(
-                    $"{ProductionMessages.InvalidIssueQuantity} ({materials[r.MaterialId].ProductCode}: tồn {available.GetValueOrDefault(r.MaterialId):0.##})");
+                    $"{ProductionMessages.InvalidIssueQuantity} ({materials[m.MaterialId].ProductCode}: tồn {available.GetValueOrDefault(m.MaterialId):0.##})");
         }
 
         // BR-34: luỹ kế vượt nhu cầu phải có lý do

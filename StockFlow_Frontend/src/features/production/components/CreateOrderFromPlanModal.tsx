@@ -86,8 +86,14 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
     : defaultDeadlinePast
       ? 'Ngày kết thúc kế hoạch của các dòng đã chọn đã qua, vui lòng chọn hạn hoàn thành.'
       : null;
+  // Xưởng phụ trách bắt buộc (backend chặn cùng luật)
+  const workshopError = workshop.trim() ? null : 'Vui lòng nhập xưởng phụ trách.';
   const formError =
-    selected.length === 0 ? 'Vui lòng chọn ít nhất một thành phẩm.' : errors.some(Boolean) ? 'Vui lòng sửa số lượng không hợp lệ.' : deadlineError;
+    selected.length === 0
+      ? 'Vui lòng chọn ít nhất một thành phẩm.'
+      : errors.some(Boolean)
+        ? 'Vui lòng sửa số lượng không hợp lệ.'
+        : deadlineError ?? workshopError;
 
   const patch = (productId: number, p: Partial<Row>) =>
     setRows((rs) => rs.map((r) => (r.productId === productId ? { ...r, ...p } : r)));
@@ -102,7 +108,7 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
         productId: 0,
         plannedQuantity: 0,
         deadline: deadline || null,
-        workshop: workshop.trim() || null,
+        workshop: workshop.trim(),
         notes: notes.trim() || null,
         items: selected.map((r) => ({ productId: r.productId, plannedQuantity: parsePlanQty(r.quantityText).value })),
         clientRequestId,
@@ -230,8 +236,17 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
               </p>
             </div>
             <div>
-              <label className={labelCls}>Xưởng phụ trách</label>
-              <input value={workshop} maxLength={200} onChange={(e) => setWorkshop(e.target.value)} className={inputCls} />
+              <label className={labelCls}>
+                Xưởng phụ trách <span className="text-[#fb2c36]">*</span>
+              </label>
+              <input
+                value={workshop}
+                maxLength={200}
+                onChange={(e) => setWorkshop(e.target.value)}
+                placeholder="VD: Xưởng pháo giấy"
+                className={`${inputCls} ${touched && workshopError ? 'border-[#fb2c36]' : ''}`}
+              />
+              {touched && workshopError && <p className="mt-1 text-[11px] text-[#fb2c36]">{workshopError}</p>}
             </div>
             <div>
               <label className={labelCls}>Ghi chú</label>
