@@ -263,3 +263,6 @@ public record ProductStockAdjustmentDto(
     decimal Delta,
     decimal UnitCost,
     string? StocktakeCode = null);
+
+/// <summary>Đổi tên vị trí / thương hiệu: mọi hàng hóa đang dùng OldName chuyển sang NewName.</summary>
+public record RenameProductTextValueRequest(string OldName, string NewName);

@@ -51,19 +51,12 @@ export type FilterSidebarState = {
   createdDate?: string;
   createdDateFrom?: string;
   createdDateTo?: string;
-  // Attributes matching screenshots
-  attrType: string;
-  attrColor: string;
-  attrSize: string;
-  attrKg?: string;
-  attrKho?: string;
-  attrThung?: string;
+  /** Lọc theo thuộc tính thật của hàng hóa: tên thuộc tính (VD "MÀU SẮC") → giá trị cần tìm */
+  attrValues?: Record<string, string>;
   supplier?: string;
   suppliers?: string[];
   location?: string;
   locations?: string[];
-  productType?: string;
-  productTypes?: string[];
   directSale: DirectSaleType;
   businessStatus: BusinessStatusType;
   channelLinked?: 'all' | 'yes' | 'no';
@@ -74,6 +67,8 @@ type ProductFilterSidebarProps = {
   onChange: (patch: Partial<FilterSidebarState>) => void;
   onCreateCategory: () => void;
   onCreateLocation?: () => void;
+  /** Bút chì cạnh từng vị trí ở bộ lọc: mở hộp Sửa vị trí (đổi tên / xóa) */
+  onEditLocation?: (name: string) => void;
   categoriesList?: string[];
   categoryCounts?: Record<string, number>;
   /** Nhóm hàng thật trong DB: hiện nút bút chì để sửa / xóa (nhóm loại hàng, nhóm mặc định thì không) */
@@ -81,6 +76,8 @@ type ProductFilterSidebarProps = {
   onEditCategory?: (name: string) => void;
   suppliersList?: string[];
   locationsList?: string[];
+  /** Tên thuộc tính đang có trên hàng hóa (lấy từ dữ liệu thật) – mỗi tên một ô lọc */
+  attributeNames?: string[];
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   onResetFilters?: () => void;
@@ -92,12 +89,9 @@ export const INITIAL_FILTER_STATE: FilterSidebarState = {
   stockCriteria: 'all',
   expectedOutOfStockType: 'all',
   createdDateType: 'all',
-  attrType: '',
-  attrColor: '',
-  attrSize: '',
+  attrValues: {},
   suppliers: [],
   locations: [],
-  productTypes: [],
   directSale: 'all',
   // Mặc định chỉ hiện hàng đang kinh doanh
   businessStatus: 'active',
@@ -107,27 +101,6 @@ export const INITIAL_FILTER_STATE: FilterSidebarState = {
 // Không truyền danh sách nhóm thì để trống (không dùng nhóm viết cứng không có trong DB)
 const DEFAULT_CATEGORIES: string[] = [];
 
-const DEFAULT_SUPPLIERS = [
-  'kiểm kho',
-  'tuân xả vải',
-  'xưởng sỉ',
-  'Ba Vì Milk',
-  'Công ty TNHH Tín Phát',
-  'Tập đoàn Hoa Sen',
-  'Thép Hòa Phát',
-  'Sơn AkzoNobel Việt Nam',
-  'Nhà máy Cơ khí Miền Bắc',
-];
-
-const DEFAULT_LOCATIONS = [
-  'Kho thành phẩm',
-  'Kho nguyên vật liệu',
-  'Khu A - Kệ 01',
-  'Khu B - Kệ 02',
-  'Khu C - Kệ 03',
-];
-
-const PRODUCT_TYPES = ['Hàng hóa', 'Dịch vụ', 'Combo - đóng gói'];
 
 const STOCK_CRITERIA_OPTIONS: { label: string; value: StockCriteriaType }[] = [
   { label: 'Tất cả', value: 'all' },
@@ -885,6 +858,7 @@ function MultiSelectPillBox({
   onToggle,
   onClose,
   onCreateNew,
+  onEditOption,
 }: {
   label: string;
   placeholder?: string;
@@ -895,6 +869,8 @@ function MultiSelectPillBox({
   onToggle: () => void;
   onClose: () => void;
   onCreateNew?: () => void;
+  /** Có thì mỗi lựa chọn có nút bút chì (hiện khi rê chuột) để sửa tên / xóa */
+  onEditOption?: (option: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const boxRef = useRef<HTMLDivElement>(null);
@@ -1000,7 +976,7 @@ function MultiSelectPillBox({
                         onChange([...selected, opt]);
                       }
                     }}
-                    className={`px-3 py-1.5 text-xs cursor-pointer flex items-center justify-between transition ${
+                    className={`group px-3 py-1.5 text-xs cursor-pointer flex items-center justify-between transition ${
                       isChecked ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
@@ -1014,6 +990,21 @@ function MultiSelectPillBox({
                       </div>
                       <span className="truncate">{opt}</span>
                     </div>
+                    {onEditOption && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          // Không tick lựa chọn khi bấm bút chì
+                          e.stopPropagation();
+                          onClose();
+                          onEditOption(opt);
+                        }}
+                        className="ml-1 p-1 rounded text-slate-400 opacity-0 group-hover:opacity-100 hover:text-[#0071BA] hover:bg-blue-50 transition cursor-pointer shrink-0"
+                        title={`Sửa / xóa "${opt}"`}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -1076,12 +1067,14 @@ export default function ProductFilterSidebar({
   onChange,
   onCreateCategory,
   onCreateLocation,
+  onEditLocation,
   categoriesList = DEFAULT_CATEGORIES,
   categoryCounts = {},
   editableCategories,
   onEditCategory,
-  suppliersList = DEFAULT_SUPPLIERS,
-  locationsList = DEFAULT_LOCATIONS,
+  suppliersList = [],
+  locationsList = [],
+  attributeNames = [],
   isCollapsed = false,
   onToggleCollapse,
   onResetFilters,
@@ -1140,7 +1133,6 @@ export default function ProductFilterSidebar({
   const [stockOpen, setStockOpen] = useState(false);
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
-  const [typeOpen, setTypeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
 
   // Popover for Expected Date
@@ -1229,7 +1221,6 @@ export default function ProductFilterSidebar({
       setStockOpen(false);
       setSupplierOpen(false);
       setLocationOpen(false);
-      setTypeOpen(false);
       setStatusOpen(false);
       setExpectedPeriodPopoverOpen(false);
       setExpectedDateRangeOpen(false);
@@ -1510,7 +1501,6 @@ export default function ProductFilterSidebar({
                 setStockOpen(false);
                 setSupplierOpen(false);
                 setLocationOpen(false);
-                setTypeOpen(false);
                 setStatusOpen(false);
                 setShowPresetPopover(false);
                 setShowCustomPopover(false);
@@ -1696,7 +1686,6 @@ export default function ProductFilterSidebar({
                 setCategoryOpen(false);
                 setSupplierOpen(false);
                 setLocationOpen(false);
-                setTypeOpen(false);
                 setStatusOpen(false);
                 setShowPresetPopover(false);
                 setShowCustomPopover(false);
@@ -1958,79 +1947,40 @@ export default function ProductFilterSidebar({
           </div>
         </div>
 
-        {/* 5. Thuộc tính (Matches Screenshot 1) */}
-        <div>
-          <div className="text-[13px] font-semibold text-slate-800 mb-1.5">Thuộc tính</div>
-          <div className="space-y-1.5">
-            {/* Input 1: LOẠI */}
-            <input
-              type="text"
-              placeholder="LOẠI"
-              value={state.attrType}
-              onChange={(e) => onChange({ attrType: e.target.value })}
-              className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-            />
-
-            {/* Input 2: MÀU */}
-            <input
-              type="text"
-              placeholder="MÀU"
-              value={state.attrColor}
-              onChange={(e) => onChange({ attrColor: e.target.value })}
-              className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-            />
-
-            {/* Input 3: SIZE */}
-            <input
-              type="text"
-              placeholder="SIZE"
-              value={state.attrSize}
-              onChange={(e) => onChange({ attrSize: e.target.value })}
-              className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-            />
-
-            {/* Expanded Inputs: KG, KHỔ, THÙNG (THÙNG = 600 VỈ) */}
-            {expandAttributes && (
-              <div className="space-y-1.5 pt-0.5 animate-in fade-in duration-100">
-                {/* Input 4: KG */}
+        {/* 5. Thuộc tính: mỗi thuộc tính đang có trên hàng hóa (VD MÀU SẮC, SIZE) một ô lọc; chưa hàng nào có thuộc tính thì ẩn */}
+        {attributeNames.length > 0 && (
+          <div>
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 mb-1.5">
+              <span>Thuộc tính</span>
+              {Object.values(state.attrValues ?? {}).some((v) => v.trim()) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />
+              )}
+            </div>
+            <div className="space-y-1.5">
+              {(expandAttributes ? attributeNames : attributeNames.slice(0, 3)).map((name) => (
                 <input
+                  key={name}
                   type="text"
-                  placeholder="KG"
-                  value={state.attrKg ?? ''}
-                  onChange={(e) => onChange({ attrKg: e.target.value })}
-                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
+                  placeholder={name.toUpperCase()}
+                  value={state.attrValues?.[name] ?? ''}
+                  onChange={(e) => onChange({ attrValues: { ...(state.attrValues ?? {}), [name]: e.target.value } })}
+                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
                 />
+              ))}
 
-                {/* Input 5: KHỔ */}
-                <input
-                  type="text"
-                  placeholder="KHỔ"
-                  value={state.attrKho ?? ''}
-                  onChange={(e) => onChange({ attrKho: e.target.value })}
-                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-                />
-
-                {/* Input 6: THÙNG (THÙNG = 600 VỈ) */}
-                <input
-                  type="text"
-                  placeholder="THÙNG (THÙNG = 600 VỈ)"
-                  value={state.attrThung ?? ''}
-                  onChange={(e) => onChange({ attrThung: e.target.value })}
-                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-                />
-              </div>
-            )}
-
-            {/* Nút thu gọn / mở rộng danh sách thuộc tính */}
-            <button
-              type="button"
-              onClick={() => setExpandAttributes(!expandAttributes)}
-              className="text-[13px] font-semibold text-slate-800 hover:text-blue-600 inline-block cursor-pointer pt-1 transition"
-            >
-              {expandAttributes ? 'Thu gọn' : 'Mở rộng'}
-            </button>
+              {/* Nhiều hơn 3 thuộc tính: nút thu gọn / mở rộng */}
+              {attributeNames.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandAttributes(!expandAttributes)}
+                  className="text-[13px] font-semibold text-slate-800 hover:text-blue-600 inline-block cursor-pointer pt-1 transition"
+                >
+                  {expandAttributes ? 'Thu gọn' : 'Mở rộng'}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 6. Nhà cung cấp (Multi-select có tag theo Ảnh 2) */}
         <MultiSelectPillBox
@@ -2043,7 +1993,6 @@ export default function ProductFilterSidebar({
           onToggle={() => {
             setSupplierOpen(!supplierOpen);
             setLocationOpen(false);
-            setTypeOpen(false);
             setCategoryOpen(false);
             setStatusOpen(false);
           }}
@@ -2059,35 +2008,17 @@ export default function ProductFilterSidebar({
           onChange={(items) => onChange({ locations: items, location: items[0] })}
           isOpen={locationOpen}
           onCreateNew={onCreateLocation}
+          onEditOption={onEditLocation}
           onToggle={() => {
             setLocationOpen(!locationOpen);
             setSupplierOpen(false);
-            setTypeOpen(false);
             setCategoryOpen(false);
             setStatusOpen(false);
           }}
           onClose={() => setLocationOpen(false)}
         />
 
-        {/* 8. Loại hàng (Multi-select có tag theo Ảnh 2) */}
-        <MultiSelectPillBox
-          label="Loại hàng"
-          placeholder="Chọn loại hàng"
-          selected={state.productTypes || (state.productType ? [state.productType] : [])}
-          options={PRODUCT_TYPES}
-          onChange={(items) => onChange({ productTypes: items, productType: items[0] })}
-          isOpen={typeOpen}
-          onToggle={() => {
-            setTypeOpen(!typeOpen);
-            setSupplierOpen(false);
-            setLocationOpen(false);
-            setCategoryOpen(false);
-            setStatusOpen(false);
-          }}
-          onClose={() => setTypeOpen(false)}
-        />
-
-        {/* 9. Bán trực tiếp */}
+        {/* 8. Bán trực tiếp */}
         <div>
           <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 mb-1.5">
             <span>Bán trực tiếp</span>
@@ -2131,7 +2062,7 @@ export default function ProductFilterSidebar({
         </div>
 
 
-        {/* 10. Trạng thái kinh doanh Dropdown (Bottom) */}
+        {/* 9. Trạng thái kinh doanh Dropdown (Bottom) */}
         <div className="pt-1">
           <div className="relative">
             <div
@@ -2141,7 +2072,6 @@ export default function ProductFilterSidebar({
                 setStockOpen(false);
                 setSupplierOpen(false);
                 setLocationOpen(false);
-                setTypeOpen(false);
                 setShowPresetPopover(false);
                 setShowCustomPopover(false);
                 setExpectedPeriodPopoverOpen(false);

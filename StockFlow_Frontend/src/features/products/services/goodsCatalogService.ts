@@ -152,6 +152,9 @@ export interface ProductListParams {
   status?: string;
 }
 
+/** Ô chữ trên hàng hóa sửa tên / xóa hàng loạt được (bút chì trong ô chọn Vị trí, Thương hiệu) */
+export type ProductTextField = 'locations' | 'brands';
+
 export const productService = {
   /** Thẻ kho của hàng hóa tại 1 chi nhánh (chỉ xem) */
   getStockCard(id: number | string, warehouseId: number): Promise<StockCardEntry[]> {
@@ -283,5 +286,17 @@ export const productService = {
       console.error('API importProducts failed:', e);
       throw e;
     }
+  },
+
+  /** Đổi tên vị trí / thương hiệu cho mọi hàng hóa đang dùng tên cũ; trả về số hàng hóa được cập nhật */
+  async renameTextValue(field: ProductTextField, oldName: string, newName: string): Promise<number> {
+    const res = await apiClient.put<{ count: number }>(`/api/products/${field}`, { oldName, newName });
+    return res?.count ?? 0;
+  },
+
+  /** Xóa vị trí / thương hiệu: để trống ô đó ở mọi hàng hóa đang dùng; trả về số hàng hóa được cập nhật */
+  async deleteTextValue(field: ProductTextField, name: string): Promise<number> {
+    const res = await apiClient.delete<{ count: number }>(`/api/products/${field}?name=${encodeURIComponent(name)}`);
+    return res?.count ?? 0;
   },
 };

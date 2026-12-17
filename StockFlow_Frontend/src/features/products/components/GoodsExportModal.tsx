@@ -31,7 +31,8 @@ export const EXPORT_COLUMN_GROUPS: ColumnGroup[] = [
         label: 'Loại hàng',
         defaultChecked: true,
         width: 14,
-        getValue: (item) => (item as any).productType || 'Hàng hóa',
+        // Loại hàng thật (Thành phẩm / Nguyên vật liệu); trước đây luôn ghi "Hàng hóa"
+        getValue: (item) => item.category || '',
       },
       {
         id: 'code',
