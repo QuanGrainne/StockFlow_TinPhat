@@ -1,7 +1,7 @@
 // src/features/products/components/catalog/SearchableCreatableSelect.tsx
 // T19 lát 2: chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx.
 import React, { useState, useRef, useEffect, useMemo } from 'react';
-import { Check, ChevronDown, Plus, Search } from 'lucide-react';
+import { Check, ChevronDown, Pencil, Plus, Search } from 'lucide-react';
 
 // ─── Component Dropdown Nhóm hàng / Thương hiệu (Kính lúp & Tạo mới) ───────────
 interface SearchableCreatableSelectProps {
@@ -9,6 +9,8 @@ interface SearchableCreatableSelectProps {
   required?: boolean;
   onCreateNew?: () => void;
   createButtonText?: string;
+  /** Có thì mỗi lựa chọn có nút bút chì (hiện khi rê chuột) để sửa tên / xóa lựa chọn đó */
+  onEditOption?: (option: string) => void;
   value: string;
   onChange: (val: string) => void;
   options: string[];
@@ -24,6 +26,7 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
   required = false,
   onCreateNew,
   createButtonText = 'Tạo mới',
+  onEditOption,
   value,
   onChange,
   options,
@@ -147,12 +150,29 @@ export const SearchableCreatableSelect: React.FC<SearchableCreatableSelectProps>
                       onChange(opt);
                       setIsOpen(false);
                     }}
-                    className={`px-3 py-2 cursor-pointer transition flex items-center justify-between ${
+                    className={`group px-3 py-2 cursor-pointer transition flex items-center justify-between gap-2 ${
                       isSelected ? 'bg-blue-50/70 text-blue-700 font-bold' : 'text-slate-700 hover:bg-blue-50 hover:text-blue-700'
                     }`}
                   >
                     <span className="truncate">{opt}</span>
-                    {isSelected && <Check size={13} className="text-blue-600 flex-shrink-0" />}
+                    <span className="flex items-center gap-1 flex-shrink-0">
+                      {isSelected && <Check size={13} className="text-blue-600" />}
+                      {onEditOption && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            // Không chọn lựa chọn khi bấm bút chì
+                            e.stopPropagation();
+                            setIsOpen(false);
+                            onEditOption(opt);
+                          }}
+                          className="p-1 rounded text-slate-400 opacity-0 group-hover:opacity-100 hover:text-[#0071BA] hover:bg-white transition cursor-pointer"
+                          title={`Sửa / xóa "${opt}"`}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                      )}
+                    </span>
                   </div>
                 );
               })

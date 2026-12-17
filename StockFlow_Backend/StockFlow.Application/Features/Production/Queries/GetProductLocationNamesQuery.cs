@@ -19,11 +19,15 @@ public class GetProductLocationNamesQueryHandler : IRequestHandler<GetProductLoc
 
     public async Task<Result<List<string>>> Handle(GetProductLocationNamesQuery query, CancellationToken ct)
     {
-        var names = await _context.MstProducts.AsNoTracking()
+        var raw = await _context.MstProducts.AsNoTracking()
             .Where(p => p.LocationName != null && p.LocationName.Trim() != "")
-            .Select(p => p.LocationName!.Trim())
-            .Distinct()
+            .Select(p => p.LocationName!)
             .ToListAsync(ct);
+        // Gộp tên chỉ khác hoa / thường, khoảng trắng (giống màn Quản lý vị trí): lấy cách viết dùng nhiều nhất
+        var names = raw
+            .GroupBy(StockFlow.Application.Features.Products.Helpers.ProductTextValues.Key)
+            .Select(g => g.GroupBy(n => n.Trim()).OrderByDescending(x => x.Count()).First().Key)
+            .ToList();
         names.Sort(StringComparer.Create(new System.Globalization.CultureInfo("vi-VN"), ignoreCase: true));
         return Result.Success(names);
     }

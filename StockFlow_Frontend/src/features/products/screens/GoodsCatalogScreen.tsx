@@ -29,7 +29,6 @@ import {
   Clock,
   ChevronDown,
   ChevronUp,
-  TrendingUp,
   History,
   QrCode,
   Image as ImageIcon,
@@ -47,11 +46,10 @@ import {
   ArrowDownToLine,
   Inbox,
 } from 'lucide-react';
-import { productService, type ProductCategoryItem } from '../services/goodsCatalogService';
+import { productService, type ProductCategoryItem, type ProductTextField } from '../services/goodsCatalogService';
 import { EditCategoryModal } from '../components/catalog/EditCategoryModal';
 import { adminService } from '@/features/admin/services/adminService';
 import { WarehouseFacility } from '@/features/admin/types';
-import { SkuAnalyticsModal } from '../components/SkuAnalyticsModal';
 import { getActiveWarehouse, useActiveWarehouse, useAuthorizedWarehouses } from '@/lib/warehouse/useActiveWarehouse';
 import ViewPriceBooksModal from '../components/ViewPriceBooksModal';
 import GoodsExportModal from '../components/GoodsExportModal';
@@ -77,16 +75,11 @@ import {
   getItemCreatedTime,
   parseDateToComparable,
 } from '../components/catalog/goodsCatalogUtils';
-import {
-  DEFAULT_BRAND_OPTIONS,
-  DEFAULT_UOM_OPTIONS,
-  DEFAULT_ATTR_TYPE_OPTIONS,
-  DEFAULT_LOCATION_OPTIONS,
-} from '../components/catalog/goodsCatalogDefaults';
 import { CustomCombobox } from '../components/catalog/CustomCombobox';
 import { SearchableCreatableSelect } from '../components/catalog/SearchableCreatableSelect';
 import { QuickCreateCategoryModal } from '../components/catalog/QuickCreateCategoryModal';
 import { QuickCreateLocationModal } from '../components/catalog/QuickCreateLocationModal';
+import { EditOptionNameModal } from '../components/catalog/EditOptionNameModal';
 import { QuickCreateBrandModal } from '../components/catalog/QuickCreateBrandModal';
 import { GoodsCatalogPagination } from '../components/catalog/GoodsCatalogPagination';
 import { CostScopeConfirmModal } from '../components/catalog/CostScopeConfirmModal';
@@ -152,6 +145,16 @@ function nextVariantStamp(): number {
 function totalStockOf(item: GoodsItem): number {
   const byWh = item.stockByWarehouse ?? [];
   return byWh.length > 0 ? byWh.reduce((s, w) => s + (Number(w.actualStock) || 0), 0) : Number(item.stockQuantity) || 0;
+}
+
+/** Gom tên (thương hiệu, ĐVT, thuộc tính...) lấy từ dữ liệu thật: bỏ trống, bỏ khoảng trắng thừa, không phân biệt hoa thường */
+function uniqueNames(names: (string | undefined | null)[]): string[] {
+  const byKey = new Map<string, string>();
+  names.forEach((n) => {
+    const trimmed = (n ?? '').trim().replace(/\s+/g, ' ');
+    if (trimmed && !byKey.has(trimmed.toLowerCase())) byKey.set(trimmed.toLowerCase(), trimmed);
+  });
+  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, 'vi'));
 }
 
 /** Dữ liệu để mở modal Thiết lập ĐVT & thuộc tính cho một hàng hóa */
@@ -297,12 +300,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     if (filterSidebarState.stockCriteria !== 'all') count++;
     if (filterSidebarState.expectedOutOfStockType !== 'all' || (filterSidebarState.expectedOutOfStockPeriod && filterSidebarState.expectedOutOfStockPeriod !== 'Toàn thời gian')) count++;
     if (filterSidebarState.createdDateType !== 'all' || (filterSidebarState.createdPeriod && filterSidebarState.createdPeriod !== 'Toàn thời gian')) count++;
-    if (filterSidebarState.attrType?.trim()) count++;
-    if (filterSidebarState.attrColor?.trim()) count++;
-    if (filterSidebarState.attrSize?.trim()) count++;
+    if (Object.values(filterSidebarState.attrValues ?? {}).some((v) => v.trim())) count++;
     if ((filterSidebarState.suppliers?.length ?? 0) > 0 || filterSidebarState.supplier?.trim()) count++;
     if ((filterSidebarState.locations?.length ?? 0) > 0 || filterSidebarState.location?.trim()) count++;
-    if ((filterSidebarState.productTypes?.length ?? 0) > 0 || filterSidebarState.productType?.trim()) count++;
     if (filterSidebarState.directSale !== 'all') count++;
     if (filterSidebarState.businessStatus !== 'active') count++; // mặc định = đang kinh doanh
     return count;
@@ -371,15 +371,23 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     return Array.from(set).filter(Boolean);
   }, [goods, customCategories]);
 
-  const brandsList = useMemo(() => {
-    const set = new Set<string>();
-    goods.forEach((g) => {
-      if (g.brand) set.add(g.brand);
-    });
-    customBrands.forEach((b) => set.add(b));
-    DEFAULT_BRAND_OPTIONS.forEach((b) => set.add(b));
-    return Array.from(set).filter(Boolean);
-  }, [goods, customBrands]);
+  // Chỉ thương hiệu đang gán cho hàng hóa (+ thương hiệu vừa tạo nhanh); không thêm danh sách mẫu viết cứng
+  const brandsList = useMemo(
+    () => uniqueNames([...goods.map((g) => g.brand), ...customBrands]),
+    [goods, customBrands]
+  );
+
+  // Gợi ý ĐVT: các đơn vị đang dùng trên hàng hóa (đơn vị cơ bản + đơn vị quy đổi); ô vẫn cho gõ tự do
+  const uomOptions = useMemo(
+    () => uniqueNames(goods.flatMap((g) => [g.uom, ...(g.units ?? []).map((u) => u.name)])),
+    [goods]
+  );
+
+  // Tên thuộc tính đang dùng trên hàng hóa (VD MÀU SẮC, SIZE): gợi ý khi thiết lập thuộc tính + ô lọc ở bộ lọc
+  const attributeNames = useMemo(
+    () => uniqueNames(goods.flatMap((g) => (g.attributes ?? []).map((a) => a.name))),
+    [goods]
+  );
 
   // NCC lấy từ các phiếu nhập đã hoàn thành (trường chỉ đọc, dạng "NCC A, NCC B")
   const suppliersList = useMemo(() => {
@@ -400,15 +408,22 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [newLocationName, setNewLocationName] = useState('');
   const [newLocationDesc, setNewLocationDesc] = useState('');
 
+  // Chỉ lấy vị trí thật đang gán cho hàng hóa (+ vị trí vừa tạo nhanh chưa lưu); gộp các cách viết hoa/thường khác nhau
   const locationsList = useMemo(() => {
-    const set = new Set<string>();
-    goods.forEach((g) => {
-      if (g.locationName) set.add(g.locationName);
-    });
-    customLocations.forEach((l) => set.add(l));
-    DEFAULT_LOCATION_OPTIONS.forEach((l) => set.add(l));
-    return Array.from(set).filter(Boolean);
+    const byKey = new Map<string, string>();
+    const add = (name?: string) => {
+      const trimmed = (name ?? '').trim().replace(/\s+/g, ' ');
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!byKey.has(key)) byKey.set(key, trimmed);
+    };
+    goods.forEach((g) => add(g.locationName));
+    customLocations.forEach(add);
+    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, 'vi'));
   }, [goods, customLocations]);
+
+  // Sửa / xóa một vị trí hoặc thương hiệu (bút chì trong ô chọn) – đều là ô chữ trên hàng hóa, không có bảng riêng
+  const [editingTextValue, setEditingTextValue] = useState<{ field: ProductTextField; name: string } | null>(null);
 
   // Thống kê số lượng sản phẩm theo từng nhóm hàng (Ảnh 1)
   const categoryCounts = useMemo(() => {
@@ -506,7 +521,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [formCategory, setFormCategory] = useState<'Thành phẩm' | 'Nguyên vật liệu'>('Thành phẩm');
   const [formSubCategory, setFormSubCategory] = useState('');
   const [formBrand, setFormBrand] = useState('');
-  const [formUom, setFormUom] = useState('Hộp');
+  const [formUom, setFormUom] = useState('');
   const [formSpec, setFormSpec] = useState('');
   const [formWarehouse, setFormWarehouse] = useState('');
   const [formCostPrice, setFormCostPrice] = useState<number | string>(0);
@@ -547,7 +562,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [formDimensionUnit, setFormDimensionUnit] = useState<string>('m');
   const [formImageUrl, setFormImageUrl] = useState('');
   const [formImages, setFormImages] = useState<string[]>([]);
-  const [analyticsItem, setAnalyticsItem] = useState<GoodsItem | null>(null);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -591,7 +605,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   // Modal 2: Thiết lập đơn vị tính & thuộc tính (Chuẩn StockFlow - Ảnh 2, 3, 4)
   const [configModalOpen, setConfigModalOpen] = useState(false);
   const [formUnits, setFormUnits] = useState<GoodsUnitConversion[]>([
-    { name: 'Hộp', conversionRate: 1, isBase: true, isDirectSale: true },
+    { name: '', conversionRate: 1, isBase: true, isDirectSale: true },
   ]);
   const [formAttributes, setFormAttributes] = useState<GoodsAttributeDef[]>([]);
   const [formVariants, setFormVariants] = useState<GoodsVariantItem[]>([]);
@@ -733,10 +747,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             code: p.code || p.productCode,
             name: p.name || p.productName,
             category: (p.type === 'RAW_MATERIAL' || p.categoryName === 'Nguyên vật liệu') ? 'Nguyên vật liệu' : 'Thành phẩm',
-            subCategory: p.categoryName || 'Hàng hóa thường',
+            subCategory: p.categoryName || '',
             brand: p.brand || undefined,
             uom: p.uom || 'Cái',
-            specification: p.description || 'Quy cách chuẩn',
+            specification: p.description || '',
             // DB chưa lưu "kho tạo" của hàng hóa: để trống → dùng kho chính (kho đang hoạt động đầu tiên, xem creationWarehouseOf)
             warehouse: '',
             stockQuantity: Number(p.stockQuantity) || 0,
@@ -755,18 +769,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             dimensions: parsedDims,
             locationName: p.locationName || undefined,
             isDirectSale: p.isDirectSale ?? true,
-            imageUrl: (() => {
-              if (p.imageUrl) return p.imageUrl;
-              const code = (p.code || p.productCode || '').toUpperCase();
-              if (code.includes('KE001')) return 'https://images.unsplash.com/photo-1581244277943-fe4a9c777189?w=400&auto=format&fit=crop&q=80';
-              if (code.includes('SP01')) return 'https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=400&auto=format&fit=crop&q=80';
-              if (code.includes('SP02')) return 'https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?w=400&auto=format&fit=crop&q=80';
-              if (code.includes('SP03')) return 'https://images.unsplash.com/photo-1513694203232-719a280e022f?w=400&auto=format&fit=crop&q=80';
-              if (code.includes('SP04')) return 'https://images.unsplash.com/photo-1513519245088-0e12902e5a38?w=400&auto=format&fit=crop&q=80';
-              if (code.includes('NV01')) return 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?w=400&auto=format&fit=crop&q=80';
-              if (code.includes('SP652365')) return 'https://images.unsplash.com/photo-1550583724-b2692b85b150?w=400&auto=format&fit=crop&q=80';
-              return undefined;
-            })(),
+            // Chỉ ảnh thật đã lưu; không gán ảnh mẫu theo mã hàng
+            imageUrl: p.imageUrl || undefined,
             units: parsedUnits,
             attributes: parsedAttributes,
             variants: parsedVariants,
@@ -1291,6 +1295,72 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     showToast('Đã tạo vị trí "' + trimmed + '" thành công!');
   };
 
+  /** So sánh vị trí / thương hiệu giống backend: bỏ khoảng trắng thừa, không phân biệt hoa thường */
+  const textValueKey = (v?: string) => (v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const textValueOf = (g: GoodsItem, field: ProductTextField) => (field === 'locations' ? g.locationName : g.brand);
+  const countGoodsUsing = (field: ProductTextField, name: string) =>
+    goods.filter((g) => textValueKey(textValueOf(g, field)) === textValueKey(name)).length;
+
+  /**
+   * Sau khi đổi tên (newName) / xóa (null) vị trí hoặc thương hiệu: cập nhật giá trị tạo nhanh chưa lưu,
+   * ô đang nhập trong form, bộ lọc vị trí; tải lại hàng hóa nếu DB có thay đổi.
+   */
+  const applyTextValueChange = (field: ProductTextField, oldName: string, newName: string | null, dbChanged: boolean) => {
+    const same = (a?: string) => !!a && textValueKey(a) === textValueKey(oldName);
+    const replaceIn = (prev: string[]) => {
+      const kept = prev.filter((x) => !same(x));
+      return newName ? Array.from(new Set([...kept, newName])) : kept;
+    };
+    if (field === 'locations') {
+      setCustomLocations(replaceIn);
+      if (same(formLocation)) setFormLocation(newName ?? '');
+      setFilterSidebarState((prev) => {
+        const picked = prev.locations ?? [];
+        if (!picked.some((l) => same(l))) return prev;
+        const next = replaceIn(picked);
+        return { ...prev, locations: next, location: next[0] };
+      });
+    } else {
+      setCustomBrands(replaceIn);
+      if (same(formBrand)) setFormBrand(newName ?? '');
+    }
+    if (dbChanged) setProductsReloadTick((t) => t + 1);
+  };
+
+  const handleSaveTextValue = async (newName: string) => {
+    if (!editingTextValue) return;
+    const { field, name } = editingTextValue;
+    const noun = field === 'locations' ? 'vị trí' : 'thương hiệu';
+    // Trùng (không phân biệt hoa thường) với giá trị khác đang có → gộp, dùng đúng cách viết đang có
+    const existing = (field === 'locations' ? locationsList : brandsList).find(
+      (x) => textValueKey(x) === textValueKey(newName) && textValueKey(x) !== textValueKey(name)
+    );
+    const target = existing ?? newName;
+    // Giá trị chưa gắn hàng hóa nào (mới "Tạo mới", chưa lưu) thì chỉ sửa trên màn hình
+    const count = countGoodsUsing(field, name) > 0 ? await productService.renameTextValue(field, name, target) : 0;
+    applyTextValueChange(field, name, target, count > 0);
+    setEditingTextValue(null);
+    showToast(
+      count > 0
+        ? `Đã đổi ${noun} "${name}" thành "${target}" cho ${count.toLocaleString('vi-VN')} hàng hóa`
+        : `Đã đổi ${noun} "${name}" thành "${target}"`
+    );
+  };
+
+  const handleDeleteTextValue = async () => {
+    if (!editingTextValue) return;
+    const { field, name } = editingTextValue;
+    const noun = field === 'locations' ? 'vị trí' : 'thương hiệu';
+    const count = countGoodsUsing(field, name) > 0 ? await productService.deleteTextValue(field, name) : 0;
+    applyTextValueChange(field, name, null, count > 0);
+    setEditingTextValue(null);
+    showToast(
+      count > 0
+        ? `Đã xóa ${noun} "${name}" (${count.toLocaleString('vi-VN')} hàng hóa để trống ${noun})`
+        : `Đã xóa ${noun} "${name}"`
+    );
+  };
+
   const handleOpenCreate = () => {
     setModalMode('create');
     setEditingItem(null);
@@ -1301,7 +1371,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormCategory('Thành phẩm');
     setFormSubCategory('');
     setFormBrand('');
-    setFormUom('Hộp');
+    setFormUom('');
     setFormSpec('');
     const validFacs = permittedFacilities.length > 0 ? permittedFacilities : facilities;
     const activeWh = warehouseFilter && warehouseFilter !== 'ALL' && validFacs.some((f) => f.name === warehouseFilter || f.code === warehouseFilter)
@@ -1325,7 +1395,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormImageUrl('');
     setFormImages([]);
     setFormDescription('');
-    setFormUnits([{ name: 'Cái', conversionRate: 1, isBase: true, isDirectSale: true }]);
+    setFormUnits([{ name: '', conversionRate: 1, isBase: true, isDirectSale: true }]);
     setFormAttributes([]);
     setFormVariants([]);
 
@@ -1348,6 +1418,37 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       ...prev,
       [activeWh]: num,
     }));
+  };
+
+  /**
+   * Sao chép: mở form THÊM MỚI điền sẵn thông tin của hàng đang xem (như "Sao chép" của KiotViet).
+   * Mã hàng, mã vạch để trống (hệ thống tự sinh mã), tồn kho = 0, giá vốn = 0 (giá vốn hình thành khi nhập hàng).
+   * Không chép đơn vị quy đổi / thuộc tính / hàng cùng loại vì mỗi dòng đó là một hàng hóa có mã riêng.
+   */
+  const handleOpenCopy = (item: GoodsItem) => {
+    handleOpenCreate();
+    setFormName(item.name);
+    setFormCategory(item.category);
+    setFormSubCategory(item.subCategory);
+    setFormBrand(item.brand || '');
+    setFormUom(item.uom);
+    setFormUnits([{ name: item.uom, conversionRate: 1, isBase: true, isDirectSale: true }]);
+    setFormSpec(item.specification);
+    setFormStandardPrice(item.standardPrice || 0);
+    setFormMinSafe(item.minSafeStock || 0);
+    setFormMaxSafe(item.maxSafeStock || 999999999);
+    setFormLeadTime(item.leadTimeDays ?? '');
+    setFormHasRewardPoints(item.hasRewardPoints ?? true);
+    setFormIsDirectSale(item.isDirectSale ?? true);
+    setFormLocation(item.locationName || '');
+    setFormWeight(item.weight || 0);
+    setFormWidth(item.dimensions?.width ?? '');
+    setFormLength(item.dimensions?.length ?? '');
+    if (item.dimensions?.unit) setFormDimensionUnit(item.dimensions.unit as typeof formDimensionUnit);
+    setFormImageUrl(item.imageUrl || '');
+    setFormImages(item.imageUrl ? [item.imageUrl] : []);
+    setFormDescription(item.description || '');
+    showToast(`Đã sao chép thông tin từ ${item.code}. Kiểm tra rồi bấm Lưu để tạo hàng mới.`);
   };
 
   const handleOpenEdit = (item: GoodsItem) => {
@@ -1928,6 +2029,15 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       alert('Tên hàng hóa không được để trống.');
       return;
     }
+    // Nhóm hàng, ĐVT cơ bản là ô bắt buộc (*): trước đây để trống thì tự gán "Hàng hóa thường" / "Hộp"
+    if (!formSubCategory.trim()) {
+      alert('Vui lòng chọn nhóm hàng.');
+      return;
+    }
+    if (!formUom.trim()) {
+      alert('Vui lòng nhập đơn vị tính cơ bản.');
+      return;
+    }
     if (isProductCodeDuplicate) {
       alert(`Mã hàng hóa '${formCode.trim().toUpperCase()}' đã tồn tại trong hệ thống.`);
       return;
@@ -2071,10 +2181,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       // Mã nhóm hàng cùng loại không có trên form: giữ của hàng đang sửa
       groupCode: editingItem?.groupCode,
       category: formCategory,
-      subCategory: formSubCategory.trim() || 'Hàng hóa thường',
+      subCategory: formSubCategory.trim(),
       brand: formBrand.trim() || undefined,
-      uom: formUom.trim() || 'Hộp',
-      specification: formSpec.trim() || (formWidth && formLength ? `${formWidth}x${formLength} ${formDimensionUnit}` : 'Quy cách chuẩn'),
+      uom: formUom.trim(),
+      specification: formSpec.trim() || (formWidth && formLength ? `${formWidth}x${formLength} ${formDimensionUnit}` : ''),
       warehouse: editingItem ? editingItem.warehouse : activeWh,
       stockQuantity: totalActualStock,
       reservedQuantity: editingItem ? editingItem.reservedQuantity : 0,
@@ -2097,7 +2207,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                 ? numEnteredCost
                 : (editingItem?.costPrice ?? 0))
             : (editingItem?.costPrice ?? numEnteredCost)),
-      barcode: formBarcode.trim() || `893600${Math.floor(1000000 + Math.random() * 9000000)}`,
+      // Để trống = hàng không có mã vạch (trước đây tự sinh số 893600xxxxxxx ngẫu nhiên rồi lưu xuống DB)
+      barcode: formBarcode.trim(),
       status: 'ACTIVE',
       createdAt: editingItem ? getItemCreatedTime(editingItem) : nowFormatted,
       // NCC là trường tính toán từ phiếu nhập: giữ nguyên giá trị đang hiển thị, không sửa trên form
@@ -2113,7 +2224,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       hasRewardPoints: formHasRewardPoints,
       imageUrl: formImageUrl.trim() || undefined,
       description: formDescription.trim() || undefined,
-      units: formUnits,
+      // Tên đơn vị cơ bản luôn theo ô ĐVT cơ bản
+      units: formUnits.map((u) => (u.isBase ? { ...u, name: formUom.trim() } : u)),
       attributes: formAttributes,
       variants: formVariants,
       stockByWarehouse: builtStockByWarehouse,
@@ -2188,7 +2300,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       // MRP: thời gian giao; khi sửa mà để trống thì xóa giá trị cũ
       leadTimeDays: savedItem.leadTimeDays ?? undefined,
       clearLeadTime: editingItem && savedItem.leadTimeDays == null ? true : undefined,
-      barcode: savedItem.barcode,
+      // Tạo mới để trống thì không gửi; khi sửa gửi chuỗi rỗng để xóa mã vạch cũ
+      barcode: editingItem ? savedItem.barcode : savedItem.barcode || undefined,
       brand: savedItem.brand,
       weight: savedItem.weight,
       dimensions: savedItem.dimensions ? JSON.stringify(savedItem.dimensions) : undefined,
@@ -2548,34 +2661,15 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       }
     }
 
-    // ─── 5. Thuộc tính (LOẠI, MÀU, SIZE) ───
-    if (filterSidebarState.attrType && filterSidebarState.attrType.trim()) {
-      const query = filterSidebarState.attrType.trim().toLowerCase();
-      const matchAttr =
-        item.specification?.toLowerCase().includes(query) ||
-        item.attributes?.some((a) => a.name.toLowerCase().includes(query) || a.values.some((v) => v.toLowerCase().includes(query))) ||
-        item.variants?.some((v) => v.attributeValue?.toLowerCase().includes(query));
+    // ─── 5. Thuộc tính: mỗi ô lọc một thuộc tính thật (VD MÀU SẮC = "đỏ") ───
+    for (const [attrName, rawQuery] of Object.entries(filterSidebarState.attrValues ?? {})) {
+      const query = rawQuery.trim().toLowerCase();
+      if (!query) continue;
+      const attrKey = attrName.trim().toLowerCase();
+      const matchAttr = item.attributes?.some(
+        (a) => a.name.trim().toLowerCase() === attrKey && a.values.some((v) => v.toLowerCase().includes(query))
+      );
       if (!matchAttr) return false;
-    }
-
-    if (filterSidebarState.attrColor && filterSidebarState.attrColor.trim()) {
-      const query = filterSidebarState.attrColor.trim().toLowerCase();
-      const matchColor =
-        item.name.toLowerCase().includes(query) ||
-        item.specification?.toLowerCase().includes(query) ||
-        item.attributes?.some((a) => a.name.toLowerCase().includes('màu') && a.values.some((v) => v.toLowerCase().includes(query))) ||
-        item.variants?.some((v) => v.attributeValue?.toLowerCase().includes(query));
-      if (!matchColor) return false;
-    }
-
-    if (filterSidebarState.attrSize && filterSidebarState.attrSize.trim()) {
-      const query = filterSidebarState.attrSize.trim().toLowerCase();
-      const matchSize =
-        item.name.toLowerCase().includes(query) ||
-        item.specification?.toLowerCase().includes(query) ||
-        item.attributes?.some((a) => a.name.toLowerCase().includes('size') && a.values.some((v) => v.toLowerCase().includes(query))) ||
-        item.variants?.some((v) => v.attributeValue?.toLowerCase().includes(query));
-      if (!matchSize) return false;
     }
 
     // ─── 6. Nhà cung cấp (Hỗ trợ chọn nhiều - Multi-select) ───
@@ -2598,21 +2692,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         (l) => item.locationName && item.locationName.toLowerCase().includes(l.toLowerCase())
       );
       if (!matchLoc) return false;
-    }
-
-    // ─── 8. Loại hàng (Hàng hóa, Dịch vụ, Combo - Hỗ trợ chọn nhiều) ───
-    const selectedTypes = (filterSidebarState.productTypes && filterSidebarState.productTypes.length > 0)
-      ? filterSidebarState.productTypes
-      : filterSidebarState.productType?.trim() ? [filterSidebarState.productType.trim()] : [];
-    if (selectedTypes.length > 0) {
-      const matchPType = selectedTypes.some((pType) => {
-        const query = pType.toLowerCase();
-        return (
-          (item.category && item.category.toLowerCase().includes(query)) ||
-          (item.subCategory && item.subCategory.toLowerCase().includes(query))
-        );
-      });
-      if (!matchPType) return false;
     }
 
     // ─── 9. Bán trực tiếp (Tất cả / Có / Không) ───
@@ -3048,12 +3127,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           onChange={(patch) => setFilterSidebarState((prev) => ({ ...prev, ...patch }))}
           onCreateCategory={() => { setNewCategoryName(''); setNewCategoryDesc(''); setIsQuickCategoryModalOpen(true); }}
           onCreateLocation={() => { setNewLocationName(''); setNewLocationDesc(''); setIsQuickLocationModalOpen(true); }}
+          onEditLocation={(name) => setEditingTextValue({ field: 'locations', name })}
           categoriesList={categoriesList}
           categoryCounts={categoryCounts}
           editableCategories={dbCategories.map((c) => c.categoryName)}
           onEditCategory={handleOpenEditCategory}
           suppliersList={suppliersList}
           locationsList={locationsList}
+          attributeNames={attributeNames}
           isCollapsed={isFilterSidebarCollapsed}
           onToggleCollapse={handleToggleSidebar}
           onResetFilters={handleResetSidebarFilters}
@@ -3658,8 +3739,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
                                     <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
                                       <span>Nhóm hàng: <strong className="text-slate-800">{item.subCategory}</strong></span>
+                                      {/* Loại hàng thật của hàng hóa (trước đây luôn ghi cứng "Hàng hóa thường") */}
                                       <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200 text-[10px]">
-                                        Hàng hóa thường
+                                        {item.category}
                                       </span>
                                       {item.isDirectSale !== false && (
                                         <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200 text-[10px]">
@@ -3671,14 +3753,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                           Tích điểm
                                         </span>
                                       )}
-                                      <button
-                                        type="button"
-                                        onClick={() => setAnalyticsItem(item)}
-                                        className="text-blue-600 hover:text-blue-800 font-semibold inline-flex items-center gap-1 text-[11px] cursor-pointer"
-                                      >
-                                        <TrendingUp size={12} />
-                                        <span>Xem phân tích</span>
-                                      </button>
+                                      {/* Đã ẩn "Xem phân tích": biểu đồ bán hàng và đơn gần nhất trong SkuAnalyticsModal là số liệu
+                                          tự sinh theo mã hàng (khách hàng, đơn hàng bịa), không lấy từ hóa đơn thật */}
                                     </div>
 
                                     {/* Lưới 4 Cột Thông Số Kỹ Thuật (Ảnh 5) */}
@@ -3771,10 +3847,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                     )}
                                     <button
                                       type="button"
-                                      onClick={() => {
-                                        navigator.clipboard.writeText(item.code);
-                                        showToast(`Đã sao chép mã hàng: ${item.code}`);
-                                      }}
+                                      onClick={() => handleOpenCopy(item)}
+                                      title="Tạo hàng hóa mới với thông tin của hàng này"
                                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-semibold transition cursor-pointer"
                                     >
                                       <Copy size={13} />
@@ -4502,6 +4576,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               setIsQuickBrandModalOpen(true);
                             }}
                             createButtonText="Tạo mới"
+                            onEditOption={(name) => setEditingTextValue({ field: 'brands', name })}
                             value={formBrand}
                             onChange={setFormBrand}
                             options={brandsList}
@@ -4529,7 +4604,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 prev.map((u) => (u.isBase ? { ...u, name: val } : u))
                               );
                             }}
-                            options={DEFAULT_UOM_OPTIONS}
+                            options={uomOptions}
                             placeholder="Nhập hoặc chọn ĐVT (VD: Hộp, Tấm, Kg, Cái...)"
                           />
                         </div>
@@ -4883,6 +4958,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 setIsQuickLocationModalOpen(true);
                               }}
                               createButtonText="Tạo mới"
+                              onEditOption={(name) => setEditingTextValue({ field: 'locations', name })}
                               value={formLocation}
                               onChange={setFormLocation}
                               options={locationsList}
@@ -5294,7 +5370,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           setNewUnitName(v);
                           setUnitFormError(null);
                         }}
-                        options={['Lốc', 'Thùng', 'Kiện', 'Bao', 'Pallet', 'Bịch', 'Lon', 'Lô', 'Cuộn']}
+                        options={uomOptions}
                         placeholder="Tự nhập ĐVT (Lốc, Thùng...)"
                       />
                     </div>
@@ -5389,7 +5465,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               const updated = tempAttributes.map((x, i) => (i === aIdx ? { ...x, name: val } : x));
                               setTempAttributes(updated);
                             }}
-                            options={DEFAULT_ATTR_TYPE_OPTIONS}
+                            options={attributeNames}
                             placeholder="Tự nhập thuộc tính..."
                           />
                         </div>
@@ -5696,16 +5772,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         <ImageLightbox images={lightbox.images} alt={lightbox.alt} onClose={() => setLightbox(null)} />
       )}
 
-      {/* Modal Biểu Đồ Phân Tích Chuyên Sâu SKU Hàng Hóa */}
-      {analyticsItem && (
-        <SkuAnalyticsModal
-          item={analyticsItem}
-          isOpen={!!analyticsItem}
-          onClose={() => setAnalyticsItem(null)}
-          selectedWarehouse={warehouseFilter !== 'ALL' ? warehouseFilter : 'Toàn hệ thống'}
-        />
-      )}
-
       {/* MODAL XEM BẢNG GIÁ SẢN PHẨM (CHỈ XEM) */}
       <ViewPriceBooksModal
         item={viewingPriceBookItem}
@@ -5782,6 +5848,21 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           newLocationDesc={newLocationDesc}
           setNewLocationDesc={setNewLocationDesc}
           handleSaveQuickLocation={handleSaveQuickLocation}
+        />
+      )}
+
+      {/* Sửa / xóa vị trí, thương hiệu (bút chì trong ô chọn ở form và bộ lọc Vị trí) */}
+      {editingTextValue && (
+        <EditOptionNameModal
+          key={`${editingTextValue.field}:${editingTextValue.name}`}
+          title={editingTextValue.field === 'locations' ? 'Sửa vị trí' : 'Sửa thương hiệu'}
+          label={editingTextValue.field === 'locations' ? 'Vị trí' : 'Tên thương hiệu'}
+          noun={editingTextValue.field === 'locations' ? 'vị trí' : 'thương hiệu'}
+          initialName={editingTextValue.name}
+          usageCount={countGoodsUsing(editingTextValue.field, editingTextValue.name)}
+          onClose={() => setEditingTextValue(null)}
+          onSave={handleSaveTextValue}
+          onDelete={handleDeleteTextValue}
         />
       )}
 
