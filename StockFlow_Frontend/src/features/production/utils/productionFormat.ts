@@ -61,15 +61,19 @@ export function qtyExceedsMax(text: string): boolean {
   return integerDigits.replace(/^0+(?=\d)/, '') === MAX_QUANTITY_DIGITS && /[1-9]/.test(decimals);
 }
 
+/** Chuỗi số lượng hợp lệ khi đang gõ: chỉ chữ số, tối đa một dấu thập phân ',' hoặc '.' (cho phép rỗng, "5," dở dang) */
+const QTY_TYPING_RE = /^\d*([.,]\d*)?$/;
+
 /**
- * Chặn ký tự ngay lúc gõ / dán ở ô số lượng của các màn sản xuất: vượt mốc 10^12 thì khôi phục
+ * Chặn ký tự ngay lúc gõ / dán ở ô số lượng của các màn sản xuất: có ký tự không phải số
+ * (chữ cái, dấu trừ, ký hiệu, dấu thập phân thứ hai) hoặc vượt mốc 10^12 thì khôi phục
  * chuỗi cũ vào input và đặt lại con trỏ ngay trước ký tự vừa gõ, không gọi `apply`.
  * Cùng cơ chế với `guardNumericKeystroke` của `lib/utils/money.ts`, nhưng giữ nguyên CHUỖI người
  * dùng đang gõ (ô ở đây là ô text có thể đang dở dang) thay vì định dạng lại theo số.
  */
 export function guardQtyInput(input: HTMLInputElement, previous: string, apply: (value: string) => void): void {
   const next = input.value;
-  if (!qtyExceedsMax(next)) {
+  if (QTY_TYPING_RE.test(next.replace(/\s/g, '')) && !qtyExceedsMax(next)) {
     apply(next);
     return;
   }

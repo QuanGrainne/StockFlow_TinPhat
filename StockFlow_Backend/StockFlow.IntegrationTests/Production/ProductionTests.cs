@@ -57,7 +57,7 @@ public sealed class ProductionTests : InventoryTestBase
     }
 
     private static SaveProductionOrderRequest OrderRequest(int productId, decimal qty) =>
-        new(productId, qty, DateTime.UtcNow.AddDays(10), null, null, WarehouseId: K001, ConfirmShortage: true, ClientRequestId: Guid.NewGuid().ToString("N"));
+        new(productId, qty, DateTime.UtcNow.AddDays(10), "Xưởng 1", null, WarehouseId: K001, ConfirmShortage: true, ClientRequestId: Guid.NewGuid().ToString("N"));
 
     private async Task<ApiResult> CreateOrderFromPlanAsync(HttpClient t, int planId, int productId, decimal qty) =>
         await PostAsync(t, $"/api/production/plans/{planId}/orders", OrderRequest(productId, qty));
