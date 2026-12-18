@@ -101,6 +101,10 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
       message.warning('Có hàng lỗi — vui lòng ghi chú lý do / hướng xử lý (trả NCC, đổi hàng...).');
       return;
     }
+    if (notes.trim().length > 500) {
+      message.warning('Ghi chú không được vượt quá 500 ký tự.');
+      return;
+    }
     setSaving(true);
     try {
       const updated = await purchaseOrderService.receivePurchaseOrder(po.poId, {
@@ -212,8 +216,22 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={totalDefect > 0 ? 'Lý do lỗi, hướng xử lý (trả NCC, đổi hàng...)' : 'Ghi chú phiếu nhập'}
-                  className="w-full px-2.5 py-2 rounded-[8px] border border-slate-300 focus:border-[#0070f4] focus:outline-none text-[13px] resize-none"
+                  className={`w-full px-2.5 py-2 rounded-[8px] border focus:outline-none text-[13px] resize-none ${
+                    notes.length >= 500
+                      ? 'border-amber-500 focus:border-amber-500'
+                      : 'border-slate-300 focus:border-[#0070f4]'
+                  }`}
                 />
+                <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
+                  {notes.length >= 500 ? (
+                    <span className="text-amber-600 font-medium">Đã đạt giới hạn tối đa 500 ký tự.</span>
+                  ) : (
+                    <span />
+                  )}
+                  <span className={`tabular-nums shrink-0 ${notes.length >= 500 ? 'text-amber-600 font-medium' : 'text-[#677484]'}`}>
+                    {notes.length}/500
+                  </span>
+                </div>
               </label>
             </div>
 
