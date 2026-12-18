@@ -123,6 +123,10 @@ const numCellCls = 'text-right pr-2 pt-1.5 min-w-0 overflow-hidden whitespace-no
 /** Hiển thị tiền VND: làm tròn về đồng, phân cách hàng nghìn bằng dấu chấm */
 const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
 
+// Khớp giới hạn cột DB (trx_goods_receipts / trx_purchase_orders: notes varchar(500), code varchar(30))
+const MAX_NOTES_LENGTH = 500;
+const MAX_CODE_LENGTH = 30;
+
 /** Tạo dòng phiếu nhập mới từ hàng hóa (SL 1, đơn giá mặc định = giá vốn, nếu chưa có thì giá bán) */
 function buildRowFromProduct(prod: BackendProduct): CreatePurchaseItemRow {
   // Giá vốn bình quân có thể lẻ (VD 19.999,99) → đơn giá nhập mặc định làm tròn về đồng
@@ -301,7 +305,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [poDeposit, setPoDeposit] = useState(0);
   // Phiếu nhập đã hoàn thành: phần trả trước theo phiếu đặt đã trừ vào phiếu này (chỉ hiển thị)
   const [receiptDeposit, setReceiptDeposit] = useState(0);
-  const [notes, setNotes] = useState(() => prefillNotes?.slice(0, 500) ?? '');
+  const [notes, setNotes] = useState(() => prefillNotes?.slice(0, MAX_NOTES_LENGTH) ?? '');
   // Phiếu đặt hàng nhập: ngày hàng dự kiến về kho (yyyy-MM-dd), '' = chưa rõ
   const [expectedDate, setExpectedDate] = useState('');
   const [status, setStatus] = useState<'DRAFT' | 'COMPLETED'>('DRAFT');
@@ -336,6 +340,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const { columns, toggle: toggleColumn } = usePurchaseColumnVisibility();
   const paidInputRef = useRef<HTMLInputElement>(null);
+  const codeInputRef = useRef<HTMLInputElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
 
   // Bố cục cột bảng hàng hóa theo các cột tùy chọn đang bật
   const { gridTemplate, tableMinWidth } = useMemo(() => {
@@ -1173,6 +1179,36 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     return null;
   };
 
+  // Kiểm tra độ dài ghi chú & mã phiếu khớp giới hạn DB (500 / 30 ký tự) trước khi gửi API
+  const validateTextLimits = (checkCode: boolean): boolean => {
+    if (checkCode && !editPurchaseId) {
+      const code = purchaseCode.trim();
+      if (
+        code &&
+        !code.startsWith(COPY_CODE_PREFIX) &&
+        code.toLowerCase() !== 'mã phiếu tự động' &&
+        code.length > MAX_CODE_LENGTH
+      ) {
+        showToast(
+          isOrder
+            ? `Mã phiếu đặt hàng nhập không được vượt quá ${MAX_CODE_LENGTH} ký tự.`
+            : `Mã phiếu nhập không được vượt quá ${MAX_CODE_LENGTH} ký tự.`,
+          'warning'
+        );
+        setIsSidebarCollapsed(false);
+        codeInputRef.current?.focus();
+        return false;
+      }
+    }
+    if (notes.trim().length > MAX_NOTES_LENGTH) {
+      showToast(`Ghi chú không được vượt quá ${MAX_NOTES_LENGTH} ký tự.`, 'warning');
+      setIsSidebarCollapsed(false);
+      notesRef.current?.focus();
+      return false;
+    }
+    return true;
+  };
+
   // ─── Lưu phiếu đặt hàng nhập (mode order) ────────────────────────────────────
   const executeSaveOrder = async (targetStatus: 'DRAFT' | 'ORDERED') => {
     if (items.length === 0) {
@@ -1185,6 +1221,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       setIsSidebarCollapsed(false);
       return;
     }
+    if (!validateTextLimits(true)) return;
     const orderAmountError = documentAmountError(totalGoods, 'phiếu đặt hàng nhập');
     if (orderAmountError) {
       showToast(orderAmountError, 'error');
@@ -1323,6 +1360,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
 
     if (warnZeroReceived()) return;
+    if (!validateTextLimits(true)) return;
     const receiptLimitErr = validateAmountLimits(targetStatus === 'COMPLETED');
     if (receiptLimitErr) {
       showToast(receiptLimitErr.text, receiptLimitErr.type);
@@ -1416,6 +1454,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       showToast('Vui lòng chọn ít nhất 1 mặt hàng vào phiếu nhập', 'warning');
       return;
     }
+    if (!validateTextLimits(false)) return;
     const limitError = validateAmountLimits(true);
     if (limitError) {
       showToast(limitError.text, limitError.type);
@@ -1450,6 +1489,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
     // Nhập theo phiếu đặt: SL giao vượt SL còn phải nhập bị chặn hẳn ở warnZeroReceived (không còn "Vẫn nhập hàng")
     if (warnZeroReceived()) return;
+    if (!validateTextLimits(true)) return;
     const receiptLimitErr = validateAmountLimits(true);
     if (receiptLimitErr) {
       showToast(receiptLimitErr.text, receiptLimitErr.type);
@@ -2278,7 +2318,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               <div className="flex items-center justify-between gap-3">
                 <span>{isOrder ? 'Mã đặt hàng nhập' : 'Mã phiếu nhập'}</span>
                 <input
+                  ref={codeInputRef}
                   type="text"
+                  maxLength={MAX_CODE_LENGTH}
                   value={purchaseCode}
                   onChange={(e) => setPurchaseCode(e.target.value)}
                   readOnly={Boolean(editPurchaseId)}
@@ -2451,13 +2493,35 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               )}
 
               {/* Ghi chú */}
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú"
-                rows={3}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
-              />
+              <div>
+                <textarea
+                  ref={notesRef}
+                  value={notes}
+                  maxLength={MAX_NOTES_LENGTH}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ghi chú"
+                  rows={3}
+                  className={`w-full p-2.5 rounded-[8px] border text-[13px] placeholder-[#677484] focus:outline-none resize-none bg-white ${
+                    notes.length >= MAX_NOTES_LENGTH
+                      ? 'border-amber-500 focus:border-amber-500'
+                      : 'border-slate-300 focus:border-[#0070f4]'
+                  }`}
+                />
+                <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
+                  {notes.length >= MAX_NOTES_LENGTH ? (
+                    <span className="text-amber-600 font-medium">Đã đạt giới hạn tối đa {MAX_NOTES_LENGTH} ký tự.</span>
+                  ) : (
+                    <span />
+                  )}
+                  <span
+                    className={`tabular-nums shrink-0 ${
+                      notes.length >= MAX_NOTES_LENGTH ? 'text-amber-600 font-medium' : 'text-[#677484]'
+                    }`}
+                  >
+                    {notes.length}/{MAX_NOTES_LENGTH}
+                  </span>
+                </div>
+              </div>
             </div>
 
             {/* Lưu tạm / Hoàn thành */}

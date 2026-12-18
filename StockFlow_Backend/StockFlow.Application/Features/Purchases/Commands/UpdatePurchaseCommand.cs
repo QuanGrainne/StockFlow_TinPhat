@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -17,6 +18,20 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.Purchases.Commands;
 
 public record UpdatePurchaseCommand(int Id, UpdatePurchaseRequest Request) : IRequest<Result<PurchaseDetailDto>>, IRetryOnConcurrencyConflict;
+
+public class UpdatePurchaseCommandValidator : AbstractValidator<UpdatePurchaseCommand>
+{
+    public UpdatePurchaseCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= CreatePurchaseCommandValidator.MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {CreatePurchaseCommandValidator.MaxNotesLength} ký tự.");
+
+        RuleFor(x => x.Request.ExternalPoNumber)
+            .Must(s => string.IsNullOrEmpty(s) || s.Trim().Length <= CreatePurchaseCommandValidator.MaxExternalPoLength)
+            .WithMessage($"Mã đơn đặt hàng không được vượt quá {CreatePurchaseCommandValidator.MaxExternalPoLength} ký tự.");
+    }
+}
 
 public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseCommand, Result<PurchaseDetailDto>>
 {
@@ -285,7 +300,7 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
 
             return Result.Success(detail);
         }
-        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException and not DbUpdateException)
         {
             return Result.Failure<PurchaseDetailDto>($"Lỗi khi cập nhật phiếu nhập: {ex.Message}");
         }

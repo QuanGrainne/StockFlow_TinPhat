@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -19,6 +20,43 @@ public record FinishPurchaseOrderCommand(int PoId) : IRequest<Result<bool>>;
 public record UpdatePurchaseOrderNotesCommand(int PoId, string? Notes) : IRequest<Result<bool>>;
 /// <summary>Gộp các phiếu chưa nhập hàng, cùng NCC và cùng kho thành 1 phiếu mới; trả về PoId phiếu mới.</summary>
 public record MergePurchaseOrdersCommand(List<int> PoIds) : IRequest<Result<int>>;
+
+public class CreatePurchaseOrderCommandValidator : AbstractValidator<CreatePurchaseOrderCommand>
+{
+    public const int MaxNotesLength = 500;
+    public const int MaxCodeLength = 30;
+
+    public CreatePurchaseOrderCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {MaxNotesLength} ký tự.");
+
+        RuleFor(x => x.Request.PoCode)
+            .Must(c => string.IsNullOrWhiteSpace(c) || c.Trim().Length <= MaxCodeLength)
+            .WithMessage($"Mã phiếu đặt hàng nhập không được vượt quá {MaxCodeLength} ký tự.");
+    }
+}
+
+public class UpdatePurchaseOrderCommandValidator : AbstractValidator<UpdatePurchaseOrderCommand>
+{
+    public UpdatePurchaseOrderCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= CreatePurchaseOrderCommandValidator.MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {CreatePurchaseOrderCommandValidator.MaxNotesLength} ký tự.");
+    }
+}
+
+public class UpdatePurchaseOrderNotesCommandValidator : AbstractValidator<UpdatePurchaseOrderNotesCommand>
+{
+    public UpdatePurchaseOrderNotesCommandValidator()
+    {
+        RuleFor(x => x.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= CreatePurchaseOrderCommandValidator.MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {CreatePurchaseOrderCommandValidator.MaxNotesLength} ký tự.");
+    }
+}
 
 public class PurchaseOrderCommandHandler :
     IRequestHandler<CreatePurchaseOrderCommand, Result<int>>,

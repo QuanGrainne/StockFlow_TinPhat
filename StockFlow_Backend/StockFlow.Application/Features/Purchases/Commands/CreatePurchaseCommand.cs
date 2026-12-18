@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -17,6 +18,30 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.Purchases.Commands;
 
 public record CreatePurchaseCommand(CreatePurchaseRequest Request) : IRequest<Result<PurchaseDetailDto>>, IRetryOnConcurrencyConflict;
+
+public class CreatePurchaseCommandValidator : AbstractValidator<CreatePurchaseCommand>
+{
+    public const int MaxNotesLength = 500;
+    public const int MaxCodeLength = 30;
+    public const int MaxExternalPoLength = 50;
+
+    public CreatePurchaseCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {MaxNotesLength} ký tự.");
+
+        RuleFor(x => x.Request.ExternalPoNumber)
+            .Must(s => string.IsNullOrEmpty(s) || s.Trim().Length <= MaxExternalPoLength)
+            .WithMessage($"Mã đơn đặt hàng không được vượt quá {MaxExternalPoLength} ký tự.");
+
+        RuleFor(x => x.Request.PurchaseCode)
+            .Must(c => string.IsNullOrWhiteSpace(c)
+                || c.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase)
+                || c.Trim().Length <= MaxCodeLength)
+            .WithMessage($"Mã phiếu nhập không được vượt quá {MaxCodeLength} ký tự.");
+    }
+}
 
 public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseCommand, Result<PurchaseDetailDto>>
 {
@@ -411,7 +436,7 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
 
             return Result.Success(detail);
         }
-        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException and not DbUpdateException)
         {
             if (transaction != null)
             {
