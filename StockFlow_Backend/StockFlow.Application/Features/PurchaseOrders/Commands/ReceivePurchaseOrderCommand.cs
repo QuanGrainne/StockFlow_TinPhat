@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -18,6 +19,16 @@ namespace StockFlow.Application.Features.PurchaseOrders.Commands;
 /// </summary>
 public record ReceivePurchaseOrderCommand(int PoId, ReceivePurchaseOrderRequest Request)
     : IRequest<Result<PurchaseOrderDetailDto>>;
+
+public class ReceivePurchaseOrderCommandValidator : AbstractValidator<ReceivePurchaseOrderCommand>
+{
+    public ReceivePurchaseOrderCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= CreatePurchaseOrderCommandValidator.MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {CreatePurchaseOrderCommandValidator.MaxNotesLength} ký tự.");
+    }
+}
 
 public class ReceivePurchaseOrderCommandHandler : IRequestHandler<ReceivePurchaseOrderCommand, Result<PurchaseOrderDetailDto>>
 {
