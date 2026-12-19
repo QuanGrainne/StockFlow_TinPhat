@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
@@ -16,6 +17,17 @@ public class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCo
 {
     public CreateSupplierCommandValidator()
     {
+        RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ");
+
+        // Công nợ / hạn mức dùng mốc tổng tiền; nợ được phép âm (NCC đang nợ lại công ty)
+        RuleFor(x => x.Request.CreditLimit)
+            .InclusiveBetween(0, MoneyValidationConstants.MaxAggregateAmount).When(x => x.Request.CreditLimit.HasValue)
+            .WithMessage($"Hạn mức công nợ từ 0 đến {MoneyLimits.MaxAmountText}.");
+        RuleFor(x => x.Request.InitialPayable)
+            .InclusiveBetween(-MoneyValidationConstants.MaxAggregateAmount, MoneyValidationConstants.MaxAggregateAmount)
+            .When(x => x.Request.InitialPayable.HasValue)
+            .WithMessage($"Nợ đầu kỳ không được vượt quá {MoneyLimits.MaxAmountText}.");
+
         RuleFor(x => x.Request.Name)
             .NotEmpty().WithMessage("Tên nhà cung cấp không được để trống.")
             .MaximumLength(150).WithMessage("Tên nhà cung cấp tối đa 150 ký tự.");

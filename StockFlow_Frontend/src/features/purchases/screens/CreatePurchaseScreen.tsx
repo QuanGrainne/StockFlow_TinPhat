@@ -76,7 +76,6 @@ export interface CreatePurchaseItemRow {
   /** % giảm quy đổi — gửi lên backend (DtlGoodsReceiptItem dùng DiscountPercent) */
   discountPercent: number;
   lineTotal: number;
-  notes?: string;
   lotNumber?: string;
   /**
    * Phiếu nhập: quantity = SL nhập kho (vào tồn, tính tiền), defectQuantity = SL lỗi (trả lại NCC,
@@ -122,6 +121,19 @@ const numCellCls = 'text-right pr-2 pt-1.5 min-w-0 overflow-hidden whitespace-no
 
 /** Hiển thị tiền VND: làm tròn về đồng, phân cách hàng nghìn bằng dấu chấm */
 const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
+
+/**
+ * Cột số co giãn: màn rộng thì rộng `max` (đủ cho mốc 10^12), màn hẹp thì co lại vừa số dài nhất đang có trong cột
+ * (không nhỏ hơn `min` = đủ cho tiêu đề cột) để bảng không bị cuộn ngang khi số còn ngắn.
+ */
+function numberColumn(texts: string[], min: number, max: number): [string, number] {
+  const widest = texts.reduce((w, text) => {
+    const digits = text.replace(/\D/g, '').length;
+    return Math.max(w, digits * 8 + (text.length - digits) * 5 + 32); // chữ số ~8px, dấu phân cách ~5px, 32px lề ô
+  }, 0);
+  const width = Math.min(max, Math.max(min, widest));
+  return [`minmax(${width}px,${max}px)`, width];
+}
 
 // Khớp giới hạn cột DB (trx_goods_receipts / trx_purchase_orders: notes varchar(500), code varchar(30))
 const MAX_NOTES_LENGTH = 500;
@@ -209,6 +221,9 @@ function buildRowFromOrderItem(
 }
 
 const formatQty = (n: number) => (n || 0).toLocaleString('vi-VN');
+
+/** SL giao (NCC giao tới) = SL nhập kho + SL lỗi */
+const deliveredOf = (it: CreatePurchaseItemRow) => it.quantity + (it.defectQuantity ?? 0);
 
 interface CreatePurchaseScreenProps {
   /** receipt = phiếu nhập hàng (mặc định); order = phiếu đặt hàng nhập (không nhập kho, không thanh toán) */
@@ -352,23 +367,29 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       ['110px', 110], // Mã hàng
       ['minmax(170px,1fr)', 170], // Tên hàng
       ['70px', 70], // ĐVT
-      // Cột chỉ hiển thị cũng phải đủ rộng cho mốc 10^12; dài hơn thì cắt gọn + rê chuột xem đủ (numCellCls)
-      ...(columns.stock ? ([['130px', 130]] as [string, number][]) : []),
-      ...(columns.costPrice ? ([['150px', 150]] as [string, number][]) : []),
-      ...(columns.salePrice ? ([['150px', 150]] as [string, number][]) : []),
-      ...(isFromPo ? ([['130px', 130]] as [string, number][]) : []), // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
-      // Các cột số: đủ rộng cho mốc tối đa 10^12 ("1.000.000.000.000" – 17 ký tự) để không cắt mất đầu số
-      ['150px', 150], // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
-      ...(isOrder ? [] : ([['120px', 120], ['120px', 120]] as [string, number][])), // SL lỗi, SL nhập kho
-      ['150px', 150], // Đơn giá
-      ['130px', 130], // Giảm giá
-      ['180px', 180], // Thành tiền (đủ cho dạng mũ không làm tròn, vd 9,876533923921E+24)
+      // Các cột số: tối đa đủ rộng cho mốc 10^12 ("1.000.000.000.000" – 17 ký tự), thiếu chỗ thì co theo số đang có
+      ...(columns.stock ? [numberColumn(items.map((i) => formatQty(i.currentStock)), 90, 130)] : []),
+      ...(columns.costPrice ? [numberColumn(items.map((i) => formatCost(i.costPrice)), 90, 150)] : []),
+      ...(columns.salePrice ? [numberColumn(items.map((i) => formatVnd(i.salePrice)), 90, 150)] : []),
+      // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
+      ...(isFromPo ? [numberColumn(items.map((i) => formatQty(i.remainingQty ?? 0)), 110, 130)] : []),
+      // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
+      numberColumn(items.map((i) => formatQty(isOrder ? i.quantity : deliveredOf(i))), 90, 150),
+      ...(isOrder
+        ? []
+        : [
+            numberColumn(items.map((i) => formatQty(i.defectQuantity ?? 0)), 85, 120), // SL lỗi
+            numberColumn(items.map((i) => formatQty(i.quantity)), 100, 120), // SL nhập kho
+          ]),
+      numberColumn(items.map((i) => formatVnd(i.unitPrice)), 95, 150), // Đơn giá
+      numberColumn(items.map((i) => formatVnd(discountPerUnit(i))), 90, 130), // Giảm giá
+      numberColumn(items.map((i) => formatVnd(i.lineTotal)), 115, 180), // Thành tiền
     ];
     return {
       gridTemplate: cols.map((c) => c[0]).join(' '),
       tableMinWidth: cols.reduce((sum, c) => sum + c[1], 24),
     };
-  }, [columns, isOrder, isFromPo]);
+  }, [columns, isOrder, isFromPo, items]);
 
   // ─── Search & Suggestions State ─────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState('');
@@ -1286,7 +1307,6 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   // ─── Submit Actions (Save Draft / Complete) ──────────────────────────────────
-  const deliveredOf = (it: CreatePurchaseItemRow) => it.quantity + (it.defectQuantity ?? 0);
 
   /**
    * Kiểm SL giao trước khi lưu, trả về true nếu có lỗi (đã báo).
@@ -1878,7 +1898,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 )}
                 <div className="text-right pr-2">Đơn giá</div>
                 <div className="text-right pr-2">Giảm giá</div>
-                <div className="text-right pr-2">Thành tiền</div>
+                {/* Ghim mép phải (-mr-3 pr-5 phủ cả lề phải của hàng) để luôn thấy Thành tiền khi bảng phải cuộn ngang */}
+                <div className="sticky right-0 z-[1] -mr-3 h-full flex items-center justify-end pr-5 bg-[#e8f2ff]">Thành tiền</div>
               </div>
 
               {items.length === 0 ? (
@@ -1921,7 +1942,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                     return (
                       <div
                         key={row.productId}
-                        className="grid items-start px-3 py-2.5 text-[13px] transition hover:bg-[#f7f8f9] border-b border-slate-100"
+                        className="group grid items-start px-3 py-2.5 text-[13px] transition hover:bg-[#f7f8f9] border-b border-slate-100"
                         style={{ gridTemplateColumns: gridTemplate }}
                       >
                         {/* Xóa dòng (nhập theo phiếu đặt: không xoá, mặt hàng chưa giao thì để SL giao = 0) */}
@@ -1976,21 +1997,6 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                               <Info size={15} />
                             </span>
                           </div>
-                          <label className="mt-1 flex items-center gap-1.5 text-[11px] italic text-[#677484] cursor-text">
-                            <input
-                              type="text"
-                              value={row.notes || ''}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setItems((prev) =>
-                                  prev.map((it) => (it.productId === row.productId ? { ...it, notes: val } : it))
-                                );
-                              }}
-                              placeholder="Ghi chú..."
-                              className="min-w-0 max-w-[160px] bg-transparent italic text-[11px] text-[#15171a] placeholder-[#677484] focus:outline-none"
-                            />
-                            <Pencil size={12} className="shrink-0" />
-                          </label>
                         </div>
 
                         {/* ĐVT */}
@@ -2147,7 +2153,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
                         {/* Thành tiền */}
                         {/* min-w-0 + overflow-hidden: số dài không tràn ra ngoài ô; quá 15 ký tự thì thu nhỏ chữ, rê chuột xem đủ */}
-                        <div className="px-1 min-w-0">
+                        <div className="sticky right-0 z-[1] -mr-3 pl-1 pr-4 min-w-0 bg-white group-hover:bg-[#f7f8f9] transition">
                           <div
                             title={formatMoneyFull(row.lineTotal)}
                             className={`h-8 px-2 flex items-center justify-end rounded-[8px] border border-slate-300 bg-white text-[#15171a] overflow-hidden whitespace-nowrap tabular-nums ${

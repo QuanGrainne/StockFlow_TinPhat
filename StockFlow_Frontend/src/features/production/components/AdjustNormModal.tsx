@@ -375,7 +375,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                     inputMode="decimal"
                     value={r.rate}
                     disabled={r.remove}
-                    onChange={(e) => updateRate(r.key, e.target.value)}
+                    onChange={(e) => guardQtyInput(e.currentTarget, r.rate, (v) => updateRate(r.key, v))}
                     className={cellInput(!r.remove && !rateOk)}
                   />
                 </td>

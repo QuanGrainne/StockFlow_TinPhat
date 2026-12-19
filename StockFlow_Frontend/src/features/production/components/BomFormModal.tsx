@@ -11,6 +11,8 @@ import type { BomDetail, ProductionProductLookup } from '../types';
 import { errorText, fmtNorm, guardQtyInput, parseQty } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface BomFormModalProps {
   /** Sửa BOM / tạo phiên bản mới từ BOM có sẵn; null = tạo mới */
@@ -236,7 +238,11 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
                     <input
                       inputMode="decimal"
                       value={l.wastageRate}
-                      onChange={(e) => setLines((prev) => prev.map((x) => (x.materialId === l.materialId ? { ...x, wastageRate: e.target.value } : x)))}
+                      onChange={(e) =>
+                        guardQtyInput(e.currentTarget, l.wastageRate, (v) =>
+                          setLines((prev) => prev.map((x) => (x.materialId === l.materialId ? { ...x, wastageRate: v } : x)))
+                        )
+                      }
                       className={cellInput(!rateOk)}
                     />
                   </td>
@@ -262,10 +268,11 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
       <textarea
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        maxLength={500}
+        maxLength={NOTE_MAX_LENGTH}
         rows={3}
         className="w-full px-2.5 py-1.5 text-[13px] border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4]"
       />
+      <CharCounter value={description} max={NOTE_MAX_LENGTH} />
       <p className="mt-2 text-[11px] text-[#677484]">
         Định mức tính theo đơn vị cơ sở của nguyên vật liệu cho 1 đơn vị thành phẩm. Lệnh sản xuất đã lập giữ định mức tại thời điểm lập, sửa định mức sau đó không
         ảnh hưởng lệnh cũ.

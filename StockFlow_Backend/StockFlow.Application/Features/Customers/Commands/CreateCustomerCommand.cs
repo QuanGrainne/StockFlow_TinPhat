@@ -68,12 +68,9 @@ public class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCo
                 .WithMessage("Địa chỉ email không đúng định dạng (ví dụ: contact@nama.vn).");
         });
 
-        // VR-07: Địa chỉ (Tùy chọn, tối đa 500 ký tự)
-        When(x => !string.IsNullOrWhiteSpace(x.Request.Address), () =>
-        {
-            RuleFor(x => x.Request.Address)
-                .Must(a => a!.Trim().Length <= 500).WithMessage("Địa chỉ tối đa 500 ký tự.");
-        });
+        // VR-07: Địa chỉ (Tùy chọn, tối đa 255 ký tự = cột address varchar(255)); ghi chú tối đa 500 ký tự
+        RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ");
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
 
         // VR-08: Mã khách hàng (Nếu nhập thủ công: không khoảng trắng ở giữa, tối đa 30 ký tự)
         When(x => !string.IsNullOrWhiteSpace(x.Request.Code) && 

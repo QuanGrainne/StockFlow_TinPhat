@@ -3,7 +3,9 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Products.DTOs;
+using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Products.Commands;
@@ -107,6 +109,18 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
             if (string.IsNullOrWhiteSpace(pReq.Name) && existingProduct == null)
             {
                 return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: Thiếu tên hàng hóa.");
+            }
+            // Chỉ kiểm khi mô tả thật sự được lưu (hàng mới, hoặc hàng cũ có chọn cập nhật mô tả)
+            if ((existingProduct == null || req.UpdateDescription) && pReq.Description?.Trim().Length > TextLengthRules.Note)
+            {
+                return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: Mô tả tối đa {TextLengthRules.Note} ký tự.");
+            }
+            var numericError = ProductNumericLimits.Validate(
+                pReq.CostPrice, pReq.StandardPrice, pReq.StockQuantity,
+                pReq.MinSafeStock, pReq.MaxSafeStock, null, pReq.Weight);
+            if (numericError != null)
+            {
+                return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: {numericError}");
             }
             var name = !string.IsNullOrWhiteSpace(pReq.Name) ? pReq.Name.Trim() : (existingProduct!.ProductName ?? code);
 

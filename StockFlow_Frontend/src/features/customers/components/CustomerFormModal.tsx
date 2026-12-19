@@ -12,6 +12,8 @@ import { ChevronDown, ChevronUp, UserRound, X } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { customerService } from '../services/customerService';
 import { CreateCustomerPayload, Customer, CustomerGender } from '../types';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH, SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface CustomerFormModalProps {
   open: boolean;
@@ -266,7 +268,8 @@ function CustomerFormBody({
             {addressOpen && (
               <div className="px-4 pb-4">
                 <label className={labelCls}>Địa chỉ</label>
-                <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Nhập địa chỉ" className={inputCls} />
+                <input value={address} maxLength={SHORT_TEXT_MAX_LENGTH} onChange={(e) => setAddress(e.target.value)} placeholder="Nhập địa chỉ" className={inputCls} />
+                <CharCounter value={address} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
             )}
           </div>
@@ -299,7 +302,8 @@ function CustomerFormBody({
                 </div>
                 <div>
                   <label className={labelCls}>Ghi chú</label>
-                  <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ghi chú về khách hàng" className={inputCls} />
+                  <input value={notes} maxLength={NOTE_MAX_LENGTH} onChange={(e) => setNotes(e.target.value)} placeholder="Ghi chú về khách hàng" className={inputCls} />
+                  <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
                 </div>
               </div>
             )}

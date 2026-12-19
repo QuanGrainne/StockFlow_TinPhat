@@ -28,6 +28,9 @@ import {
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface Props {
   transfer: TransferDetail;
@@ -517,6 +520,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                             <input
                               type="text"
                               value={itemNotes[it.productId] || ''}
+                              maxLength={NOTE_MAX_LENGTH}
                               onChange={(e) =>
                                 setItemNotes((prev) => ({
                                   ...prev,
@@ -544,15 +548,9 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 
                         {/* Ô nhập SL nhận */}
                         <td className="py-2 px-3 text-right">
-                          <input
-                            type="number"
-                            min={0}
-                            max={it.transferQuantity}
-                            step={1}
+                          <DecimalInput
                             value={currentRecQty}
-                            onChange={(e) =>
-                              handleQtyChange(it.productId, Number(e.target.value))
-                            }
+                            onChange={(v) => handleQtyChange(it.productId, v ?? 0)}
                             title={
                               currentRecQty < 0
                                 ? 'Số lượng nhận không được âm'
@@ -664,6 +662,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
               <textarea
                 rows={3}
                 value={receiveNotes}
+                maxLength={NOTE_MAX_LENGTH}
                 onChange={(e) => setReceiveNotes(e.target.value)}
                 placeholder={
                   hasShortage
@@ -676,6 +675,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                     : "border-slate-300 focus:border-[#0070f4]"
                 }`}
               />
+              <CharCounter value={receiveNotes} max={NOTE_MAX_LENGTH} />
             </div>
           </div>
 

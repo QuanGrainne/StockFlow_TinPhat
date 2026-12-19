@@ -96,8 +96,12 @@ import {
   unitSuggestionsOf,
   type UnitSuggestion,
 } from '../utils/sameTypeGroups';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, MAX_QUANTITY_DIGITS, digitStringExceeds, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, acceptDigits, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
+import { guardDecimalInput } from '@/lib/utils/decimalInput';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { GuardedNumberField } from '@/components/inputs/GuardedNumberField';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // T19 lát 1: re-export để các file đang import từ màn hình này (GoodsItem...) không phải sửa.
 export type { GoodsItem, GoodsVariantItem, GoodsUnitConversion, GoodsAttributeDef } from '../types/goodsCatalog';
@@ -406,7 +410,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [customLocations, setCustomLocations] = useState<string[]>([]);
   const [isQuickLocationModalOpen, setIsQuickLocationModalOpen] = useState(false);
   const [newLocationName, setNewLocationName] = useState('');
-  const [newLocationDesc, setNewLocationDesc] = useState('');
 
   // Chỉ lấy vị trí thật đang gán cho hàng hóa (+ vị trí vừa tạo nhanh chưa lưu); gộp các cách viết hoa/thường khác nhau
   const locationsList = useMemo(() => {
@@ -1283,7 +1286,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormLocation(name);
     setIsQuickLocationModalOpen(false);
     setNewLocationName('');
-    setNewLocationDesc('');
     showToast('Đã tạo vị trí "' + name + '" thành công!');
   };
 
@@ -1882,6 +1884,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const baseUnit = tempUnits.find((u) => u.isBase);
     const refUnit = tempUnits.find((u) => u.name === newUnitRefName) ?? baseUnit;
     const conversionRate = rate * (refUnit?.conversionRate ?? 1);
+    if (conversionRate > MAX_QUANTITY) {
+      setUnitFormError(`Số lượng quy đổi không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`);
+      return;
+    }
     if (conversionRate === 1) {
       setUnitFormError(`Đơn vị mới phải khác đơn vị cơ bản (1 ${name} đang bằng 1 ${baseUnit?.name ?? 'đơn vị cơ bản'}).`);
       return;
@@ -3126,7 +3132,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           state={filterSidebarState}
           onChange={(patch) => setFilterSidebarState((prev) => ({ ...prev, ...patch }))}
           onCreateCategory={() => { setNewCategoryName(''); setNewCategoryDesc(''); setIsQuickCategoryModalOpen(true); }}
-          onCreateLocation={() => { setNewLocationName(''); setNewLocationDesc(''); setIsQuickLocationModalOpen(true); }}
+          onCreateLocation={() => { setNewLocationName(''); setIsQuickLocationModalOpen(true); }}
           onEditLocation={(name) => setEditingTextValue({ field: 'locations', name })}
           categoriesList={categoriesList}
           categoryCounts={categoryCounts}
@@ -4954,7 +4960,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               label="Vị trí"
                               onCreateNew={() => {
                                 setNewLocationName('');
-                                setNewLocationDesc('');
                                 setIsQuickLocationModalOpen(true);
                               }}
                               createButtonText="Tạo mới"
@@ -4997,27 +5002,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Kích thước</label>
                           <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              max={MAX_QUANTITY}
-                              value={formWidth}
-                              onChange={(e) => {
-                                // Chặn ngay: không nhận giá trị vượt mốc 10^12
-                                if (digitStringExceeds(e.target.value.replace(/\D/g, ''), MAX_QUANTITY_DIGITS)) return;
-                                setFormWidth(e.target.value);
-                              }}
+                            <DecimalInput
+                              value={formWidth === '' ? null : Number(formWidth)}
+                              onChange={(v) => setFormWidth(v ?? '')}
                               placeholder="Rộng"
                               className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
                             />
                             <span className="text-slate-400 font-bold">×</span>
-                            <input
-                              type="number"
-                              max={MAX_QUANTITY}
-                              value={formLength}
-                              onChange={(e) => {
-                                if (digitStringExceeds(e.target.value.replace(/\D/g, ''), MAX_QUANTITY_DIGITS)) return;
-                                setFormLength(e.target.value);
-                              }}
+                            <DecimalInput
+                              value={formLength === '' ? null : Number(formLength)}
+                              onChange={(v) => setFormLength(v ?? '')}
                               placeholder="Dài"
                               className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
                             />
@@ -5073,13 +5067,17 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
               {modalTab === 'desc' && (
                 <div className="space-y-3">
                   <label className="block font-semibold text-slate-700">Mô tả chi tiết sản phẩm / hướng dẫn sử dụng</label>
-                  <textarea
-                    rows={6}
-                    value={formDescription}
-                    onChange={(e) => setFormDescription(e.target.value)}
-                    placeholder="Nhập thông tin xuất xứ, thành phần, công dụng, hạn sử dụng..."
-                    className="w-full p-3 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                  />
+                  <div>
+                    <textarea
+                      rows={6}
+                      value={formDescription}
+                      maxLength={NOTE_MAX_LENGTH}
+                      onChange={(e) => setFormDescription(e.target.value)}
+                      placeholder="Nhập thông tin xuất xứ, thành phần, công dụng, hạn sử dụng..."
+                      className="w-full p-3 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                    />
+                    <CharCounter value={formDescription} max={NOTE_MAX_LENGTH} />
+                  </div>
                 </div>
               )}
 
@@ -5130,8 +5128,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 inputMode="numeric"
                                 value={formatThousands(curQty)}
                                 onChange={(e) => {
-                                  const raw = e.target.value.replace(/\D/g, '');
-                                  const val = raw === '' ? 0 : Number(raw);
+                                  const val = acceptDigits(e.target.value, curQty);
+                                  if (val === null) return; // vượt 10^12: giữ giá trị cũ
                                   const updated = {
                                     ...formWarehouseStocks,
                                     [fac.name]: val,
@@ -5283,6 +5281,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             alert('Số lượng quy đổi phải lớn hơn 0.');
                             return;
                           }
+                          if (rate && Number(rate) * (ref?.conversionRate ?? 1) > MAX_QUANTITY) {
+                            alert(`Số lượng quy đổi không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`);
+                            return;
+                          }
                           if (rate && Number(rate) > 0) {
                             const r = Number(rate);
                             const edited: GoodsUnitConversion = ref
@@ -5382,10 +5384,16 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         value={newUnitRate}
                         placeholder="SL"
                         onChange={(e) => {
-                          // Chỉ nhận số, bỏ số 0 thừa ở đầu ("010" → "10")
-                          const v = e.target.value.replace(/[^\d.]/g, '').replace(/^0+(?=\d)/, '');
-                          setNewUnitRate(v);
-                          setUnitFormError(null);
+                          // Chỉ nhận số (tối đa 4 số lẻ, 10^12), bỏ số 0 thừa ở đầu ("010" → "10")
+                          guardDecimalInput(
+                            e.currentTarget,
+                            newUnitRate,
+                            (v) => {
+                              setNewUnitRate(v.replace(',', '.').replace(/^0+(?=\d)/, ''));
+                              setUnitFormError(null);
+                            },
+                            { decimals: 4 }
+                          );
                         }}
                         className="w-16 h-9 px-2 rounded-lg border border-slate-200 bg-white font-mono text-center text-xs"
                       />
@@ -5675,8 +5683,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   inputMode="numeric"
                                   value={formatThousands(v.costPrice)}
                                   onChange={(e) => {
-                                    const raw = e.target.value.replace(/\D/g, '');
-                                    handleUpdateVariantRow(v.id, 'costPrice', raw === '' ? 0 : Number(raw));
+                                    const next = acceptDigits(e.target.value, v.costPrice);
+                                    if (next !== null) handleUpdateVariantRow(v.id, 'costPrice', next);
                                   }}
                                   className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
                                 />
@@ -5688,10 +5696,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 inputMode="numeric"
                                 value={formatThousands(v.salePrice)}
                                 onChange={(e) => {
-                                  const raw = e.target.value.replace(/\D/g, '');
+                                  const next = acceptDigits(e.target.value, v.salePrice);
+                                  if (next === null) return; // vượt 10^12: giữ giá trị cũ
                                   // Dòng đơn vị cơ bản của chính hàng = Giá bán của hàng: bấm Xong thì ô Giá bán đổi theo và
                                   // lưu luôn giá bán (bảng giá chung, màn Bán hàng cùng nhận giá mới); Bỏ qua thì giữ giá cũ
-                                  handleUpdateVariantRow(v.id, 'salePrice', raw === '' ? 0 : Number(raw));
+                                  handleUpdateVariantRow(v.id, 'salePrice', next);
                                 }}
                                 title={
                                   isOwnRow && v.conversionRate === 1
@@ -5716,8 +5725,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                     inputMode="numeric"
                                     value={formatThousands(v.stock)}
                                     onChange={(e) => {
-                                      const raw = e.target.value.replace(/\D/g, '');
-                                      handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));
+                                      const next = acceptDigits(e.target.value, v.stock);
+                                      if (next !== null) handleUpdateVariantRow(v.id, 'stock', next);
                                     }}
                                     className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 text-xs font-mono"
                                   />
@@ -5845,8 +5854,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           setIsQuickLocationModalOpen={setIsQuickLocationModalOpen}
           newLocationName={newLocationName}
           setNewLocationName={setNewLocationName}
-          newLocationDesc={newLocationDesc}
-          setNewLocationDesc={setNewLocationDesc}
           handleSaveQuickLocation={handleSaveQuickLocation}
         />
       )}

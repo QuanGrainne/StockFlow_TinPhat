@@ -37,6 +37,8 @@ import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
 import { MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface ReturnRow {
   /** Khóa dòng: gr-<grItemId> (theo phiếu nhập) hoặc p-<productId> (trả tự do) */
@@ -1009,6 +1011,7 @@ export default function CreatePurchaseReturnScreen() {
                 id="defect-notes"
                 ref={notesRef}
                 value={notes}
+                maxLength={NOTE_MAX_LENGTH}
                 onChange={(e) => {
                   setNotes(e.target.value);
                   if (e.target.value.trim()) setNotesError(false);
@@ -1019,6 +1022,7 @@ export default function CreatePurchaseReturnScreen() {
                   notesError ? 'border-[#fb2c36] focus:border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
                 }`}
               />
+              <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
               {notesError && (
                 <div className="mt-1 text-[11px] text-[#fb2c36]">Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi.</div>
               )}

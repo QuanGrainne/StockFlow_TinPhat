@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Roles.Common;
 using StockFlow.Application.Features.Roles.DTOs;
 using StockFlow.Domain.Entities;
@@ -20,11 +21,20 @@ public class CreateRoleCommandValidator : AbstractValidator<CreateRoleCommand>
 
         RuleFor(x => x.Request.Code)
             .NotEmpty().WithMessage("Mã vai trò không được để trống.");
+
+        // Cột description varchar(255) chứa cả thẻ "[CODE:mã] " đứng trước mô tả
+        RuleFor(x => x.Request)
+            .Must(r => string.IsNullOrWhiteSpace(r.Description)
+                       || CreateRoleCommandHandler.CodeTag(r.Code).Length + r.Description.Trim().Length <= TextLengthRules.ShortText)
+            .WithMessage(x => $"Mô tả vai trò tối đa {Math.Max(0, TextLengthRules.ShortText - CreateRoleCommandHandler.CodeTag(x.Request.Code).Length)} ký tự.");
     }
 }
 
 public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Result<RoleDto>>
 {
+    /// <summary>Thẻ mã vai trò đứng đầu mô tả</summary>
+    public static string CodeTag(string? code) => $"[CODE:{code?.Trim()}] ";
+
     private readonly IStockFlowDbContext _context;
 
     public CreateRoleCommandHandler(IStockFlowDbContext context)
@@ -66,12 +76,12 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
         var rawDesc = string.IsNullOrWhiteSpace(req.Description) 
             ? "Vai trò phân quyền tùy biến mở rộng theo yêu cầu doanh nghiệp." 
             : req.Description.Trim();
-        var fullDesc = $"[CODE:{roleCode}] {rawDesc}";
+        var fullDesc = $"{CodeTag(roleCode)}{rawDesc}";
 
         var newRole = new SecRole
         {
             RoleName = roleName,
-            Description = fullDesc.Length > 255 ? fullDesc[..255] : fullDesc
+            Description = TextLengthRules.Truncate(fullDesc, TextLengthRules.ShortText)
         };
 
         await _context.SecRoles.AddAsync(newRole, cancellationToken);

@@ -16,7 +16,7 @@ import { message } from 'antd';
 import { Check, Loader2, X } from 'lucide-react';
 import { InvoicePreviewModal } from '@/features/orders';
 import { PartnerLink } from '@/components/links/EntityLinks';
-import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
+import { acceptDigits, digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
 
 import {
   InvoiceCodeLink,
@@ -340,7 +340,8 @@ function DetailModalBody({
                                 value={approvedLimit ? approvedLimit.toLocaleString('vi-VN') : ''}
                                 disabled={saving}
                                 onChange={(e) => {
-                                  const v = Number(e.target.value.replace(/\D/g, '')) || 0;
+                                  const v = acceptDigits(e.target.value, approvedLimit ?? 0, MAX_AGGREGATE_AMOUNT_DIGITS);
+                                  if (v === null) return; // vượt 10^24: giữ giá trị cũ
                                   setApprovedLimit(v > 0 ? v : null);
                                 }}
                                 className={`${inputCls} h-9 text-right font-semibold`}

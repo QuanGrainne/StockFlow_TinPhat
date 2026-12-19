@@ -20,6 +20,8 @@ import {
 import { StaffAccount, WarehouseFacility } from '../types';
 import { adminService } from '../services/adminService';
 import { refreshAuthorizedWarehouses } from '@/lib/warehouse/useActiveWarehouse';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 export const getNextWarehouseCode = (list: WarehouseFacility[]): string => {
   let maxNum = 0;
@@ -704,10 +706,12 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <input
                   type="text"
                   value={newWhAddress}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setNewWhAddress(e.target.value)}
                   placeholder="Vd: Số 10 Duy Tân, Cầu Giấy, Hà Nội"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
+                <CharCounter value={newWhAddress} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
 
               <div>
@@ -717,6 +721,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <input
                   type="text"
                   value={newWhArea}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setNewWhArea(e.target.value)}
                   placeholder="Vd: 3,500 m²"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
@@ -810,10 +815,12 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <input
                   type="text"
                   value={editWhAddress}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setEditWhAddress(e.target.value)}
                   placeholder="Vd: Số 18 Đường Dệt May, Gia Lâm, Hà Nội"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
+                <CharCounter value={editWhAddress} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
 
               <div>
@@ -823,6 +830,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <input
                   type="text"
                   value={editWhArea}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setEditWhArea(e.target.value)}
                   placeholder="Vd: 8,500 m²"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"

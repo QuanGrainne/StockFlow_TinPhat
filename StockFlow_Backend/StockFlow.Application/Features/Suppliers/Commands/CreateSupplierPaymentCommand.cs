@@ -24,6 +24,8 @@ public class CreateSupplierPaymentCommandValidator : AbstractValidator<CreateSup
 {
     public CreateSupplierPaymentCommandValidator()
     {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+
         RuleFor(x => x.Request.Amount)
             .GreaterThan(0).WithMessage("Số tiền thanh toán phải lớn hơn 0.")
             .MustBeValidPaymentAmount();

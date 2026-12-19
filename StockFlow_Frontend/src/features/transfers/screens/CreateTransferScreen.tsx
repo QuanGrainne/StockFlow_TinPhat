@@ -38,6 +38,8 @@ import { ProductThumb } from '@/components/ProductThumb';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // Bố cục cột bảng hàng hóa (cùng kiểu màn Nhập hàng): Xóa | STT | Ảnh | Mã | Tên | ĐVT | Tồn kho | Tồn kho nhận | SL | Giá | Thành tiền
 /** Tiền tố mã khi sao chép phiếu (giống phiếu nhập / kiểm kho) — khi lưu hệ thống tự sinh mã mới */
@@ -1160,6 +1162,7 @@ export default function CreateTransferScreen() {
                           <input
                             type="text"
                             value={row.notes || ''}
+                            maxLength={NOTE_MAX_LENGTH}
                             onChange={(e) => {
                               const val = e.target.value;
                               setItems((prev) =>
@@ -1352,13 +1355,17 @@ export default function CreateTransferScreen() {
               </div>
 
               {/* Ghi chú */}
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú"
-                rows={3}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
-              />
+              <div>
+                <textarea
+                  value={notes}
+                  maxLength={NOTE_MAX_LENGTH}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ghi chú"
+                  rows={3}
+                  className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
+                />
+                <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
+              </div>
             </div>
 
             {/* Lưu tạm / Hoàn thành — cùng kiểu với màn Nhập hàng */}

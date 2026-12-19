@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -19,6 +20,16 @@ public record ReceiveTransferCommand(
     ReceiveTransferRequest Request,
     int UserId
 ) : IRequest<Result<TransferDetailDto>>, IRetryOnConcurrencyConflict;
+
+public class ReceiveTransferCommandValidator : AbstractValidator<ReceiveTransferCommand>
+{
+    public ReceiveTransferCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú nhận hàng");
+        RuleForEach(x => x.Request.Items).ChildRules(i =>
+            i.RuleFor(l => l.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú dòng hàng"));
+    }
+}
 
 public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferCommand, Result<TransferDetailDto>>
 {

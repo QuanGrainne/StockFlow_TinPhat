@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Common.Inventory;
 using StockFlow.Application.Features.Products.DTOs;
 using StockFlow.Application.Features.Stocktakes.DTOs;
@@ -18,6 +20,15 @@ namespace StockFlow.Application.Features.Products.Commands;
 /// </summary>
 public record AdjustProductStockCommand(int ProductId, AdjustProductStockRequest Request)
     : IRequest<Result<ProductStockAdjustmentDto>>, IRetryOnConcurrencyConflict;
+
+public class AdjustProductStockCommandValidator : AbstractValidator<AdjustProductStockCommand>
+{
+    public AdjustProductStockCommandValidator()
+    {
+        RuleFor(x => x.Request.Note).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+        RuleFor(x => x.Request.Quantity).MustBeValidQuantity();
+    }
+}
 
 public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockCommand, Result<ProductStockAdjustmentDto>>
 {
@@ -62,6 +73,9 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
         var previousQty = balances.Sum(b => b.Quantity ?? 0);
         var unitCost = CurrentCost(balances, product);
         var delta = mode == "ADD" ? req.Quantity : req.Quantity - previousQty;
+        if (mode == "ADD" && previousQty + delta > MoneyValidationConstants.MaxQuantity)
+            return Result.Failure<ProductStockAdjustmentDto>(
+                $"Tồn kho sau khi nhập thêm không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
 
         string? stocktakeCode = null;
         if (delta != 0)
@@ -81,7 +95,8 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
                 ConductedBy = userId,
                 StocktakeDate = VietnamTime.Now,
                 Status = StocktakeLogic.Draft,
-                Notes = string.IsNullOrWhiteSpace(req.Note) ? autoNote : $"{autoNote} | {req.Note.Trim()}",
+                // Ghi chú người dùng vẫn lưu đủ ở lý do dòng hàng bên dưới nên phần vượt 500 ở đây cắt được
+                Notes = string.IsNullOrWhiteSpace(req.Note) ? autoNote : TextLengthRules.Truncate($"{autoNote} | {req.Note.Trim()}"),
             };
 
             await using var transaction = await _context.BeginTransactionAsync(ct);
@@ -92,7 +107,7 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
                     ProductId = product.ProductId,
                     ActualQty = previousQty + delta,
                     // BR-43: dòng lệch phải có lý do – lấy ghi chú người dùng nhập, không có thì ghi nguồn điều chỉnh
-                    Reason = Truncate(string.IsNullOrWhiteSpace(req.Note) ? autoNote : req.Note.Trim(), StocktakeLogic.ReasonMaxLength),
+                    Reason = TextLengthRules.Truncate(string.IsNullOrWhiteSpace(req.Note) ? autoNote : req.Note.Trim(), StocktakeLogic.ReasonMaxLength),
                 } }, userId, ct);
             if (!items.IsSuccess)
                 return Result.Failure<ProductStockAdjustmentDto>(items.Error!);
@@ -119,5 +134,4 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
     private static decimal CurrentCost(IReadOnlyCollection<TrxInventoryBalance> balances, MstProduct product) =>
         InventoryCosting.CostOf(balances, product.MovingAverageCost ?? 0);
 
-    private static string Truncate(string value, int max) => value.Length > max ? value[..max] : value;
 }

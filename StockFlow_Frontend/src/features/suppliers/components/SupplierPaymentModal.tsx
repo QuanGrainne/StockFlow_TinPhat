@@ -10,6 +10,8 @@ import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
 import { digitStringExceeds, formatMoneyDisplay, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { supplierService } from '../services/supplierService';
 import { Supplier, SupplierOpenReceipt, SupplierPaymentResult } from '../types';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface SupplierPaymentModalProps {
   supplier: Supplier;
@@ -196,7 +198,7 @@ export default function SupplierPaymentModal({
                 max={MAX_PAYMENT_AMOUNT}
               blockOnExceed
               maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
-                errorMessage="Số tiền thanh toán không được vượt quá 10^24 VNĐ."
+                errorMessage={`Số tiền thanh toán không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} VNĐ.`}
                 className="w-full h-9"
               />
             </div>
@@ -216,11 +218,13 @@ export default function SupplierPaymentModal({
             <label className={labelCls}>Ghi chú</label>
             <textarea
               value={notes}
+              maxLength={NOTE_MAX_LENGTH}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Nhập ghi chú"
               rows={2}
               className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none"
             />
+            <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
           </div>
 
           {/* Phân bổ vào phiếu nhập */}

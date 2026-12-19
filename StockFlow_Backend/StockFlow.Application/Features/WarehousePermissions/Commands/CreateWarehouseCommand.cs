@@ -1,13 +1,24 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.WarehousePermissions.DTOs;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.WarehousePermissions.Commands;
 
 public record CreateWarehouseCommand(CreateWarehouseRequest Request) : IRequest<Result<WarehouseFacilityDto>>;
+
+public class CreateWarehouseCommandValidator : AbstractValidator<CreateWarehouseCommand>
+{
+    public CreateWarehouseCommandValidator()
+    {
+        RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ kho");
+        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.ShortText, "Mô tả kho");
+    }
+}
 
 public class CreateWarehouseCommandHandler : IRequestHandler<CreateWarehouseCommand, Result<WarehouseFacilityDto>>
 {

@@ -2,10 +2,12 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Transfers.Helpers;
 using StockFlow.Domain.Entities;
 
@@ -13,8 +15,20 @@ namespace StockFlow.Application.Features.Transfers.Commands;
 
 public record CancelTransferCommand(int Id, string? Reason, int UserId) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
+public class CancelTransferCommandValidator : AbstractValidator<CancelTransferCommand>
+{
+    public CancelTransferCommandValidator()
+    {
+        // Chừa chỗ cho nhãn "[Lý do hủy]: " ghi kèm vào cột ghi chú varchar(500)
+        RuleFor(x => x.Reason).MustNotExceed(TextLengthRules.Note - CancelTransferCommandHandler.ReasonLabel.Length, "Lý do hủy");
+    }
+}
+
 public class CancelTransferCommandHandler : IRequestHandler<CancelTransferCommand, Result<bool>>
 {
+    /// <summary>Nhãn đứng trước lý do hủy trong ghi chú phiếu</summary>
+    public const string ReasonLabel = "[Lý do hủy]: ";
+
     private readonly IStockFlowDbContext _context;
     private readonly ICurrentUserService _currentUserService;
 
@@ -90,9 +104,8 @@ public class CancelTransferCommandHandler : IRequestHandler<CancelTransferComman
         transfer.MarkCancelled();
         if (!string.IsNullOrWhiteSpace(command.Reason))
         {
-            transfer.Notes = string.IsNullOrWhiteSpace(transfer.Notes)
-                ? $"[Lý do hủy]: {command.Reason.Trim()}"
-                : $"{transfer.Notes} | [Lý do hủy]: {command.Reason.Trim()}";
+            // Ghi chú cũ + lý do vượt 500 ký tự thì cắt bớt ghi chú cũ, giữ nguyên lý do hủy
+            transfer.Notes = TextLengthRules.AppendNote(transfer.Notes, $"{ReasonLabel}{command.Reason.Trim()}");
         }
 
         await _context.SaveChangesAsync(cancellationToken);

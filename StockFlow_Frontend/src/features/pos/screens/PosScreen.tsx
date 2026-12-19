@@ -77,6 +77,8 @@ import {
   type PosTab,
   type PosTabKind,
 } from '../utils/posTabs';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // ─── Kiểu dữ liệu ─────────────────────────────────────────────────────────────
 interface DisplayPrefs {
@@ -335,7 +337,7 @@ function DiscountPopover({
             className="w-full bg-transparent text-right border-b border-slate-300 focus:border-[#0070f4] outline-none py-0.5"
           />
         ) : (
-          <MoneyInput value={Math.max(0, value)} onChange={(v) => onChange('VND', Math.min(v, base))} autoFocus />
+          <MoneyInput value={Math.max(0, value)} onChange={(v) => onChange('VND', Math.min(v, base))} max={MAX_UNIT_PRICE} blockOnExceed autoFocus />
         )}
         <div className="flex shrink-0">
           {(['VND', 'PERCENT'] as DiscountMode[]).map((m) => (
@@ -362,7 +364,7 @@ function DiscountPopover({
         <div className="flex items-center gap-3">
           <span className="w-24 shrink-0">{resultLabel}</span>
           {/* Giá bán được phép cao hơn đơn giá (lưu dạng giảm giá âm) */}
-          <MoneyInput value={sale} onChange={(v) => onChange('VND', base - v)} className="font-semibold" />
+          <MoneyInput value={sale} onChange={(v) => onChange('VND', base - v)} max={MAX_UNIT_PRICE} blockOnExceed className="font-semibold" />
         </div>
       )}
       {belowCost && (
@@ -1219,6 +1221,14 @@ export default function PosScreen() {
     return [bookName ? `[Bảng giá: ${bookName}]` : '', tab.notes.trim(), ...lineNotes].filter(Boolean).join(' ');
   };
 
+  /** Mã chống gửi trùng hóa đơn — backend lưu thành thẻ " [REQ:…]" ở cuối cột ghi chú */
+  const clientRequestId = `${tab.id}-${tab.lines.length}-${subTotal}`;
+  // Cột ghi chú 500 ký tự chứa chung: tên bảng giá + ghi chú đơn + ghi chú các dòng + thẻ [REQ:…].
+  // noteRoom = số ký tự còn nhập thêm được (âm khi tên bảng giá / tổng tiền đổi sau lúc đã nhập đầy ghi chú)
+  const noteRoom = NOTE_MAX_LENGTH - ` [REQ:${clientRequestId}]`.length - buildNotes().length;
+  const orderNoteMax = tab.notes.length + Math.max(0, noteRoom - (tab.notes.trim() ? 0 : 1));
+  const noteTooLongMessage = `Ghi chú đơn và ghi chú các dòng hàng dài quá ${-noteRoom} ký tự, vui lòng rút gọn.`;
+
   // ── Đặt hàng: lưu đơn đặt (không trừ kho), khách có thể trả trước ──
   /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
   const handleSaveBooking = async (confirmed = false) => {
@@ -1231,6 +1241,7 @@ export default function PosScreen() {
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Đơn đặt hàng phải có ít nhất 1 hàng hóa.');
     if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng đặt phải lớn hơn 0.');
+    if (noteRoom < 0) return message.error(noteTooLongMessage);
     const bookingAmountError = documentAmountError(subTotal, 'đơn đặt hàng');
     if (bookingAmountError) return message.error(bookingAmountError);
     if (tab.warehouseId && tab.warehouseId !== warehouseId)
@@ -1295,6 +1306,7 @@ export default function PosScreen() {
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Đơn đặt hàng phải có ít nhất 1 hàng hóa.');
     if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng đặt phải lớn hơn 0.');
+    if (noteRoom < 0) return message.error(noteTooLongMessage);
     const amountError = documentAmountError(subTotal, 'đơn đặt hàng');
     if (amountError) return message.error(amountError);
     // Tiền khách trả trước nhập lúc sửa: cộng số đã trả trước không vượt giá trị đơn (backend cũng kiểm)
@@ -1369,6 +1381,7 @@ export default function PosScreen() {
       if (!tab.lines.some((l) => l.quantity > 0)) return message.warning('Khách cần lấy ít nhất 1 mặt hàng.');
     } else if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng hàng hóa phải lớn hơn 0.');
     // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (nhận xét Hội đồng: đơn giá trị lớn không tạo được, không rõ lý do)
+    if (noteRoom < 0) return message.error(noteTooLongMessage);
     const invoiceAmountError = documentAmountError(subTotal, 'hóa đơn');
     if (invoiceAmountError) return message.error(invoiceAmountError);
     if (isBookingInvoice) {
@@ -1434,7 +1447,7 @@ export default function PosScreen() {
       totalAmount: due,
       paidAmount: paid,
       notes,
-      clientRequestId: `${tab.id}-${tab.lines.length}-${subTotal}`,
+      clientRequestId,
       orderDate: saleTime ? new Date(saleTime).toISOString() : undefined,
       bookingOrderId: tab.bookingId ?? undefined,
       createRemainderBooking,
@@ -2054,6 +2067,7 @@ export default function PosScreen() {
                       <div className={`mt-1 ${prefs.image ? 'pl-[160px]' : 'pl-[60px]'}`}>
                         <input
                           value={l.note}
+                          maxLength={l.note.length + Math.max(0, noteRoom - (l.note.trim() ? 0 : l.code.length + 3))}
                           onChange={(e) => updateLine(l.key, { note: e.target.value })}
                           placeholder="Ghi chú..."
                           className="w-80 max-w-full text-[13px] text-[#677484] placeholder-[#94a3b8] bg-transparent outline-none border-b border-transparent focus:border-slate-300"
@@ -2071,10 +2085,12 @@ export default function PosScreen() {
             <Pencil size={16} className="text-[#677484] shrink-0" />
             <input
               value={tab.notes}
+              maxLength={orderNoteMax}
               onChange={(e) => updateTab({ notes: e.target.value })}
               placeholder="Ghi chú đơn hàng"
               className="flex-1 min-w-0 bg-transparent outline-none placeholder-[#94a3b8]"
             />
+            {tab.notes && <CharCounter value={tab.notes} max={orderNoteMax} compact />}
             {tab.lines.length > 0 && (
               <span className="shrink-0 text-[13px] text-[#677484]">
                 {tab.lines.length} dòng • SL <b className="text-[#15171a]">{fmt(totalQty)}</b>

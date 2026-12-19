@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.Queries;
 
 namespace StockFlow.Application.Features.Customers.Commands;
@@ -11,6 +13,17 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// Chênh lệch của phiếu = chênh lệch cũ + (giá trị mới − giá trị cũ); công nợ hiện tại của khách đổi đúng phần đó.
 /// </summary>
 public record UpdateCustomerDebtAdjustmentCommand(int PartnerId, string Code, AdjustCustomerDebtRequest Request) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
+
+public class UpdateCustomerDebtAdjustmentCommandValidator : AbstractValidator<UpdateCustomerDebtAdjustmentCommand>
+{
+    public UpdateCustomerDebtAdjustmentCommandValidator()
+    {
+        // Cùng giới hạn với lúc tạo phiếu (AdjustCustomerDebtCommand); nợ sau điều chỉnh được phép âm
+        RuleFor(x => x.Request.NewDebt)
+            .InclusiveBetween(-1_000_000_000_000m, 1_000_000_000_000m).WithMessage("Giá trị nợ điều chỉnh không hợp lệ.");
+        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.Note, "Mô tả");
+    }
+}
 
 public class UpdateCustomerDebtAdjustmentCommandHandler : IRequestHandler<UpdateCustomerDebtAdjustmentCommand, Result<bool>>
 {

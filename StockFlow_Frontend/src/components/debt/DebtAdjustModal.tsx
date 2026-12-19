@@ -13,7 +13,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { message } from 'antd';
 import { Info, Loader2, X } from 'lucide-react';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
-import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
+import { acceptDigits, digitStringExceeds, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
 import type { DebtAdjustApi, DebtAdjustmentDetail, DebtAdjustPayload } from './types';
 
 /** Khách hàng: nợ cần thu; Nhà cung cấp: nợ cần trả */
@@ -46,6 +46,8 @@ interface Props {
 }
 
 const fmt = (v: number) => formatMoneyDisplay(v);
+/** Nợ điều chỉnh nhập tay tối đa ±10^12, khớp validator AdjustCustomerDebt / AdjustSupplierDebt ở backend */
+const LIMIT_MESSAGE = `Giá trị nợ điều chỉnh không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.`;
 const inputCls =
   'w-full h-9 px-3 rounded-[8px] border border-slate-300 bg-white text-[13px] focus:border-[#0070f4] focus:outline-none';
 
@@ -110,25 +112,27 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
   const debtChange = value === null ? 0 : value - (isEdit ? (loaded?.debtAfter ?? 0) : currentDebt);
   const dateChanged = isEdit && loaded && toLocalDatetimeInputString(loaded.adjustDate ?? new Date()) !== adjustDate;
   const descChanged = isEdit && loaded && (loaded.description ?? '') !== description.trim();
-  const isOverMaxAggregate =
-    value !== null && digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_AGGREGATE_AMOUNT_DIGITS);
+  const isOverMax =
+    value !== null && digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_UNIT_PRICE_DIGITS);
   const canSubmit =
     value !== null &&
-    !isOverMaxAggregate &&
+    !isOverMax &&
     !busy &&
     !loading &&
     (debtChange !== 0 || Boolean(dateChanged) || Boolean(descChanged));
 
   const handleText = (raw: string) => {
     const neg = raw.trim().startsWith('-');
-    const digits = raw.replace(/\D/g, '');
-    setText(digits ? `${neg ? '-' : ''}${Number(digits).toLocaleString('vi-VN')}` : neg ? '-' : '');
+    if (!/\d/.test(raw)) return setText(neg ? '-' : '');
+    const amount = acceptDigits(raw, value ?? 0);
+    if (amount === null) return; // vượt 10^12: giữ giá trị cũ
+    setText(`${neg ? '-' : ''}${amount.toLocaleString('vi-VN')}`);
   };
 
   const submit = async () => {
     if (value === null) return message.warning('Nhập giá trị nợ điều chỉnh.');
-    if (digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_AGGREGATE_AMOUNT_DIGITS))
-      return message.warning('Giá trị nợ điều chỉnh không được vượt quá 10^24 VNĐ.');
+    if (digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_UNIT_PRICE_DIGITS))
+      return message.warning(LIMIT_MESSAGE);
     if (!isEdit && debtChange === 0) return message.warning(`Giá trị nợ điều chỉnh bằng ${t.current.toLowerCase()}.`);
     if (adjustDate && new Date(adjustDate).getTime() > Date.now() + 60_000)
       return message.warning('Không được điều chỉnh với thời gian trong tương lai.');
@@ -228,11 +232,11 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
                   value={text}
                   onChange={(e) => handleText(e.target.value)}
                   onKeyDown={(e) => e.key === 'Enter' && canSubmit && void submit()}
-                  className={`${inputCls} text-right ${isOverMaxAggregate ? 'border-[#fb2c36]' : ''}`}
+                  className={`${inputCls} text-right ${isOverMax ? 'border-[#fb2c36]' : ''}`}
                 />
-                {isOverMaxAggregate && (
+                {isOverMax && (
                   <div className="mt-1 text-[11px] font-medium text-[#fb2c36]">
-                    Giá trị nợ điều chỉnh không được vượt quá 10^24 VNĐ.
+                    {LIMIT_MESSAGE}
                   </div>
                 )}
               </div>

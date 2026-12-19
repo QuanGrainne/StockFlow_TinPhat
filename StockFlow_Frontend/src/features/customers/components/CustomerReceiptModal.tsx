@@ -22,6 +22,8 @@ const allocHref = (a: CustomerReceiptAllocation) =>
     : invoiceLinkHref(a);
 import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
 import { formatMoneyDisplay } from '@/lib/utils/money';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 type PayMethod = 'CASH' | 'VIETQR';
 
@@ -254,11 +256,13 @@ export default function CustomerReceiptModal({ partnerId, code, onClose, onChang
                 <textarea
                   rows={3}
                   value={draft.notes}
+                  maxLength={NOTE_MAX_LENGTH}
                   disabled={!editable}
                   onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
                   placeholder="Ghi chú..."
                   className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none disabled:bg-slate-100"
                 />
+                <CharCounter value={draft.notes} max={NOTE_MAX_LENGTH} />
               </div>
 
               {r.allocations.length > 0 && (

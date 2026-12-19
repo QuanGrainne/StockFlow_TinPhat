@@ -17,6 +17,8 @@ import type { ProductionOrderDetail } from '../types';
 import { errorText, fmtQty, guardQtyInput, parseQty, producedSoFar, producibleFromIssued, todayIso } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface ApproveCompletionModalProps {
   detail: ProductionOrderDetail;
@@ -409,11 +411,12 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
               <textarea
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                maxLength={500}
+                maxLength={NOTE_MAX_LENGTH}
                 rows={2}
                 placeholder="Đóng gói, kiểm tra ngoại quan..."
                 className="w-full px-2.5 py-1.5 text-[13px] border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4]"
               />
+              <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
             </div>
           </div>
         </div>

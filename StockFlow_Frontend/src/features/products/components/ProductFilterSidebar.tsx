@@ -1,5 +1,6 @@
 'use client';
 
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { clampPopoverLeft, DATE_POPOVER_WIDTH, PRESET_POPOVER_WIDTH } from '@/lib/ui/popover';
 import {
   Calendar,
@@ -1734,27 +1735,17 @@ export default function ProductFilterSidebar({
 
           {state.stockCriteria === 'custom' && (
             <div className="mt-2 p-2 bg-slate-50 rounded-md border border-slate-200 flex items-center gap-2">
-              <input
-                type="number"
+              <DecimalInput
                 placeholder="Từ"
-                value={state.customStockMin ?? ''}
-                onChange={(e) =>
-                  onChange({
-                    customStockMin: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
+                value={state.customStockMin ?? null}
+                onChange={(v) => onChange({ customStockMin: v ?? undefined })}
                 className="w-1/2 h-7 px-2 text-xs rounded border border-slate-300 bg-white"
               />
               <span className="text-xs text-slate-400">-</span>
-              <input
-                type="number"
+              <DecimalInput
                 placeholder="Đến"
-                value={state.customStockMax ?? ''}
-                onChange={(e) =>
-                  onChange({
-                    customStockMax: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
+                value={state.customStockMax ?? null}
+                onChange={(v) => onChange({ customStockMax: v ?? undefined })}
                 className="w-1/2 h-7 px-2 text-xs rounded border border-slate-300 bg-white"
               />
             </div>
