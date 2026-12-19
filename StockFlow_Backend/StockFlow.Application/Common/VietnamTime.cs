@@ -6,6 +6,22 @@ namespace StockFlow.Application.Common;
 /// </summary>
 public static class VietnamTime
 {
+    // datetime-local fields have minute precision. Compare in Vietnam wall time.
+    public static long? Minute(DateTime? value) => value?.Ticks / TimeSpan.TicksPerMinute;
+
+    public static bool IsFuture(DateTime? value) => Minute(value) > Minute(Now);
+
+    public static bool Before(DateTime? value, DateTime? earliest) => Minute(value) < Minute(earliest);
+
+    public static string? ValidateDelivery(DateTime? delivery, DateTime? order, DateTime? original, bool editable)
+    {
+        if (Minute(delivery) == Minute(original)) return null;
+        if (!editable) return "Không thể đổi lịch giao của đơn đã hoàn thành.";
+        if (Before(delivery, order)) return "Thời gian giao hàng không được trước thời gian đặt hàng.";
+        if (Before(delivery, Now)) return "Thời gian giao hàng dự kiến không được ở quá khứ.";
+        return null;
+    }
+
     private static readonly TimeSpan Offset = TimeSpan.FromHours(7);
 
     /// <summary>Giờ Việt Nam hiện tại (không phụ thuộc múi giờ của máy chủ).</summary>

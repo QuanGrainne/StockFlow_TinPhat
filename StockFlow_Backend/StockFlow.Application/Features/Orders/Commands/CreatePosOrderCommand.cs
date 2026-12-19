@@ -112,7 +112,7 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
         {
             // DB lưu giờ Việt Nam (timestamp without time zone) — so sánh theo giờ Việt Nam
             var requested = VietnamTime.From(req.OrderDate);
-            if (requested > VietnamTime.Now.AddMinutes(1))
+            if (VietnamTime.IsFuture(requested))
                 return Result<PosOrderResultDto>.Failure("Không được bán hàng với thời gian trong tương lai.");
         }
 
@@ -535,12 +535,15 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             // Giờ người dùng chọn (ISO UTC từ trình duyệt) → giờ Việt Nam để lưu DB
             finalOrderDate = VietnamTime.From(req.OrderDate);
 
-            // Không cho bán với thời gian trong tương lai (cho lệch 1 phút do đồng hồ máy khách)
-            if (finalOrderDate > VietnamTime.Now.AddMinutes(1))
+            // Không cho bán với thời gian trong tương lai
+            if (VietnamTime.IsFuture(finalOrderDate))
             {
                 return Result<PosOrderResultDto>.Failure("Không được bán hàng với thời gian trong tương lai.");
             }
         }
+
+        if (VietnamTime.Before(finalOrderDate, booking?.OrderDate))
+            return Result<PosOrderResultDto>.Failure("Thời gian bán hàng không được trước thời gian đặt hàng.");
 
         decimal totalPaid = actualReceived + depositApplied;
         string paymentStatus = finalTotal == 0
@@ -548,7 +551,9 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             : (totalPaid >= finalTotal ? "PAID" : (totalPaid > 0 ? "PARTIAL" : "DEBT"));
 
         string clientReqTag = !string.IsNullOrWhiteSpace(req.ClientRequestId) ? $" [REQ:{req.ClientRequestId}]" : "";
-        string finalNotes = $"{req.Notes ?? ""}{clientReqTag}".Trim();
+        string finalNotes = $"{req.Notes?.Trim()}{clientReqTag}".Trim();
+        if (finalNotes.Length > 500)
+            return Result<PosOrderResultDto>.Failure("Ghi chú hóa đơn và mã yêu cầu cộng lại vượt quá 500 ký tự.");
 
         using var transaction = await _context.BeginTransactionAsync(cancellationToken);
 

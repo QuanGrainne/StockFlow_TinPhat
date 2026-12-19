@@ -38,16 +38,15 @@ public static class DisposalLogic
 
     /// <summary>Mã phiếu: dùng mã người dùng nhập (không trùng) hoặc sinh XH000001 từ sequence (bỏ qua mã đã có).</summary>
     public static async Task<Result<string>> ResolveCodeAsync(
-        IStockFlowDbContext context, string? requested, int? excludeId, CancellationToken ct)
+        IStockFlowDbContext context, string? requested, CancellationToken ct)
     {
+        if (DocumentCode.Validate(requested, "XH", "Mã phiếu xuất hủy") is { } error)
+            return Result.Failure<string>(error);
         var code = requested?.Trim().ToUpperInvariant();
-        // Mã "Copy_XH..." (phiếu sao chép) không phải mã thật → tự sinh mã mới
-        if (code != null && code.StartsWith("COPY_", StringComparison.Ordinal)) code = null;
         if (!string.IsNullOrEmpty(code))
         {
-            if (code.Length > 30) return Result.Failure<string>("Mã phiếu xuất hủy tối đa 30 ký tự.");
             var exists = await context.TrxInventoryDisposals.AnyAsync(
-                d => d.DisposalCode == code && (!excludeId.HasValue || d.DisposalId != excludeId.Value), ct);
+                d => d.DisposalCode!.Trim().ToUpper() == code, ct);
             return exists
                 ? Result.Failure<string>($"Mã phiếu xuất hủy '{code}' đã tồn tại.")
                 : Result.Success(code);
@@ -63,13 +62,13 @@ public static class DisposalLogic
         return Result.Failure<string>("Không sinh được mã phiếu xuất hủy mới.");
     }
 
-    /// <summary>Ngày xuất hủy: để trống = bây giờ; không được ở tương lai (cho lệch 1 phút do đồng hồ máy khách).</summary>
+    /// <summary>Ngày xuất hủy: để trống = bây giờ; không được ở tương lai.</summary>
     public static Result<DateTime> ResolveDate(DateTime? requested)
     {
         var now = VietnamTime.Now;
         if (!requested.HasValue) return Result.Success(now);
         var date = VietnamTime.From(requested);
-        return date > now.AddMinutes(1)
+        return VietnamTime.IsFuture(date)
             ? Result.Failure<DateTime>("Ngày xuất hủy không được ở tương lai.")
             : Result.Success(date);
     }

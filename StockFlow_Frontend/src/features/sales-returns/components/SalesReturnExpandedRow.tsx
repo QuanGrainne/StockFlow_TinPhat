@@ -5,6 +5,7 @@
 //   bảng hàng trả, ghi chú + tổng tiền. Thao tác: Hủy, Xuất file | Lưu, In, Đóng.
 // Trả nốt tiền cho khách (phần đang trừ vào công nợ) làm ở màn Khách hàng → "Trả tiền khách", không làm ở đây.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { message } from 'antd';
@@ -301,14 +302,14 @@ export default function SalesReturnExpandedRow({ returnId, colSpan, onClose, onC
         </div>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-          <textarea
+          <LimitedText as="textarea" wrapperClassName="md:col-span-8"
             rows={4}
             maxLength={500}
             value={notes}
             disabled={cancelled}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Ghi chú..."
-            className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9] md:col-span-8 self-end"
+            className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9] self-end"
           />
           <dl className="space-y-2 md:col-span-4">
             <div className="flex justify-between">

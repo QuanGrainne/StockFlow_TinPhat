@@ -40,7 +40,7 @@ public class UpdateCustomerDebtAdjustmentCommandHandler : IRequestHandler<Update
 
         var now = VietnamTime.Now;
         var date = req.AdjustDate.HasValue ? VietnamTime.From(req.AdjustDate) : tx.TransactionDate ?? now;
-        if (date > now.AddMinutes(1)) return Result.Failure<bool>("Không được điều chỉnh công nợ với thời gian trong tương lai.");
+        if (VietnamTime.IsFuture(date)) return Result.Failure<bool>("Không được điều chỉnh công nợ với thời gian trong tương lai.");
 
         // Giá trị cũ (nợ ngay sau phiếu) lấy từ sổ công nợ trên server, không tin số từ trình duyệt
         var oldAfter = await CustomerDebtAdjustmentLedger.DebtAfterAsync(_sender, command.PartnerId, tx.TxCode!, ct);

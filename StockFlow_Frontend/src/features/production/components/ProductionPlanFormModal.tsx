@@ -9,6 +9,7 @@
 // kỳ tối đa 366 ngày (bằng cửa sổ MRP), tối đa 200 dòng; kỳ đã qua bắt buộc ghi chú (Q-V1);
 // gửi kèm mã phiên bản để phát hiện sửa đồng thời (Q-V5).
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import { message } from 'antd';
@@ -413,7 +414,7 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
           <label className={labelCls}>
             Ghi chú {pastPeriod && <span className="text-[#fb2c36]">*</span>}
           </label>
-          <textarea
+          <LimitedText as="textarea"
             value={form.notes}
             maxLength={PLAN_NOTES_MAX}
             rows={2}
@@ -551,7 +552,7 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
                         </select>
                       </td>
                       <td className="py-1.5 px-2">
-                        <input
+                        <LimitedText as="input"
                           value={l.notes}
                           maxLength={PLAN_NOTES_MAX}
                           onChange={(e) => patchLine(l.productId, { notes: e.target.value })}

@@ -53,6 +53,11 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
     public async Task<Result<StaffDto>> Handle(CreateStaffCommand command, CancellationToken cancellationToken)
     {
         var req = command.Request;
+        if (MasterCode.Validate(req.Code, CodeKind.Staff) is { } codeError)
+            return Result.Failure<StaffDto>(codeError);
+        var staffCode = string.IsNullOrWhiteSpace(req.Code) ? null : req.Code.ToUpperInvariant();
+        if (staffCode != null && await _context.SecUsers.AnyAsync(u => u.StaffCode == staffCode, cancellationToken))
+            return Result.Failure<StaffDto>("Mã nhân viên đã tồn tại.");
 
         // 1. Tên đăng nhập: Bắt buộc từ req.Username
         var username = req.Username?.Trim().ToLower();
@@ -124,6 +129,7 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
 
         var newUser = new SecUser
         {
+            StaffCode = staffCode,
             Username = username,
             FullName = req.Name.Trim(),
             Email = req.Email?.Trim() ?? "",
@@ -136,7 +142,14 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
         };
 
         await _context.SecUsers.AddAsync(newUser, cancellationToken);
-        await _context.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex) when (ex.GetBaseException().Message.Contains("uq_sec_users_staff_code"))
+        {
+            return Result.Failure<StaffDto>("Mã nhân viên đã tồn tại.");
+        }
 
         // 4. Gán vai trò (JncUserRole)
         var userRole = new JncUserRole
@@ -203,7 +216,7 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
 
         var response = new StaffDto(
             Id: newUser.UserId.ToString(),
-            Code: !string.IsNullOrWhiteSpace(req.Code) ? req.Code.Trim() : $"NV-NV{newUser.UserId:D3}",
+            Code: newUser.StaffCode ?? $"NV-NV{newUser.UserId:D3}",
             Name: newUser.FullName ?? "",
             Title: string.IsNullOrWhiteSpace(req.Title) ? finalRoleTitle : req.Title,
             Email: newUser.Email ?? "",

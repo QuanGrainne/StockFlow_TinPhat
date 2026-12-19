@@ -121,6 +121,9 @@ public class UpdateOrderCommandHandler : IRequestHandler<UpdateOrderCommand, Res
             order.UpdatedBy = _currentUserService.UserId.Value;
         }
 
+        if (order.Notes?.Length > 500)
+            return Result<OrderDetailDto>.Failure("Ghi chú bao gồm bảng giá và người bán không được vượt quá 500 ký tự.");
+
         await _context.SaveChangesAsync(cancellationToken);
 
         // Tải lại chi tiết đơn hàng đầy đủ bằng Query

@@ -1,5 +1,6 @@
 // src/features/products/components/catalog/QuickCreateLocationModal.tsx
 // Tạo mới vị trí kho nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
+import LimitedText from '@/components/LimitedText';
 import React from 'react';
 import { X, Check, MapPin } from 'lucide-react';
 
@@ -42,7 +43,7 @@ export function QuickCreateLocationModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tên vị trí <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
                   autoFocus
                   value={newLocationName}
@@ -57,7 +58,7 @@ export function QuickCreateLocationModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Ghi chú / Mô tả vị trí
                 </label>
-                <textarea
+                <LimitedText as="textarea"
                   rows={2}
                   value={newLocationDesc}
                   onChange={(e) => setNewLocationDesc(e.target.value)}

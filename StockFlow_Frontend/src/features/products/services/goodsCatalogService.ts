@@ -27,6 +27,7 @@ export interface CreateProductPayload {
   imageUrl?: string;
   variantsJson?: string;
   description?: string;
+  warehouseStocks?: { warehouseId: number; quantity: number }[];
   initialStock?: number;
   initialWarehouseId?: number;
   units?: ProductUnitConversion[];

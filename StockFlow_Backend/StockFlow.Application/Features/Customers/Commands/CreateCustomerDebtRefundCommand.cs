@@ -67,7 +67,7 @@ public class CreateCustomerDebtRefundCommandHandler
 
         var now = VietnamTime.Now;
         var date = req.RefundDate.HasValue ? VietnamTime.From(req.RefundDate) : now;
-        if (date > now.AddMinutes(1))
+        if (VietnamTime.IsFuture(date))
             return Result.Failure<CustomerDebtRefundResultDto>("Thời gian trả tiền không được ở tương lai.");
 
         await using var transaction = await _context.BeginTransactionAsync(ct);

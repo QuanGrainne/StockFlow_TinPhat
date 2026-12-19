@@ -146,7 +146,7 @@ export function buildProductImport(
     const directRaw = num(row, idx.isDirectSale);
     parsed.push({
       line: i + 2,
-      code: code || `SP${Date.now()}${i}`,
+      code,
       name: name || code,
       nameMissing: !name,
       category: text(row, idx.category) || 'Hàng hóa',

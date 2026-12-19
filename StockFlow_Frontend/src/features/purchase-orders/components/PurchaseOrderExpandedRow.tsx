@@ -3,6 +3,7 @@
 // Chi tiết Phiếu đặt hàng nhập dạng dòng mở rộng — cùng bố cục với màn Nhập hàng / Nhà cung cấp:
 //   [Thông tin: đối chiếu SL đặt ↔ SL đã nhập] [Lịch sử nhập hàng]
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
@@ -297,7 +298,7 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
 
             <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
               <div className="md:col-span-7">
-                <textarea
+                <LimitedText as="textarea"
                   rows={3}
                   maxLength={500}
                   value={notes}
@@ -310,18 +311,6 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                       : 'border-slate-300 focus:border-[#0070f4]'
                   }`}
                 />
-                {!isCancelled && (
-                  <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
-                    {notes.length >= 500 ? (
-                      <span className="text-amber-600 font-medium">Đã đạt giới hạn tối đa 500 ký tự.</span>
-                    ) : (
-                      <span />
-                    )}
-                    <span className={`tabular-nums shrink-0 ${notes.length >= 500 ? 'text-amber-600 font-medium' : 'text-[#677484]'}`}>
-                      {notes.length}/500
-                    </span>
-                  </div>
-                )}
               </div>
               <dl className="space-y-2 md:col-span-5">
                 <div className="flex justify-between">

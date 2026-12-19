@@ -291,6 +291,23 @@ public class CreatePurchaseTests
         Assert.Single(db.TrxGoodsReceipts.AsNoTracking());
     }
 
+    [Fact]
+    public async Task ManualCodeCannotReuseProductionReturnCode()
+    {
+        var (db, result) = await Run(Req(code: "  return-01  "), arrange: d =>
+        {
+            d.TrxStockIssues.Add(new TrxStockIssue
+            {
+                IssueCode = "Return-01", IssueType = StockIssueType.ProductionReturn,
+                WarehouseId = TestData.K001, RequestedBy = TestData.UserId
+            });
+            d.SaveChanges();
+        });
+        Assert.False(result.IsSuccess);
+        Assert.Contains("đã tồn tại", result.Error);
+        Assert.Empty(db.TrxGoodsReceipts);
+    }
+
     [Fact(DisplayName = "CreatePurchase/UTCID26 – phiếu tạm SL 0,01: lưu, không đổi tồn")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID26")][Trait("Type", "B")]
     public async Task UTCID26_DraftSmallQty_Saved()

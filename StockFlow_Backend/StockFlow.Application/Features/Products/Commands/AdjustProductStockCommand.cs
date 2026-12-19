@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Products.DTOs;
 using StockFlow.Application.Features.Stocktakes.DTOs;
 using StockFlow.Application.Features.Stocktakes.Helpers;
@@ -40,6 +41,8 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
             return Result.Failure<ProductStockAdjustmentDto>("Không xác định được người dùng đăng nhập.");
         if (mode != "ADD" && mode != "SET")
             return Result.Failure<ProductStockAdjustmentDto>("Kiểu điều chỉnh không hợp lệ (ADD hoặc SET).");
+        if (req.Quantity > MoneyValidationConstants.MaxQuantity)
+            return Result.Failure<ProductStockAdjustmentDto>("Tồn kho vượt quá giới hạn cho phép.");
         if (mode == "ADD" && req.Quantity <= 0)
             return Result.Failure<ProductStockAdjustmentDto>("Số lượng nhập thêm phải lớn hơn 0.");
         if (mode == "SET" && req.Quantity < 0)
@@ -69,7 +72,7 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
             // Mọi thay đổi tồn kho từ Danh mục hàng hóa đều sinh 1 phiếu kiểm kho "Đã cân bằng kho":
             // thực tế = tồn mới, cân bằng ngay → ghi thẻ kho STOCKTAKE_IN / STOCKTAKE_OUT, giá vốn giữ nguyên.
             var userId = _currentUser.UserId.Value;
-            var code = await StocktakeLogic.ResolveCodeAsync(_context, null, null, ct);
+            var code = await StocktakeLogic.ResolveCodeAsync(_context, null, ct);
             if (!code.IsSuccess)
                 return Result.Failure<ProductStockAdjustmentDto>(code.Error!);
 
@@ -84,7 +87,7 @@ public class AdjustProductStockHandler : IRequestHandler<AdjustProductStockComma
                 Notes = string.IsNullOrWhiteSpace(req.Note) ? autoNote : $"{autoNote} | {req.Note.Trim()}",
             };
 
-            await using var transaction = await _context.BeginTransactionAsync(ct);
+            await using var transaction = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(ct);
             _context.TrxStocktakes.Add(stocktake);
             var items = await StocktakeLogic.ReplaceItemsAsync(_context, stocktake,
                 new[] { new StocktakeItemRequest

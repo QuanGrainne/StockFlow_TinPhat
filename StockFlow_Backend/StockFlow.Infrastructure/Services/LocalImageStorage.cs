@@ -85,7 +85,7 @@ public sealed class LocalImageStorage : IImageStorage, IDisposable
         }
 
         var payload = dataUrl[(comma + 1)..];
-        if ((long)payload.Length * 3 / 4 > MaxImageBytes)
+        if (payload.Length > (MaxImageBytes + 2) / 3 * 4)
         {
             return Reject($"Ảnh vượt quá {MaxImageBytes / 1024 / 1024} MB.");
         }
@@ -96,6 +96,7 @@ public sealed class LocalImageStorage : IImageStorage, IDisposable
             return Reject("Dữ liệu ảnh bị lỗi, không đọc được.");
         }
 
+        if (written == 0 || written > MaxImageBytes) return Reject("Ảnh phải có dữ liệu và dung lượng tối đa 5 MB.");
         var bytes = buffer.AsMemory(0, written);
         var extension = DetectExtension(bytes.Span);
         if (extension == null)
@@ -103,6 +104,9 @@ public sealed class LocalImageStorage : IImageStorage, IDisposable
             return Reject("Chỉ hỗ trợ ảnh JPG, PNG, GIF hoặc WEBP.");
         }
 
+        var mime = extension == ".jpg" ? "jpeg" : extension[1..];
+        if (!dataUrl.StartsWith($"data:image/{mime};base64,", StringComparison.OrdinalIgnoreCase))
+            return Reject("Nội dung ảnh không khớp với định dạng khai báo.");
         return new ImageStoreResult(await SaveAsync(bytes, extension, cancellationToken));
     }
 

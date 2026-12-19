@@ -28,9 +28,14 @@ public class CreateProductCategoryCommandHandler : IRequestHandler<CreateProduct
             return Result.Failure<ProductCategoryDto>("Tên nhóm hàng không được để trống.");
         }
 
+        if (name.Length > 100) return Result.Failure<ProductCategoryDto>("Tên nhóm hàng tối đa 100 ký tự.");
+        if (command.Request.Description?.Trim().Length > 255)
+            return Result.Failure<ProductCategoryDto>("Mô tả nhóm hàng tối đa 255 ký tự.");
+
         var existing = await _context.MstProductCategories
             .FirstOrDefaultAsync(c => c.CategoryName != null && c.CategoryName.ToLower() == name.ToLower(), cancellationToken);
 
+        if (existing?.IsActive == false) return Result.Failure<ProductCategoryDto>("Nhóm hàng đã ngừng hoạt động.");
         if (existing != null)
         {
             return Result.Success(new ProductCategoryDto(
@@ -45,7 +50,7 @@ public class CreateProductCategoryCommandHandler : IRequestHandler<CreateProduct
         var cat = new MstProductCategory
         {
             CategoryName = name,
-            Description = command.Request.Description ?? $"Nhóm hàng {name}",
+            Description = command.Request.Description?.Trim() ?? $"Nhóm hàng {name}",
             IsActive = true
         };
 

@@ -22,7 +22,7 @@ public record CreatePurchaseCommand(CreatePurchaseRequest Request) : IRequest<Re
 public class CreatePurchaseCommandValidator : AbstractValidator<CreatePurchaseCommand>
 {
     public const int MaxNotesLength = 500;
-    public const int MaxCodeLength = 30;
+    public const int MaxCodeLength = DocumentCode.MaxLength;
     public const int MaxExternalPoLength = 50;
 
     public CreatePurchaseCommandValidator()
@@ -37,7 +37,6 @@ public class CreatePurchaseCommandValidator : AbstractValidator<CreatePurchaseCo
 
         RuleFor(x => x.Request.PurchaseCode)
             .Must(c => string.IsNullOrWhiteSpace(c)
-                || c.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase)
                 || c.Trim().Length <= MaxCodeLength)
             .WithMessage($"Mã phiếu nhập không được vượt quá {MaxCodeLength} ký tự.");
     }
@@ -170,15 +169,19 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
 
         // 5. Sinh mã phiếu nhập: PN000001, PN000002... hoặc sử dụng mã người dùng nhập
         string grCode;
-        if (string.IsNullOrWhiteSpace(req.PurchaseCode) || req.PurchaseCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase))
+        if (DocumentCode.Validate(req.PurchaseCode, "PN", "Mã phiếu nhập") is { } codeError)
+            return Result.Failure<PurchaseDetailDto>(codeError);
+        if (string.IsNullOrWhiteSpace(req.PurchaseCode))
         {
             grCode = await GoodsReceiptHelper.GenerateNextGoodsReceiptCodeAsync(_context, cancellationToken);
         }
         else
         {
-            grCode = req.PurchaseCode.Trim().ToUpper();
+            grCode = req.PurchaseCode.Trim().ToUpperInvariant();
             var exists = await _context.TrxGoodsReceipts
-                .AnyAsync(r => r.GrCode == grCode, cancellationToken);
+                .AnyAsync(r => r.GrCode!.Trim().ToUpper() == grCode, cancellationToken)
+                || await _context.TrxStockIssues.AnyAsync(i => i.IssueType == StockIssueType.ProductionReturn
+                    && i.IssueCode!.Trim().ToUpper() == grCode, cancellationToken);
             if (exists)
             {
                 return Result.Failure<PurchaseDetailDto>($"Mã phiếu nhập '{grCode}' đã tồn tại trong hệ thống.");
@@ -191,6 +194,11 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
         }
         int currentUserId = _currentUserService.UserId.Value;
 
+        // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
+        DateTime receivedDate = VietnamTime.From(req.ReceivedDate);
+        if (VietnamTime.IsFuture(receivedDate) || VietnamTime.Before(receivedDate, purchaseOrder?.OrderDate))
+            return Result.Failure<PurchaseDetailDto>("Thời gian nhập không được trước lúc đặt hàng hoặc sau hiện tại.");
+
         // Đánh dấu phiếu đặt đang được xử lý (đổi phiên bản xmin) để lần nhập hàng khác mở cùng lúc bị chặn
         if (purchaseOrder != null)
         {
@@ -198,8 +206,6 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             purchaseOrder.UpdatedBy = currentUserId;
         }
 
-        // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
-        DateTime receivedDate = VietnamTime.From(req.ReceivedDate);
         string status = string.Equals(req.Status?.Trim(), "DRAFT", StringComparison.OrdinalIgnoreCase) ? "DRAFT" : "COMPLETED";
 
         // Thực hiện lưu trữ trong Database Transaction đảm bảo tính toàn vẹn tuyệt đối
@@ -224,7 +230,7 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>($"Phiếu đặt hàng nhập {purchaseOrder.PoCode} không ở trạng thái chờ nhập hàng.");
             }
             // Mã tự sinh lấy lại sau khi đã khoá: người trước đã lưu xong nên không cấp trùng mã PN
-            if (string.IsNullOrWhiteSpace(req.PurchaseCode) || req.PurchaseCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(req.PurchaseCode))
             {
                 grCode = await GoodsReceiptHelper.GenerateNextGoodsReceiptCodeAsync(_context, cancellationToken);
             }

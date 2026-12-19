@@ -6,10 +6,12 @@
 //   Cửa hàng đang nợ khách (nợ cần thu < 0)       → "Trả tiền khách": phiếu chi PC..., nợ cần thu tăng về phía 0.
 // Số tiền tối đa = số đang nợ ngược chiều. Lời gọi API do màn gọi truyền vào (supplierService / customerService).
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useState } from 'react';
 import { message } from 'antd';
 import { Info, Loader2, X } from 'lucide-react';
-import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import type { DebtPartnerKind } from './DebtAdjustModal';
 import type { DebtRefundPayload, DebtRefundResult } from './types';
 import { formatMoneyDisplay } from '@/lib/utils/money';
@@ -54,7 +56,7 @@ export default function DebtRefundModal({ kind, partnerName, owedAmount, create,
   const t = TEXT[kind];
   const [amount, setAmount] = useState<number>(Math.round(owedAmount));
   // Giờ mặc định lúc mở form (chỉ đến phút); không đổi thì gửi trống để server lấy giờ thật (đến giây)
-  const [initialDate] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [initialDate] = useState(() => vnMinute());
   const [date, setDate] = useState(initialDate);
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [notes, setNotes] = useState('');
@@ -64,12 +66,14 @@ export default function DebtRefundModal({ kind, partnerName, owedAmount, create,
   const canSubmit = !busy && amount > 0 && !tooMuch;
 
   const submit = async () => {
+    const dateError = actualError(date, 'Thời gian hoàn tiền');
+    if (dateError) return message.warning(dateError);
     if (!canSubmit) return;
     setBusy(true);
     try {
       const result = await create({
         amount,
-        date: date === initialDate || !date ? null : new Date(date).toISOString(),
+        date: date === initialDate || !date ? null : vnIso(date),
         paymentMethod: method,
         notes: notes.trim() || null,
       });
@@ -152,17 +156,14 @@ export default function DebtRefundModal({ kind, partnerName, owedAmount, create,
             </div>
 
             <label htmlFor="refund-date" className="text-[#677484]">{t.date}</label>
-            <input
-              id="refund-date"
-              type="datetime-local"
+            <BusinessTimeInput label="Thời gian hoàn tiền" id="refund-date"
               value={date}
-              max={toLocalDatetimeInputString(new Date())}
               onChange={(e) => setDate(e.target.value)}
               className={inputCls}
             />
 
             <label htmlFor="refund-notes" className="text-[#677484]">Ghi chú</label>
-            <input
+            <LimitedText as="input"
               id="refund-notes"
               type="text"
               maxLength={500}

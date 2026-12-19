@@ -59,32 +59,32 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
         var req = command.Request;
 
         string codeNormalized;
-        var rawCode = req.Code?.Trim();
+        var rawCode = req.Code;
+        if (MasterCode.Validate(rawCode, CodeKind.Supplier) is { } codeError)
+            return Result.Failure<SupplierDto>(codeError);
 
-        // 1. Tự động sinh mã NCC kế tiếp nếu để trống hoặc chọn "Tự động"
-        if (string.IsNullOrWhiteSpace(rawCode) || 
-            rawCode.Equals("Tự động", StringComparison.OrdinalIgnoreCase) || 
-            rawCode.Equals("AUTO", StringComparison.OrdinalIgnoreCase))
+        // 1. Tự động sinh mã NCC kế tiếp nếu để trống
+        if (string.IsNullOrWhiteSpace(rawCode))
         {
             var existingCodes = await _context.MstBusinessPartners
                 .Where(p => p.PartnerCode != null && p.PartnerCode.StartsWith("NCC"))
                 .Select(p => p.PartnerCode!)
                 .ToListAsync(cancellationToken);
 
-            int maxNum = 0;
+            long maxNum = 0;
             foreach (var c in existingCodes)
             {
-                var match = Regex.Match(c, @"^NCC(\d+)", RegexOptions.IgnoreCase);
-                if (match.Success && int.TryParse(match.Groups[1].Value, out var n))
+                var match = Regex.Match(c, @"^NCC([0-9]{6,15})$", RegexOptions.IgnoreCase);
+                if (match.Success && long.TryParse(match.Groups[1].Value, out var n))
                 {
                     if (n > maxNum) maxNum = n;
                 }
             }
 
-            int nextNum = maxNum + 1;
+            long nextNum = maxNum + 1;
             codeNormalized = $"NCC{nextNum:D6}";
 
-            while (await _context.MstBusinessPartners.AnyAsync(p => p.PartnerCode == codeNormalized, cancellationToken))
+            while (await _context.MstBusinessPartners.AnyAsync(p => p.PartnerCode != null && p.PartnerCode.ToUpper() == codeNormalized, cancellationToken))
             {
                 nextNum++;
                 codeNormalized = $"NCC{nextNum:D6}";
@@ -92,9 +92,9 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
         }
         else
         {
-            codeNormalized = rawCode.ToUpper();
+            codeNormalized = rawCode.ToUpperInvariant();
             var exists = await _context.MstBusinessPartners
-                .AnyAsync(p => p.PartnerCode == codeNormalized, cancellationToken);
+                .AnyAsync(p => p.PartnerCode != null && p.PartnerCode.ToUpper() == codeNormalized, cancellationToken);
 
             if (exists)
             {

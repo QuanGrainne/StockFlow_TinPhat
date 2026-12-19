@@ -55,6 +55,8 @@ public class UpdateCustomerCommandHandler : IRequestHandler<UpdateCustomerComman
         }
 
         var req = command.Request;
+        if (req.BirthDate?.Date > VietnamTime.Now.Date)
+            return Result.Failure<CustomerDto>("Ngày sinh không được sau hôm nay.");
 
         // VR-05b: sửa sang số điện thoại của khách khác cũng bị chặn (bỏ qua chính khách đang sửa)
         var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(

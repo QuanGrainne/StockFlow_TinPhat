@@ -5,6 +5,9 @@
 // Lưu tạm = phiếu tạm (chưa đổi tồn kho) · Hoàn thành = cân bằng kho (tồn kho = SL thực tế).
 // ?edit=<id>: mở lại phiếu tạm · ?copy=<id>: tạo phiếu mới từ phiếu cũ.
 
+import LimitedText from '@/components/LimitedText';
+import DocumentCodeInput from '@/components/DocumentCodeInput';
+import { documentCodeError } from '@/utils/documentCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -61,8 +64,6 @@ const inUnit = (r: { rate?: number }, qty: number) => Math.round((qty / (r.rate 
 
 type Tab = 'all' | 'match' | 'diff' | 'unchecked';
 
-/** Tiền tố mã khi sao chép phiếu (giống phiếu nhập) */
-const COPY_CODE_PREFIX = 'Copy_';
 
 const GRID ='36px 44px 48px 120px minmax(200px,1fr) 80px 100px 120px 100px 120px 200px';
 const MIN_WIDTH = 36 + 44 + 48 + 120 + 200 + 80 + 100 + 120 + 100 + 120 + 200 + 24;
@@ -171,8 +172,7 @@ export default function CreateStocktakeScreen() {
           setCode(d.summary.stocktakeCode);
           setLockedWarehouse({ id: d.summary.warehouseId, name: d.summary.warehouseName });
         } else {
-          // Sao chép: hiện mã "Copy_KK..." như phiếu nhập; khi lưu hệ thống tự sinh mã mới
-          setCode(`${COPY_CODE_PREFIX}${d.summary.stocktakeCode}`);
+          setCode('');
         }
         setNotes(d.summary.notes ?? '');
         const loaded: Row[] = d.items.map((it) => ({
@@ -431,6 +431,11 @@ export default function CreateStocktakeScreen() {
   const totalDiffValue = rows.reduce((s, r) => s + diffOf(r) * r.unitCost, 0);
 
   async function save(status: 'DRAFT' | 'BALANCED') {
+    const codeError = editId ? null : documentCodeError(code, 'KK');
+    if (codeError) {
+      showToast(codeError, 'error');
+      return;
+    }
     if (!warehouseId) {
       showToast('Chưa xác định được kho kiểm. Vui lòng chọn Kho làm việc.', 'error');
       return;
@@ -466,8 +471,7 @@ export default function CreateStocktakeScreen() {
     }
     const payload: SaveStocktakePayload = {
       warehouseId,
-      // Mã "Copy_..." chỉ để nhận biết phiếu sao chép → để trống cho hệ thống tự sinh KK mới
-      stocktakeCode: code.trim() && !code.trim().toLowerCase().startsWith(COPY_CODE_PREFIX.toLowerCase()) ? code.trim() : null,
+      stocktakeCode: code.trim().toUpperCase() || null,
       notes: notes.trim() || null,
       status,
       items: rows.map((r) => ({ productId: r.productId, actualQty: r.actualQty ?? 0, reason: r.reason?.trim() || null })),
@@ -743,7 +747,7 @@ export default function CreateStocktakeScreen() {
                       <span className="text-right">{r.actualQty === null ? '—' : money.format(diff * r.unitCost)}</span>
                       <span className="pl-3">
                         {r.actualQty !== null && diff !== 0 ? (
-                          <input
+                          <LimitedText as="input"
                             type="text"
                             value={r.reason ?? ''}
                             onChange={(e) => updateReason(r.productId, e.target.value)}
@@ -820,12 +824,11 @@ export default function CreateStocktakeScreen() {
 
               <div className="flex items-center justify-between gap-3">
                 <span>Mã kiểm kho</span>
-                <input
-                  type="text"
+                <DocumentCodeInput
+                  prefix={'KK'}
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Mã phiếu tự động"
-                  className="w-44 h-8 px-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4]"
+                  onChange={setCode}
+                  readOnly={Boolean(editId)}
                 />
               </div>
 
@@ -857,7 +860,7 @@ export default function CreateStocktakeScreen() {
                 <span className={`font-bold ${totalDiffValue < 0 ? 'text-[#fb2c36]' : 'text-[#0070f4]'}`}>{money.format(totalDiffValue)}</span>
               </div>
 
-              <textarea
+              <LimitedText as="textarea"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ghi chú"

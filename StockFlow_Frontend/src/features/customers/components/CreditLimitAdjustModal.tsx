@@ -6,6 +6,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { customerService } from '../services/customerService';
@@ -270,7 +271,7 @@ function CreditLimitAdjustBody({ customers, onClose, onSaved }: Props) {
             <label className="block mb-1.5">
               Lý do <span className="text-[#fb2c36]">*</span>
             </label>
-            <textarea
+            <LimitedText as="textarea"
               value={reason}
               onChange={(e) => setReason(e.target.value.slice(0, 500))}
               rows={2}

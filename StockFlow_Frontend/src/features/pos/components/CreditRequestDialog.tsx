@@ -6,6 +6,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, Send, X } from 'lucide-react';
 import { creditRequestService } from '@/features/credit-requests/services/creditRequestService';
@@ -132,7 +133,7 @@ export function CreditRequestDialog({ customer, expectedNewDebt, minLimitFromBlo
             <div className="mb-1 font-semibold">
               Lý do <span className="text-[#fb2c36]">*</span>
             </div>
-            <textarea
+            <LimitedText as="textarea"
               value={reason}
               maxLength={500}
               rows={2}
