@@ -6,6 +6,9 @@
 //   bảng hàng, ghi chú + tổng tiền. Đơn đã tạo hóa đơn: SL trên đơn = SL hóa đơn.
 //   Thao tác: Hủy, Sao chép, Xuất file | Xử lý đơn hàng, Sửa đơn, Lưu, In.
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { deliveryError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -50,10 +53,7 @@ const splitNotes = (raw?: string | null) => {
   };
 };
 /** Ngày giờ API (giờ VN) → giá trị ô datetime-local */
-const toLocalInput = (v?: string | null) => {
-  const m = v?.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
-  return m ? `${m[1]}T${m[2]}` : "";
-};
+const toLocalInput = (v?: string | null) => v ? vnMinute(v) : '';
 
 const PAYMENT_STATUS: Record<string, { label: string; cls: string }> = {
   COMPLETED: {
@@ -177,6 +177,8 @@ export default function SalesBookingExpandedRow({
   /** Lưu: ghi chú, dự kiến giao */
   const handleSave = async () => {
     if (!b) return;
+    const scheduleError = deliveryError(deliveryDate, toLocalInput(b.orderDate), toLocalInput(b.deliveryDate));
+    if (scheduleError) return message.error(scheduleError);
     setSaving(true);
     try {
       const tag = splitNotes(b.notes).priceBook;
@@ -186,7 +188,7 @@ export default function SalesBookingExpandedRow({
       await salesBookingService.updateInfo(b.orderId, {
         notes: fullNotes || null,
         deliveryDate: deliveryDate
-          ? new Date(deliveryDate).toISOString()
+          ? vnIso(deliveryDate)
           : null,
       });
       message.success(`Đã lưu đơn ${b.orderCode}`);
@@ -230,7 +232,9 @@ export default function SalesBookingExpandedRow({
   const canEdit = b.status === "DRAFT" && !hasDelivery;
   const canCancel = isOpen && !hasDelivery;
   const canSaveInfo = b.status !== "CANCELLED";
-  const priceBook = splitNotes(b.notes).priceBook ?? "Bảng giá chung";
+  const bookTag = splitNotes(b.notes).priceBook;
+  const priceBook = bookTag ?? "Bảng giá chung";
+  const notesLimit = Math.max(0, 500 - (bookTag ? ('[Bảng giá: ' + bookTag + '] ').length : 0));
   const totalQty = b.items.reduce((s, i) => s + i.quantity, 0);
   const customerPaid = b.customerPaidAmount ?? b.paidAmount;
   const tabs: { key: TabKey; label: string }[] = [
@@ -349,8 +353,7 @@ export default function SalesBookingExpandedRow({
               <div className="flex items-center gap-3 min-h-8">
                 <span className={labelCls}>Dự kiến giao:</span>
                 {isOpen ? (
-                  <input
-                    type="datetime-local"
+                  <BusinessTimeInput label="Dự kiến giao" mode="delivery" earliest={b.orderDate} original={toLocalInput(b.deliveryDate)}
                     value={deliveryDate}
                     onChange={(e) => setDeliveryDate(e.target.value)}
                     className={`${fieldCls} cursor-pointer`}
@@ -412,14 +415,14 @@ export default function SalesBookingExpandedRow({
 
             {/* Ghi chú + tổng tiền */}
             <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-              <textarea
+              <LimitedText as="textarea" wrapperClassName="md:col-span-8"
                 rows={4}
-                maxLength={500}
+                maxLength={notesLimit}
                 value={notes}
                 disabled={!canSaveInfo}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ghi chú..."
-                className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9] md:col-span-8"
+                className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9]"
               />
               <dl className="space-y-2 md:col-span-4">
                 <div className="flex justify-between">

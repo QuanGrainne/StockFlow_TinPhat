@@ -75,16 +75,9 @@ public class CreateCustomerCommandValidator : AbstractValidator<CreateCustomerCo
                 .Must(a => a!.Trim().Length <= 500).WithMessage("Địa chỉ tối đa 500 ký tự.");
         });
 
-        // VR-08: Mã khách hàng (Nếu nhập thủ công: không khoảng trắng ở giữa, tối đa 30 ký tự)
-        When(x => !string.IsNullOrWhiteSpace(x.Request.Code) && 
-                  !x.Request.Code.Trim().Equals("Tự động", StringComparison.OrdinalIgnoreCase) && 
-                  !x.Request.Code.Trim().Equals("AUTO", StringComparison.OrdinalIgnoreCase), () =>
+        RuleFor(x => x.Request.Code).Custom((code, context) =>
         {
-            RuleFor(x => x.Request.Code)
-                .Cascade(CascadeMode.Stop)
-                .Must(c => !c!.Contains(' ')).WithMessage("Mã khách hàng không được chứa khoảng trắng ở giữa.")
-                .Must(c => c!.Trim().Length <= 30).WithMessage("Mã khách hàng tối đa 30 ký tự.")
-                .Matches(@"^[a-zA-Z0-9\-_]+$").WithMessage("Mã khách hàng chỉ được chứa chữ cái, số và dấu gạch.");
+            if (MasterCode.Validate(code, CodeKind.Customer) is { } error) context.AddFailure(error);
         });
 
         // VR-09: Hạn mức tín dụng (Không âm, không vượt giới hạn tối đa — nhất quán với UpdateCustomerCreditLimitCommand)
@@ -119,22 +112,27 @@ public class CreateCustomerCommandHandler : IRequestHandler<CreateCustomerComman
     public async Task<Result<CustomerDto>> Handle(CreateCustomerCommand command, CancellationToken cancellationToken)
     {
         var req = command.Request;
+        if (req.BirthDate?.Date > VietnamTime.Now.Date)
+            return Result.Failure<CustomerDto>("Ngày sinh không được sau hôm nay.");
 
         string codeNormalized;
-        var rawCode = req.Code?.Trim();
+        var rawCode = req.Code;
+        if (MasterCode.Validate(rawCode, CodeKind.Customer) is { } codeError)
+            return Result.Failure<CustomerDto>(codeError);
 
-        if (string.IsNullOrWhiteSpace(rawCode) || 
-            rawCode.Equals("Tự động", StringComparison.OrdinalIgnoreCase) || 
-            rawCode.Equals("AUTO", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(rawCode))
         {
             // Cấp mã an toàn, nguyên tử thông qua PostgreSQL Sequence (CON-01, CON-08)
             try
             {
-                var seqVal = await _context.GetNextSequenceValueAsync("stockflow.seq_customer_code", cancellationToken);
-                if (seqVal <= 0) seqVal = 909;
-                codeNormalized = $"KH{seqVal.ToString().PadLeft(5, '0')}";
+                do
+                {
+                    var seqVal = await _context.GetNextSequenceValueAsync("stockflow.seq_customer_code", cancellationToken);
+                    codeNormalized = $"KH{seqVal:D5}";
+                } while (await _context.MstBusinessPartners.AnyAsync(p => p.PartnerCode != null
+                    && p.PartnerCode.ToUpper() == codeNormalized, cancellationToken));
             }
-            catch
+            catch (Exception) when (!cancellationToken.IsCancellationRequested)
             {
                 // Fallback nếu sequence chưa khởi tạo
                 var existingCodes = await _context.MstBusinessPartners
@@ -142,11 +140,11 @@ public class CreateCustomerCommandHandler : IRequestHandler<CreateCustomerComman
                     .Select(p => p.PartnerCode!)
                     .ToListAsync(cancellationToken);
 
-                var maxNum = 908;
+                long maxNum = 908;
                 foreach (var code in existingCodes)
                 {
                     var numPart = code.Substring(2);
-                    if (int.TryParse(numPart, out var n) && n > maxNum)
+                    if (numPart.Length is >= 5 and <= 15 && long.TryParse(numPart, out var n) && n > maxNum)
                     {
                         maxNum = n;
                     }

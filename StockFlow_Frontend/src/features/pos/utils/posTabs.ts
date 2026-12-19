@@ -81,6 +81,8 @@ export interface PosTab {
   warehouseId?: number | null;
   /** Thời gian giao hàng (YYYY-MM-DDTHH:mm) */
   deliveryDate?: string | null;
+  originalDeliveryDate?: string | null;
+  saleTime?: string | null;
   /** Sửa đơn đặt hàng: thời gian đặt của đơn (YYYY-MM-DDTHH:mm), chỉ hiển thị */
   orderDate?: string | null;
   /** Trả hàng: hóa đơn gốc, người bán, phí trả hàng, khách lẻ (phải trả đủ tiền) */

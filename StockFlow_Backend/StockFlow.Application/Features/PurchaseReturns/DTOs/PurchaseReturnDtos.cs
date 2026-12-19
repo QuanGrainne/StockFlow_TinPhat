@@ -134,4 +134,5 @@ public record ReturnSourceDto(
     decimal PartnerCurrentPayable,
     List<ReturnSourceItemDto> Items,
     // STOCK: SL theo SL đạt; DEFECT: ReceivedQty/ReturnedQty/RemainingQty theo SL lỗi
-    string ReturnType = "STOCK");
+    string ReturnType = "STOCK",
+    DateTime? ReceivedDate = null);

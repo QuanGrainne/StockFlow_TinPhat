@@ -24,7 +24,7 @@ public record MergePurchaseOrdersCommand(List<int> PoIds) : IRequest<Result<int>
 public class CreatePurchaseOrderCommandValidator : AbstractValidator<CreatePurchaseOrderCommand>
 {
     public const int MaxNotesLength = 500;
-    public const int MaxCodeLength = 30;
+    public const int MaxCodeLength = DocumentCode.MaxLength;
 
     public CreatePurchaseOrderCommandValidator()
     {
@@ -141,6 +141,8 @@ public class PurchaseOrderCommandHandler :
         if (refError != null) return Result.Failure<int>(refError);
 
         string code;
+        if (DocumentCode.Validate(req.PoCode, "PDN", "Mã phiếu đặt hàng nhập") is { } codeError)
+            return Result.Failure<int>(codeError);
         if (string.IsNullOrWhiteSpace(req.PoCode))
         {
             code = await PurchaseOrderHelper.NextCodeAsync(_context, ct);
@@ -148,11 +150,13 @@ public class PurchaseOrderCommandHandler :
         else
         {
             code = req.PoCode.Trim().ToUpperInvariant();
-            if (await _context.TrxPurchaseOrders.AnyAsync(p => p.PoCode == code, ct))
+            if (await _context.TrxPurchaseOrders.AnyAsync(p => p.PoCode!.Trim().ToUpper() == code, ct))
                 return Result.Failure<int>($"Mã phiếu đặt hàng nhập '{code}' đã tồn tại.");
         }
 
         var orderDate = VietnamTime.From(req.OrderDate);
+        if (VietnamTime.IsFuture(orderDate))
+            return Result.Failure<int>("Thời gian đặt hàng nhập không được ở tương lai.");
         var expectedError = PurchaseOrderHelper.ValidateExpectedDate(req.ExpectedDate, orderDate);
         if (expectedError != null) return Result.Failure<int>(expectedError);
 
@@ -231,6 +235,8 @@ public class PurchaseOrderCommandHandler :
         if (refError != null) return Result.Failure<int>(refError);
 
         var orderDate = VietnamTime.From(req.OrderDate);
+        if (VietnamTime.IsFuture(orderDate))
+            return Result.Failure<int>("Thời gian đặt hàng nhập không được ở tương lai.");
         var expectedError = PurchaseOrderHelper.ValidateExpectedDate(req.ExpectedDate, orderDate);
         if (expectedError != null) return Result.Failure<int>(expectedError);
 

@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.EntityFrameworkCore;
+using StockFlow.API;
 using StockFlow.Application;
 using StockFlow.Infrastructure;
 
@@ -16,7 +18,12 @@ System.Globalization.CultureInfo.CurrentUICulture = viCulture;
 var builder = WebApplication.CreateBuilder(args);
 
 // ─── Services ────────────────────────────────────────────────────────────────
-builder.Services.AddControllers();
+builder.Services.AddControllers().AddJsonOptions(options =>
+{
+    var json = options.JsonSerializerOptions;
+    json.TypeInfoResolver = (json.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver())
+        .WithAddedModifier(NoteInput.Configure);
+});
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(c =>
 {

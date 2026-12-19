@@ -5,6 +5,7 @@
 // Lệnh tạo ra giống lệnh lập trực tiếp (Chưa bắt đầu, nhu cầu NVL theo BOM đang áp dụng); điều chỉnh định mức
 // làm sau ở màn Lệnh sản xuất (BR-51). Hạn hoàn thành bỏ trống thì backend lấy ngày kết thúc muộn nhất của các dòng chọn.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useMemo, useRef, useState } from 'react';
 import { message } from 'antd';
 import type { ProductionOrderDetail, ProductionPlanDetail } from '../types';
@@ -250,7 +251,7 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
             </div>
             <div>
               <label className={labelCls}>Ghi chú</label>
-              <input value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} className={inputCls} />
+              <LimitedText as="input" value={notes} maxLength={500} onChange={(e) => setNotes(e.target.value)} className={inputCls} />
             </div>
           </div>
           {touched && formError && <p className="mt-3 text-xs text-[#fb2c36]">{formError}</p>}

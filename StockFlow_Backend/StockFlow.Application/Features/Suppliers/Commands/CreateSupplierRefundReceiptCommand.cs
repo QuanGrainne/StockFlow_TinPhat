@@ -71,7 +71,7 @@ public class CreateSupplierRefundReceiptCommandHandler
 
         var now = VietnamTime.Now;
         var date = req.ReceiptDate.HasValue ? VietnamTime.From(req.ReceiptDate) : now;
-        if (date > now.AddMinutes(1))
+        if (VietnamTime.IsFuture(date))
             return Result.Failure<SupplierRefundReceiptResultDto>("Thời gian thu tiền không được ở tương lai.");
 
         await using var transaction = await _context.BeginTransactionAsync(ct);

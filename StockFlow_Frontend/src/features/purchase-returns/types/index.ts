@@ -103,6 +103,7 @@ export interface ReturnSourceItem {
 }
 
 export interface ReturnSource {
+  receivedDate?: string | null;
   grId: number;
   grCode: string;
   warehouseId: number;

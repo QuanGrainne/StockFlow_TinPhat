@@ -37,8 +37,14 @@ public class UpdateCustomerReceiptCommandHandler : IRequestHandler<UpdateCustome
         if (req.TransactionDate.HasValue)
         {
             var date = VietnamTime.From(req.TransactionDate);
-            if (date > VietnamTime.Now.AddMinutes(1))
+            if (VietnamTime.IsFuture(date))
                 return Result.Failure<bool>("Thời gian phiếu thu không được ở tương lai.");
+            var ids = lines.Where(t => t.ReferenceType == "SALES_ORDER" && t.ReferenceId.HasValue)
+                .Select(t => t.ReferenceId!.Value).ToList();
+            var latest = await _context.TrxOrders.Where(o => ids.Contains(o.OrderId))
+                .MaxAsync(o => o.OrderDate, cancellationToken);
+            if (VietnamTime.Before(date, latest))
+                return Result.Failure<bool>("Thời gian phiếu thu không được trước chứng từ được thanh toán.");
             foreach (var t in lines) t.TransactionDate = date;
         }
 

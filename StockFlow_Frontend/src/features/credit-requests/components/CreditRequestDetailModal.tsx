@@ -10,6 +10,7 @@
 // Mã hóa đơn bấm được → popup xem nhanh hóa đơn (InvoicePreviewModal, có nút "Mở phiếu").
 // Modal tự dựng (không dùng antd Modal) theo quy ước UI.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { message } from 'antd';
@@ -359,7 +360,7 @@ function DetailModalBody({
                                 'Ghi chú'
                               )}
                             </div>
-                            <textarea
+                            <LimitedText as="textarea"
                               value={notes}
                               maxLength={500}
                               rows={decision === 'REJECT' ? 3 : 2}

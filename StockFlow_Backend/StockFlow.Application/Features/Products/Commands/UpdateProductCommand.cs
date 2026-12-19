@@ -28,6 +28,8 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
 
     public async Task<Result<ProductDto>> Handle(UpdateProductCommand command, CancellationToken cancellationToken)
     {
+        await using var transaction = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("product-catalog:codes", cancellationToken);
         var product = await _context.MstProducts
             .Include(p => p.Category)
             .Include(p => p.BaseUnit)
@@ -41,12 +43,87 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
 
         var req = command.Request;
 
+        var normalizedName = req.Name == null ? null : ProductFormValidation.NormalizeName(req.Name);
+        var formError = await ProductFormValidation.CheckAsync(_context, normalizedName, req.Type,
+            req.CategoryId, req.CategoryName, req.BaseUnitId, req.Uom, req.Brand, req.LocationName,
+            req.Description, req.Dimensions, req.LeadTimeDays, req.ImageUrl, cancellationToken);
+        if (formError != null) return Result.Failure<ProductDto>(formError);
+        var stocks = req.WarehouseStocks ?? new List<ProductWarehouseQuantity>();
+        var stockError = await ProductFormValidation.CheckStocksAsync(_context, _currentUser, stocks, req.InitialStock, cancellationToken);
+        if (stockError != null) return Result.Failure<ProductDto>(stockError);
+
         var numericError = ProductNumericLimits.Validate(
             req.CostPrice, req.StandardPrice, req.InitialStock,
-            req.MinSafeStock, req.MaxSafeStock, req.ReorderPoint, req.Weight);
+            req.MinSafeStock ?? req.ReorderPoint ?? product.MinSafeStock ?? product.ReorderPoint,
+            req.MaxSafeStock ?? product.MaxSafeStock, req.ReorderPoint, req.Weight);
         if (numericError != null)
         {
             return Result.Failure<ProductDto>(numericError);
+        }
+
+        var variantsJson = product.VariantsJson;
+        if (!string.IsNullOrEmpty(req.VariantsJson))
+        {
+            variantsJson = req.VariantsJson;
+        }
+        else if (req.Variants != null || req.Units != null || req.Attributes != null || req.Supplier != null)
+        {
+            var units = req.Units;
+            var attributes = req.Attributes;
+            var variants = req.Variants;
+            string? supplierToSave = req.Supplier?.Trim();
+            // Mã nhóm hàng cùng loại (từ import danh mục) không có trên form sửa → giữ nguyên
+            string? groupCode = null;
+
+            if (!string.IsNullOrEmpty(product.VariantsJson))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(product.VariantsJson);
+                    var root = doc.RootElement;
+                    if (units == null && root.TryGetProperty("units", out var uEl))
+                    {
+                        units = System.Text.Json.JsonSerializer.Deserialize<List<ProductConversionUnitDto>>(uEl.GetRawText());
+                    }
+                    if (attributes == null && root.TryGetProperty("attributes", out var aEl))
+                    {
+                        attributes = System.Text.Json.JsonSerializer.Deserialize<List<ProductAttributeDto>>(aEl.GetRawText());
+                    }
+                    if (variants == null && root.TryGetProperty("variants", out var vEl))
+                    {
+                        variants = System.Text.Json.JsonSerializer.Deserialize<List<ProductVariantItemDto>>(vEl.GetRawText());
+                    }
+                    if (req.Supplier == null && root.TryGetProperty("supplier", out var supEl))
+                    {
+                        supplierToSave = supEl.GetString();
+                    }
+                    if (root.TryGetProperty("groupCode", out var grpEl) && grpEl.ValueKind == System.Text.Json.JsonValueKind.String)
+                    {
+                        groupCode = grpEl.GetString();
+                    }
+                }
+                catch { }
+            }
+
+            variantsJson = System.Text.Json.JsonSerializer.Serialize(new
+            {
+                units = units,
+                attributes = attributes,
+                variants = variants,
+                supplier = supplierToSave,
+                groupCode
+            });
+        }
+
+        if (req.Barcode != null || variantsJson != product.VariantsJson || (!string.IsNullOrWhiteSpace(req.Code) && req.Code != product.ProductCode))
+        {
+            var codes = await ProductCodes.LoadAsync(_context, cancellationToken);
+            var resolved = codes.Resolve(req.Code, variantsJson, product);
+            if (resolved.Error != null) return Result.Failure<ProductDto>(resolved.Error);
+            if (codes.ValidateConfig(resolved.Json, req.Barcode ?? product.Barcode, product.ProductId) is { } issue)
+                return Result.Failure<ProductDto>(issue);
+            product.ProductCode = resolved.Code;
+            product.VariantsJson = resolved.Json;
         }
 
         // Lưu ảnh thành file trước mọi thay đổi (handler có SaveChanges giữa chừng khi tạo nhóm hàng/đơn vị mới)
@@ -60,26 +137,10 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             }
         }
 
-        // Code update check
-        if (!string.IsNullOrWhiteSpace(req.Code))
-        {
-            var newCode = req.Code.Trim().ToUpper();
-            if (newCode != product.ProductCode)
-            {
-                var codeExists = await _context.MstProducts
-                    .AnyAsync(p => p.ProductId != product.ProductId && p.ProductCode == newCode, cancellationToken);
 
-                if (codeExists)
-                {
-                    return Result.Failure<ProductDto>($"Mã hàng hóa '{req.Code}' đã được sử dụng.");
-                }
-                product.ProductCode = newCode;
-            }
-        }
-
-        if (!string.IsNullOrWhiteSpace(req.Name))
+        if (normalizedName != null)
         {
-            product.ProductName = req.Name.Trim();
+            product.ProductName = normalizedName;
         }
 
         if (!string.IsNullOrWhiteSpace(req.Type))
@@ -268,59 +329,6 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             product.ImageUrl = image.Url;
         }
 
-        if (!string.IsNullOrEmpty(req.VariantsJson))
-        {
-            product.VariantsJson = req.VariantsJson;
-        }
-        else if (req.Variants != null || req.Units != null || req.Attributes != null || req.Supplier != null)
-        {
-            var units = req.Units;
-            var attributes = req.Attributes;
-            var variants = req.Variants;
-            string? supplierToSave = req.Supplier?.Trim();
-            // Mã nhóm hàng cùng loại (từ import danh mục) không có trên form sửa → giữ nguyên
-            string? groupCode = null;
-
-            if (!string.IsNullOrEmpty(product.VariantsJson))
-            {
-                try
-                {
-                    using var doc = System.Text.Json.JsonDocument.Parse(product.VariantsJson);
-                    var root = doc.RootElement;
-                    if (units == null && root.TryGetProperty("units", out var uEl))
-                    {
-                        units = System.Text.Json.JsonSerializer.Deserialize<List<ProductConversionUnitDto>>(uEl.GetRawText());
-                    }
-                    if (attributes == null && root.TryGetProperty("attributes", out var aEl))
-                    {
-                        attributes = System.Text.Json.JsonSerializer.Deserialize<List<ProductAttributeDto>>(aEl.GetRawText());
-                    }
-                    if (variants == null && root.TryGetProperty("variants", out var vEl))
-                    {
-                        variants = System.Text.Json.JsonSerializer.Deserialize<List<ProductVariantItemDto>>(vEl.GetRawText());
-                    }
-                    if (req.Supplier == null && root.TryGetProperty("supplier", out var supEl))
-                    {
-                        supplierToSave = supEl.GetString();
-                    }
-                    if (root.TryGetProperty("groupCode", out var grpEl) && grpEl.ValueKind == System.Text.Json.JsonValueKind.String)
-                    {
-                        groupCode = grpEl.GetString();
-                    }
-                }
-                catch { }
-            }
-
-            product.VariantsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                units = units,
-                attributes = attributes,
-                variants = variants,
-                supplier = supplierToSave,
-                groupCode
-            });
-        }
-
         if (req.Description != null)
         {
             product.Description = req.Description.Trim();
@@ -340,6 +348,9 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
                 targetWhId = firstWh?.WarehouseId ?? 1;
             }
 
+            if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == targetWhId.Value && w.IsActive != false, cancellationToken)
+                || !await _currentUser.HasWarehouseAccessAsync(targetWhId.Value, cancellationToken))
+                return Result.Failure<ProductDto>("Kho không hợp lệ hoặc bạn không có quyền cập nhật tồn kho.");
             var balance = product.TrxInventoryBalances.FirstOrDefault(b => b.WarehouseId == targetWhId.Value);
             if (balance != null)
             {
@@ -363,6 +374,17 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        if (stocks.Count > 0)
+        {
+            var handler = new AdjustProductStockHandler(_context, _currentUser);
+            foreach (var stock in stocks.OrderBy(s => s.WarehouseId))
+            {
+                var adjustment = new AdjustProductStockRequest(stock.WarehouseId, stock.Quantity, "SET", "Cân chỉnh tồn kho từ form hàng hóa");
+                var result = await handler.Handle(new AdjustProductStockCommand(product.ProductId, adjustment), cancellationToken);
+                if (!result.IsSuccess) return Result.Failure<ProductDto>(result.Error!);
+            }
+        }
 
         // Reload fresh navigations
         var updatedProduct = await _context.MstProducts
@@ -425,6 +447,7 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             LeadTimeDays: updatedProduct.LeadTimeDays
         );
 
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
         return Result.Success(dto);
     }
 }

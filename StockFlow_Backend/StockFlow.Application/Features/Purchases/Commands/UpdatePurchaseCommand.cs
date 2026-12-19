@@ -140,9 +140,17 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>("Một số sản phẩm trong danh sách không tồn tại trong danh mục.");
             }
 
+            var receivedAt = req.ReceivedDate.HasValue ? VietnamTime.From(req.ReceivedDate) : receipt.ReceivedDate;
+            if (VietnamTime.IsFuture(receivedAt))
+                return Result.Failure<PurchaseDetailDto>("Thời gian nhập hàng không được ở tương lai.");
+
             // Phiếu nhập theo phiếu đặt: không thêm hàng / đổi giá / nhận vượt SL còn phải nhập (sửa phiếu đặt trước)
             if (receipt.PurchaseOrderId.HasValue)
             {
+                var orderedAt = await _context.TrxPurchaseOrders.Where(o => o.PoId == receipt.PurchaseOrderId.Value)
+                    .Select(o => o.OrderDate).FirstOrDefaultAsync(cancellationToken);
+                if (VietnamTime.Before(receivedAt, orderedAt))
+                    return Result.Failure<PurchaseDetailDto>("Thời gian nhập không được trước lúc đặt hàng.");
                 var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
                     _context, receipt.PurchaseOrderId.Value, receipt.ExternalPoNumber,
                     req.Items.Select(i => new ReceiptLineCheck(i.ProductId, i.Quantity, i.DefectQuantity, i.UnitPrice, i.DiscountPercent)).ToList(),
@@ -160,7 +168,7 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
             {
                 receipt.ExternalPoNumber = req.ExternalPoNumber?.Trim();
             }
-            receipt.ReceivedDate = req.ReceivedDate.HasValue ? VietnamTime.From(req.ReceivedDate) : receipt.ReceivedDate;
+            receipt.ReceivedDate = receivedAt;
             receipt.Notes = req.Notes?.Trim();
 
             using var transaction = await _context.BeginTransactionAsync(cancellationToken);

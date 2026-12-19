@@ -1,5 +1,6 @@
 // src/features/products/components/catalog/QuickCreateCategoryModal.tsx
 // Tạo mới nhóm hàng nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
+import LimitedText from '@/components/LimitedText';
 import React from 'react';
 import { X, Tag, Check, RefreshCw } from 'lucide-react';
 
@@ -50,7 +51,7 @@ export function QuickCreateCategoryModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tên nhóm hàng <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
                   autoFocus
                   value={newCategoryName}
@@ -81,7 +82,7 @@ export function QuickCreateCategoryModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Ghi chú / Mô tả
                 </label>
-                <textarea
+                <LimitedText as="textarea" maxLength={255}
                   rows={2}
                   value={newCategoryDesc}
                   onChange={(e) => setNewCategoryDesc(e.target.value)}

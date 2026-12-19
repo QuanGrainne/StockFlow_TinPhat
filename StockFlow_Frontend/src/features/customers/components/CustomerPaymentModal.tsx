@@ -3,12 +3,15 @@
 // Modal "Thanh toán" nợ của khách hàng: tạo phiếu thu PT..., phân bổ vào các hóa đơn còn nợ.
 // Đối xứng với SupplierPaymentModal (phiếu chi trả nợ nhà cung cấp).
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { Loader2, X } from 'lucide-react';
 import { NumberInput } from '@/components/inputs/NumberInput';
-import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
+import { formatDateTimeVN } from '@/lib/utils/date';
 import { digitStringExceeds, formatMoneyDisplay, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { customerService } from '../services/customerService';
 import type { Customer, CustomerPaymentResult, CustomerRecentOrder } from '../types';
@@ -95,7 +98,7 @@ const fieldCls =
 export default function CustomerPaymentModal({ customer, currentDebt, openOrders, onClose, onSuccess }: CustomerPaymentModalProps) {
   // Giờ mặc định lúc mở form (chỉ đến phút); không đổi thì gửi trống để server lấy giờ thật lúc lưu (đến giây),
   // tránh phiếu thu tạo sau bị xếp trước các chứng từ cùng phút trong sổ công nợ
-  const [initialDateTime] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [initialDateTime] = useState(() => vnMinute());
   const [paymentDateTime, setPaymentDateTime] = useState(initialDateTime);
   const [method, setMethod] = useState<PayMethod>('CASH');
   const [amount, setAmount] = useState(0);
@@ -126,7 +129,13 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
     setAllocations((prev) => ({ ...prev, [order.orderId]: Math.min(v, order.outstandingAmount) }));
   };
 
+  const paymentMin = allocate ? openOrders
+    .filter((r) => (allocations[r.orderId] || 0) > 0 && r.orderDate)
+    .map((r) => vnMinute(r.orderDate!)).sort().pop() : undefined;
+
   const handleSubmit = async (withPrint: boolean) => {
+    const dateError = actualError(paymentDateTime, 'Thời gian thanh toán', paymentMin);
+    if (dateError) return setError(dateError);
     if (amount <= 0) {
       setError('Số tiền thu phải lớn hơn 0.');
       return;
@@ -154,7 +163,7 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
       const result = await customerService.createCustomerPayment(customer.id, {
         amount,
         paymentDate:
-          paymentDateTime && paymentDateTime !== initialDateTime ? new Date(paymentDateTime).toISOString() : undefined,
+          paymentDateTime && paymentDateTime !== initialDateTime ? vnIso(paymentDateTime) : undefined,
         paymentMethod: method,
         notes: notes.trim() || undefined,
         allocations: allocList,
@@ -226,8 +235,7 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
             <div>
               <label className={labelCls}>Thời gian</label>
-              <input
-                type="datetime-local"
+              <BusinessTimeInput label="Thời gian thanh toán" earliest={paymentMin}
                 value={paymentDateTime}
                 onChange={(e) => setPaymentDateTime(e.target.value)}
                 className={fieldCls}
@@ -266,7 +274,7 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
 
           <div>
             <label className={labelCls}>Ghi chú</label>
-            <input
+            <LimitedText as="input"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Nhập ghi chú"

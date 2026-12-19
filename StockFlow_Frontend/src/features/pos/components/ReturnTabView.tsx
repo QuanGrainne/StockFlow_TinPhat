@@ -6,6 +6,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { message } from 'antd';
@@ -264,13 +265,13 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
           )}
         </div>
 
-        <div className="shrink-0 bg-white border border-slate-200/80 rounded-xl px-4 h-12 flex items-center gap-2">
+        <div className="shrink-0 bg-white border border-slate-200/80 rounded-xl px-4 min-h-12 py-1 flex items-center gap-2">
           <Pencil size={16} className="text-[#677484]" />
-          <input
+          <LimitedText as="input" wrapperClassName="flex-1"
             value={tab.notes}
             onChange={(e) => onChange({ notes: e.target.value })}
             placeholder="Lý do trả hàng / ghi chú"
-            className="flex-1 bg-transparent outline-none placeholder-[#677484]"
+            className="w-full bg-transparent outline-none placeholder-[#677484]"
           />
         </div>
       </div>

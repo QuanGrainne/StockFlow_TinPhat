@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Products.DTOs;
+using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Products.Commands;
@@ -76,6 +77,7 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
         var units = await _context.MstUnits.ToListAsync(cancellationToken);
 
         // Nạp sẵn hàng đã có theo các mã trong lượt import (1 truy vấn thay vì 1 truy vấn / dòng)
+        var catalogCodes = await ProductCodes.LoadAsync(_context, cancellationToken);
         var requestCodes = req.Products
             .Where(p => !string.IsNullOrWhiteSpace(p.Code))
             .Select(p => p.Code.Trim().ToUpper())
@@ -85,9 +87,9 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
                 .Include(p => p.Category)
                 .Include(p => p.BaseUnit)
                 .Include(p => p.TrxInventoryBalances)
-                .Where(p => p.ProductCode != null && requestCodes.Contains(p.ProductCode))
+                .Where(p => p.ProductCode != null && requestCodes.Contains(p.ProductCode.ToUpper()))
                 .ToListAsync(cancellationToken))
-            .GroupBy(p => p.ProductCode!)
+            .GroupBy(p => p.ProductCode!.ToUpperInvariant())
             .ToDictionary(g => g.Key, g => g.First());
 
         for (int i = 0; i < req.Products.Count; i++)
@@ -98,10 +100,13 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
                 continue;
             }
 
-            var code = !string.IsNullOrWhiteSpace(pReq.Code) ? pReq.Code.Trim().ToUpper() : $"SP{DateTime.UtcNow.Ticks + i}";
-
-            // Check if product already exists
-            existingByCode.TryGetValue(code, out var existingProduct);
+            var manual = pReq.Code?.Trim().ToUpperInvariant() ?? "";
+            existingByCode.TryGetValue(manual, out var existingProduct);
+            var resolved = catalogCodes.Resolve(manual, pReq.VariantsJson, existingProduct);
+            if (resolved.Error != null)
+                return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: {resolved.Error}");
+            var code = resolved.Code;
+            pReq.VariantsJson = resolved.Json;
 
             // Tên bắt buộc với hàng mới (SYS-PRD-N02); hàng đã có mà để trống tên thì giữ tên cũ.
             if (string.IsNullOrWhiteSpace(pReq.Name) && existingProduct == null)

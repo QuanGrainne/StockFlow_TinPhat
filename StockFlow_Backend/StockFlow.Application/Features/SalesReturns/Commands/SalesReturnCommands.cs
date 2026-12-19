@@ -186,15 +186,10 @@ public class SalesReturnCommandHandler :
 
         var settings = await _context.MstOrderSettings.AsNoTracking().FirstOrDefaultAsync(s => s.SettingId == 1, ct) ?? new MstOrderSetting();
         var now = VietnamTime.Now;
-        var returnDate = now;
-        // Thời gian trả hàng: luôn cho chọn (bỏ tuỳ chọn khoá thời gian), không ở tương lai, không trước lúc bán
-        if (req.ReturnDate.HasValue)
-        {
-            returnDate = VietnamTime.From(req.ReturnDate);
-            if (returnDate > now.AddMinutes(1)) return Fail("Thời gian trả hàng không được ở tương lai.");
-            if (invoice?.OrderDate != null && returnDate < invoice.OrderDate.Value)
-                return Fail("Thời gian trả hàng không được trước thời gian bán.");
-        }
+        var returnDate = req.ReturnDate.HasValue ? VietnamTime.From(req.ReturnDate) : now;
+        if (VietnamTime.IsFuture(returnDate)) return Fail("Thời gian trả hàng không được ở tương lai.");
+        if (VietnamTime.Before(returnDate, invoice?.OrderDate))
+            return Fail("Thời gian trả hàng không được trước thời gian bán.");
 
         using var tx = await _context.BeginTransactionAsync(ct);
         try
@@ -362,8 +357,8 @@ public class SalesReturnCommandHandler :
 
         var now = VietnamTime.Now;
         var date = req.RefundDate.HasValue ? VietnamTime.From(req.RefundDate) : now;
-        if (date > now.AddMinutes(1)) return Fail("Thời gian trả tiền không được ở tương lai.");
-        if (ret.RequestDate.HasValue && date < ret.RequestDate.Value) return Fail("Thời gian trả tiền không được trước thời gian trả hàng.");
+        if (VietnamTime.IsFuture(date)) return Fail("Thời gian trả tiền không được ở tương lai.");
+        if (ret.RequestDate.HasValue && VietnamTime.Before(date, ret.RequestDate)) return Fail("Thời gian trả tiền không được trước thời gian trả hàng.");
 
         // Mã phiếu chi: TTTH00001 (lúc trả hàng), lần trả thêm: TTTH00001-1, -2...
         var count = await _context.TrxFinancialTransactions

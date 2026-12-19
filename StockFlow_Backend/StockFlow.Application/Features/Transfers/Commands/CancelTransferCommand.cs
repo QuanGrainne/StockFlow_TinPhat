@@ -48,6 +48,15 @@ public class CancelTransferCommandHandler : IRequestHandler<CancelTransferComman
             return Result.Failure<bool>("Phiếu chuyển hàng này đã bị hủy trước đó.");
         }
 
+        var notes = transfer.Notes;
+        if (!string.IsNullOrWhiteSpace(command.Reason))
+        {
+            var reason = $"[Lý do hủy]: {command.Reason.Trim()}";
+            notes = string.IsNullOrWhiteSpace(notes) ? reason : $"{notes} | {reason}";
+            if (notes.Length > 500)
+                return Result.Failure<bool>("Ghi chú chuyển và lý do hủy cộng lại vượt quá 500 ký tự.");
+        }
+
         var isInTransit = transfer.IsInTransit();
         var isReceived = transfer.IsReceived();
 
@@ -88,12 +97,7 @@ public class CancelTransferCommandHandler : IRequestHandler<CancelTransferComman
         }
 
         transfer.MarkCancelled();
-        if (!string.IsNullOrWhiteSpace(command.Reason))
-        {
-            transfer.Notes = string.IsNullOrWhiteSpace(transfer.Notes)
-                ? $"[Lý do hủy]: {command.Reason.Trim()}"
-                : $"{transfer.Notes} | [Lý do hủy]: {command.Reason.Trim()}";
-        }
+        transfer.Notes = notes;
 
         await _context.SaveChangesAsync(cancellationToken);
         if (tx != null) await tx.CommitAsync(cancellationToken);

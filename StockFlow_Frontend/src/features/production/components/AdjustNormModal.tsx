@@ -4,6 +4,7 @@
 // bắt buộc có lý do. Chỉ áp cho lệnh này, BOM gốc không đổi. Nhu cầu mới không thấp hơn số đã xuất;
 // không bỏ được NVL đã xuất.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { Trash2, Undo2 } from 'lucide-react';
@@ -429,7 +430,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         <label className={labelCls}>
           Lý do điều chỉnh <span className="text-[#fb2c36]">*</span>
         </label>
-        <textarea
+        <LimitedText as="textarea"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={300}

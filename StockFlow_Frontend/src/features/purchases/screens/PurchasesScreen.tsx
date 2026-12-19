@@ -1,5 +1,6 @@
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import {
   StarFilled,
   StarOutlined,
@@ -1643,7 +1644,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
             </p>
             <div>
               <label className="block text-slate-700 font-medium mb-1">Lý do hủy (không bắt buộc)</label>
-              <input
+              <LimitedText as="input"
                 type="text"
                 placeholder="Ví dụ: Nhập nhầm mặt hàng, NCC hủy giao..."
                 value={cancelReason}

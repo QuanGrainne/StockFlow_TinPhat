@@ -172,9 +172,13 @@ public class SalesBookingCommandHandler :
         else if (req.OrderDate.HasValue)
         {
             orderDate = VietnamTime.From(req.OrderDate);
-            if (orderDate > now.AddMinutes(1)) return Fail("Không được đặt hàng với thời gian trong tương lai.");
+            if (VietnamTime.IsFuture(orderDate)) return Fail("Không được đặt hàng với thời gian trong tương lai.");
         }
         DateTime? deliveryDate = req.DeliveryDate.HasValue ? VietnamTime.From(req.DeliveryDate) : null;
+        var deliveryError = VietnamTime.ValidateDelivery(deliveryDate, orderDate, booking?.DeliveryDate, true);
+        if (deliveryError != null) return Fail(deliveryError);
+        if (VietnamTime.Minute(deliveryDate) == VietnamTime.Minute(booking?.DeliveryDate))
+            deliveryDate = booking?.DeliveryDate;
 
         using var tx = await _context.BeginTransactionAsync(ct);
         try
@@ -319,8 +323,12 @@ public class SalesBookingCommandHandler :
         if (booking.WarehouseId.HasValue && !await _currentUser.HasWarehouseAccessAsync(booking.WarehouseId.Value, ct))
             return Result.Failure<bool>("Bạn không có quyền sửa đơn đặt hàng của chi nhánh này.");
 
+        DateTime? delivery = command.DeliveryDate.HasValue ? VietnamTime.From(command.DeliveryDate) : null;
+        var error = VietnamTime.ValidateDelivery(delivery, booking.OrderDate, booking.DeliveryDate, SalesBookingOps.IsOpen(booking.Status));
+        if (error != null) return Result.Failure<bool>(error);
         booking.Notes = string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim();
-        booking.DeliveryDate = command.DeliveryDate.HasValue ? VietnamTime.From(command.DeliveryDate) : null;
+        if (VietnamTime.Minute(delivery) != VietnamTime.Minute(booking.DeliveryDate))
+            booking.DeliveryDate = delivery;
         booking.UpdatedAt = VietnamTime.Now;
         booking.UpdatedBy = _currentUser.UserId.Value;
         await _context.SaveChangesAsync(ct);
@@ -383,7 +391,7 @@ public class SalesBookingCommandHandler :
                 PartnerId = sources[0].PartnerId,
                 WarehouseId = warehouseId,
                 OrderDate = now,
-                DeliveryDate = sources.Where(o => o.DeliveryDate.HasValue).Select(o => o.DeliveryDate).Min(),
+                DeliveryDate = sources.Select(o => o.DeliveryDate).Where(d => !VietnamTime.Before(d, now)).Min(),
                 CreatedBy = userId,
                 SubTotal = subTotal,
                 DiscountType = "AMOUNT",

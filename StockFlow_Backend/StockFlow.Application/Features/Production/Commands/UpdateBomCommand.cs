@@ -53,10 +53,14 @@ public class UpdateBomCommandHandler : IRequestHandler<UpdateBomCommand, Result<
         if (await _context.MstBoms.AnyAsync(b => b.BomId != bom.BomId && b.ProductId == req.ProductId && b.Version == version, ct))
             return Result.Failure<BomDetailDto>($"Thành phẩm đã có định mức phiên bản {version}.");
 
-        var code = string.IsNullOrWhiteSpace(req.BomCode)
+        var unchanged = !string.IsNullOrWhiteSpace(req.BomCode) && string.Equals(req.BomCode, bom.BomName, StringComparison.OrdinalIgnoreCase);
+        if (!unchanged && MasterCode.Validate(req.BomCode, CodeKind.Bom) is { } codeError)
+            return Result.Failure<BomDetailDto>(codeError);
+        var code = unchanged ? bom.BomName! : string.IsNullOrWhiteSpace(req.BomCode)
             ? $"BOM-{product!.ProductCode}-V{version}".ToUpperInvariant()
-            : req.BomCode.Trim();
-        if (await _context.MstBoms.AnyAsync(b => b.BomId != bom.BomId && b.BomName == code, ct))
+            : req.BomCode.Trim().ToUpperInvariant();
+        if (code.Length > 100) return Result.Failure<BomDetailDto>("Mã định mức tối đa 100 ký tự.");
+        if (await _context.MstBoms.AnyAsync(b => b.BomId != bom.BomId && b.BomName != null && b.BomName.ToUpper() == code.ToUpper(), ct))
             return Result.Failure<BomDetailDto>($"Mã định mức {code} đã tồn tại trong hệ thống.");
 
         await using var tx = await _context.BeginTransactionAsync(ct);

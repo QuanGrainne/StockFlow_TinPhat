@@ -5,6 +5,11 @@
 // Lưu tạm = Phiếu tạm (chưa trừ tồn kho) · Hoàn thành = trừ tồn kho theo giá vốn hiện tại, ghi thẻ kho "Xuất hủy".
 // ?edit=<id>: mở lại phiếu tạm · ?copy=<id>: tạo phiếu mới từ phiếu cũ (nút "Sao chép" ở chi tiết phiếu).
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
+import DocumentCodeInput from '@/components/DocumentCodeInput';
+import { documentCodeError } from '@/utils/documentCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -58,14 +63,7 @@ function readUserName(): string {
   }
 }
 
-/** Giá trị ô datetime-local (giờ máy) của một thời điểm */
-function toInputValue(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
 
-/** Tiền tố mã khi sao chép phiếu (giống phiếu kiểm kho); backend bỏ qua và tự sinh mã mới */
-const COPY_CODE_PREFIX = 'Copy_';
 
 /** Tồn kho + giá vốn hiện tại của 1 hàng tại kho (theo mã hàng) */
 async function freshStock(warehouseId: number, code: string, productId: number): Promise<ProductForTransfer | undefined> {
@@ -99,7 +97,7 @@ export default function CreateDisposalScreen() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [userName] = useState(readUserName);
   /** Ngày xuất hủy (mặc định bây giờ, không chọn được thời gian tương lai) */
-  const [dateValue, setDateValue] = useState(() => toInputValue(new Date()));
+  const [dateValue, setDateValue] = useState(() => vnMinute());
 
   // Kho hủy: phiếu đang mở thì theo phiếu, tạo mới thì theo Kho làm việc
   const warehouseId = lockedWarehouse?.id ?? activeWarehouse?.warehouseId;
@@ -141,10 +139,10 @@ export default function CreateDisposalScreen() {
           }
           setCode(d.summary.disposalCode);
           setLockedWarehouse({ id: d.summary.warehouseId, name: d.summary.warehouseName });
-          if (d.summary.disposalDate) setDateValue(toInputValue(new Date(d.summary.disposalDate)));
+          if (d.summary.disposalDate) setDateValue(vnMinute(d.summary.disposalDate));
         } else {
           // Sao chép: phiếu mới ở Kho làm việc, ngày = bây giờ, mã tự sinh khi lưu
-          setCode(`${COPY_CODE_PREFIX}${d.summary.disposalCode}`);
+          setCode('');
         }
         setReason(d.summary.reason ?? '');
         const loaded: Row[] = d.items.map((it) => ({
@@ -321,8 +319,9 @@ export default function CreateDisposalScreen() {
       );
       return false;
     }
-    if (dateValue && dateValue > toInputValue(new Date())) {
-      showToast('Ngày xuất hủy không được ở tương lai.', 'error');
+    const dateError = actualError(dateValue, 'Ngày xuất hủy');
+    if (dateError) {
+      showToast(dateError, 'error');
       return false;
     }
     if (status === 'COMPLETED') {
@@ -340,15 +339,19 @@ export default function CreateDisposalScreen() {
   }
 
   async function save(status: SaveStatus) {
+    const codeError = editId ? null : documentCodeError(code, 'XH');
+    if (codeError) {
+      showToast(codeError, 'error');
+      return;
+    }
     if (!validate(status) || !warehouseId) return;
     const payload: SaveDisposalPayload = {
       warehouseId,
-      // Mã "Copy_..." chỉ để nhận biết phiếu sao chép → để trống cho hệ thống tự sinh XH mới
-      disposalCode: code.trim() && !code.trim().toLowerCase().startsWith(COPY_CODE_PREFIX.toLowerCase()) ? code.trim() : null,
+      disposalCode: code.trim().toUpperCase() || null,
       reason: reason.trim() || null,
       status,
       items: rows.map((r) => ({ productId: r.productId, quantity: r.quantity ?? 0, reason: null })),
-      disposalDate: dateValue ? new Date(dateValue).toISOString() : null,
+      disposalDate: dateValue ? vnIso(dateValue) : null,
     };
     setSaving(true);
     try {
@@ -613,10 +616,8 @@ export default function CreateDisposalScreen() {
                   <CircleUserRound size={16} className="shrink-0" />
                   <span className="truncate">{userName || 'Người lập'}</span>
                 </div>
-                <input
-                  type="datetime-local"
+                <BusinessTimeInput label="Ngày xuất hủy"
                   value={dateValue}
-                  max={toInputValue(new Date())}
                   onChange={(e) => setDateValue(e.target.value)}
                   className="h-8 px-2 rounded-[8px] border border-slate-300 text-[12px] text-[#677484] bg-white hover:border-[#0070f4] focus:border-[#0070f4] focus:outline-none cursor-pointer transition"
                   title="Ngày xuất hủy"
@@ -625,13 +626,11 @@ export default function CreateDisposalScreen() {
 
               <div className="flex items-center justify-between gap-3">
                 <span>Mã xuất hủy</span>
-                <input
-                  type="text"
+                <DocumentCodeInput
+                  prefix={'XH'}
                   value={code}
-                  maxLength={30}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Mã phiếu tự động"
-                  className="w-44 h-8 px-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4]"
+                  onChange={setCode}
+                  readOnly={Boolean(editId)}
                 />
               </div>
 
@@ -667,7 +666,7 @@ export default function CreateDisposalScreen() {
                 <label className="block mb-1.5">
                   Lý do xuất hủy <span className="text-rose-500">*</span>
                 </label>
-                <textarea
+                <LimitedText as="textarea"
                   value={reason}
                   maxLength={500}
                   onChange={(e) => setReason(e.target.value)}
