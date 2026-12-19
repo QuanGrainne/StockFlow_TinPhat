@@ -3,6 +3,8 @@
 // Hỗ trợ thiết kế Tạo hàng hóa StockFlow chuẩn với Đơn vị tính, Thuộc tính và Ma trận biến thể
 // Hỗ trợ cả TỰ NHẬP (free text) và TỰ CHỌN (dropdown suggestions) cho tất cả các trường dữ liệu
 
+import MasterCodeInput from '@/components/MasterCodeInput';
+import { masterCodeError } from '@/utils/masterCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import Link from 'next/link';
@@ -63,12 +65,11 @@ import ProductFilterSidebar, {
   INITIAL_FILTER_STATE,
 } from '@/features/products/components/ProductFilterSidebar';
 import { SlidersHorizontal, RotateCcw, Lock, Unlock } from 'lucide-react';
+import { normalizeProductName, productNameError, barcodeError, combinationError, configError, dimensionUnits, rangeError, tooMany, weightFactors } from '../utils/productFormValidation';
 import type { GoodsItem, GoodsVariantItem, GoodsUnitConversion, GoodsAttributeDef } from '../types/goodsCatalog';
 import {
   calculateDaysUntilOutOfStock,
   STOCKFLOW_GOODS_STORAGE_KEY,
-  getNextProductCode,
-  createProductCodeAllocator,
   formatRealDateTime,
   formatThousands,
   parseCleanNumber,
@@ -96,12 +97,8 @@ import {
   unitSuggestionsOf,
   type UnitSuggestion,
 } from '../utils/sameTypeGroups';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, acceptDigits, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
-import { guardDecimalInput } from '@/lib/utils/decimalInput';
-import { DecimalInput } from '@/components/inputs/DecimalInput';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 import { GuardedNumberField } from '@/components/inputs/GuardedNumberField';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // T19 lát 1: re-export để các file đang import từ màn hình này (GoodsItem...) không phải sửa.
 export type { GoodsItem, GoodsVariantItem, GoodsUnitConversion, GoodsAttributeDef } from '../types/goodsCatalog';
@@ -248,7 +245,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     // Chưa có bản lưu: để trống chờ tải từ DB, không hiện hàng mẫu (dữ liệu giả không dùng trên màn hình thật)
     return [];
   });
-  const suggestedProductCode = getNextProductCode(goods);
   // Link mở thẳng 1 hàng hóa (?code=SP...&id=..., VD bấm mã hàng trong phiếu nhập / chuyển / kiểm kho...)
   const searchParams = useSearchParams();
   const [productLink] = useState(() => readDocumentLink(searchParams));
@@ -568,19 +564,74 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [isDraggingImage, setIsDraggingImage] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  const [blocked, setBlocked] = useState('');
+  const blockedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const warn = (message: string) => {
+    setBlocked(message);
+    if (blockedTimer.current) clearTimeout(blockedTimer.current);
+    blockedTimer.current = setTimeout(() => setBlocked(''), 3500);
+  };
+  const allowText = (value: string, label: string, max: number) => {
+    if (value.length <= max) return true;
+    warn(label + ' tối đa ' + max + ' ký tự.');
+    return false;
+  };
+  const enterProductName = (raw: string) => {
+    // Giữ một dấu cách cuối để người dùng có thể gõ tiếp từ kế tiếp.
+    const value = raw.normalize('NFC').replace(/\s+/gu, ' ');
+    const error = productNameError(value, true);
+    if (error) return warn(error);
+    setFormName(value);
+  };
+
+  const confirmProductNames = (names: string[]) => {
+    const used = new Set(goods.filter(item => item.id !== editingItem?.id)
+      .map(item => normalizeProductName(item.name).toLowerCase()));
+    const duplicates = new Set<string>();
+    for (const name of names) {
+      const normalized = normalizeProductName(name);
+      const error = productNameError(normalized);
+      if (error) {
+        alert(error + '\nTên cần kiểm tra: ' + normalized);
+        return false;
+      }
+      const key = normalized.toLowerCase();
+      if (used.has(key)) duplicates.add(normalized);
+      used.add(key);
+    }
+    if (!duplicates.size) return true;
+    const list = Array.from(duplicates).slice(0, 5).join('\n');
+    const extra = duplicates.size > 5 ? '\nVà ' + (duplicates.size - 5) + ' tên khác.' : '';
+    return window.confirm('Tên hàng hóa đã tồn tại hoặc bị trùng trong lần lưu này:\n' + list + extra + '\nBạn vẫn muốn lưu?');
+  };
+
+  const enterBarcode = (value: string, apply: (v: string) => void) => {
+    const error = barcodeError(value);
+    if (error) return warn(error);
+    apply(value);
+  };
+  const grams = Number((Number(formWeight) * (weightFactors.get(formWeightUnit) ?? NaN)).toFixed(5));
+  const invalidRange = Number(formMinSafe) > (formMaxSafe === '' ? 999999999 : Number(formMaxSafe));
+  const invalidSize = (formWidth !== '' || formLength !== '') &&
+    (!(Number(formWidth) > 0) || !(Number(formLength) > 0) || Number(formWidth) > MAX_QUANTITY || Number(formLength) > MAX_QUANTITY);
+  const enterDecimal = (raw: string, apply: (v: string) => void, factor = 1) => {
+    const value = raw.replace(',', '.');
+    if (!/^\d*(?:\.\d{0,2})?$/.test(value) || value === '.') return warn('Chỉ nhập số không âm với tối đa 2 chữ số thập phân.');
+    if (Number(value) * factor > MAX_QUANTITY) return warn('Giá trị sau quy đổi vượt quá ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
+    apply(value);
+  };
+
   const handleProcessImageFile = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn tệp hình ảnh hợp lệ (PNG, JPG, WEBP, GIF, BMP)!');
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      alert('Dung lượng ảnh vượt quá 2 MB! Vui lòng chọn ảnh có kích thước nhỏ hơn.');
-      return;
-    }
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return warn('Chỉ chấp nhận ảnh JPG, PNG hoặc WEBP.');
+    if (!file.size || file.size > 5 * 1024 * 1024) return warn('Ảnh phải có dữ liệu và dung lượng tối đa 5 MB.');
     const reader = new FileReader();
-    reader.onload = (e) => {
+    reader.onerror = () => warn('Không đọc được ảnh.');
+    reader.onload = async (e) => {
       const dataUrl = e.target?.result as string;
       if (dataUrl) {
+        const preview = new window.Image();
+        preview.src = dataUrl;
+        try { await preview.decode(); } catch { return warn('Ảnh bị hỏng hoặc không đọc được.'); }
         setFormImageUrl(dataUrl);
         setFormImages((prev) => {
           if (prev.includes(dataUrl)) return prev;
@@ -723,7 +774,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                   attributeValue: v.AttributeValue || v.attributeValue,
                   unitName: v.UnitName || v.unitName,
                   conversionRate: v.ConversionRate ?? v.conversionRate ?? 1,
-                  code: v.Code || v.code,
+                  code: v.Code || v.code || '',
                   barcode: v.Barcode || v.barcode,
                   costPrice: Number(v.CostPrice ?? v.costPrice) || 0,
                   salePrice: Number(v.SalePrice ?? v.salePrice) || 0,
@@ -760,7 +811,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             reservedQuantity: 0,
             availableQuantity: Number(p.stockQuantity) || 0,
             minSafeStock: Number(p.minSafeStock ?? p.reorderPoint) || 0,
-            maxSafeStock: Number(p.maxSafeStock) || 999999999,
+            maxSafeStock: Number(p.maxSafeStock ?? 999999999),
             leadTimeDays: typeof p.leadTimeDays === 'number' ? p.leadTimeDays : null,
             standardPrice: Number(p.standardPrice) || 0,
             costPrice: Number(p.costPrice) || 0,
@@ -1032,8 +1083,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       ? (entry?.minSafeStock !== undefined ? Number(entry.minSafeStock) || 0 : (item.minSafeStock || 0))
       : (entry?.minSafeStock !== undefined && entry.minSafeStock !== item.minSafeStock ? Number(entry.minSafeStock) || 0 : 0);
     const maxSafe = isCreationWh
-      ? (entry?.maxSafeStock !== undefined ? Number(entry.maxSafeStock) || 999999999 : (item.maxSafeStock || 999999999))
-      : (entry?.maxSafeStock !== undefined && entry.maxSafeStock !== item.maxSafeStock ? Number(entry.maxSafeStock) || 999999999 : 999999999);
+      ? (entry?.maxSafeStock !== undefined ? Number(entry.maxSafeStock ?? 999999999) : (item.maxSafeStock ?? 999999999))
+      : (entry?.maxSafeStock !== undefined && entry.maxSafeStock !== item.maxSafeStock ? Number(entry.maxSafeStock ?? 999999999) : 999999999);
 
     return {
       actual,
@@ -1156,7 +1207,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         unitName: u.name,
         conversionRate: u.conversionRate,
         // Đơn vị mới: để trống, khi lưu cấp mã SP tiếp theo (không ghép đuôi -ĐƠN VỊ)
-        code: existing?.code || (u.isBase ? parentCode || '' : ''),
+        code: u.isBase ? parentCode : existing?.code || '',
         barcode: existing?.barcode || '',
         costPrice: Math.round(cost * u.conversionRate),
         // Đơn vị cơ bản: giá bán = Giá bán của hàng (bảng giá chung, cũng là giá màn Bán hàng dùng), không lấy số chụp cũ
@@ -1227,7 +1278,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         description: newCategoryDesc.trim() || undefined,
       });
     } catch (err) {
-      console.warn('Backend category creation fallback:', err);
+      return warn(err instanceof Error ? err.message : 'Không tạo được nhóm hàng.');
     } finally {
       setIsSavingCategory(false);
     }
@@ -1245,12 +1296,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const handleQuickCreateCategoryDirect = async (name: string) => {
     if (!name.trim()) return;
     const trimmed = name.trim();
+    if (!allowText(trimmed, 'Tên', 100)) return;
     try {
       await productService.createCategory({
         categoryName: trimmed,
       });
     } catch (err) {
-      console.warn('Backend category creation fallback:', err);
+      return warn(err instanceof Error ? err.message : 'Không tạo được nhóm hàng.');
     }
     setCustomCategories((prev) => Array.from(new Set([...prev, trimmed])));
     setFormSubCategory(trimmed);
@@ -1272,6 +1324,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const handleQuickCreateBrandDirect = (name: string) => {
     if (!name.trim()) return;
     const trimmed = name.trim();
+    if (!allowText(trimmed, 'Tên', 100)) return;
     setCustomBrands((prev) => Array.from(new Set([...prev, trimmed])));
     setFormBrand(trimmed);
     showToast('Đã tạo thương hiệu "' + trimmed + '" thành công!');
@@ -1292,6 +1345,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const handleQuickCreateLocationDirect = (name: string) => {
     if (!name.trim()) return;
     const trimmed = name.trim();
+    if (!allowText(trimmed, 'Tên', 100)) return;
     setCustomLocations((prev) => Array.from(new Set([...prev, trimmed])));
     setFormLocation(trimmed);
     showToast('Đã tạo vị trí "' + trimmed + '" thành công!');
@@ -1438,14 +1492,15 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormSpec(item.specification);
     setFormStandardPrice(item.standardPrice || 0);
     setFormMinSafe(item.minSafeStock || 0);
-    setFormMaxSafe(item.maxSafeStock || 999999999);
+    setFormMaxSafe(item.maxSafeStock ?? 999999999);
     setFormLeadTime(item.leadTimeDays ?? '');
     setFormHasRewardPoints(item.hasRewardPoints ?? true);
     setFormIsDirectSale(item.isDirectSale ?? true);
     setFormLocation(item.locationName || '');
+    setFormWeightUnit('g');
     setFormWeight(item.weight || 0);
-    setFormWidth(item.dimensions?.width ?? '');
-    setFormLength(item.dimensions?.length ?? '');
+    setFormWidth(item.dimensions?.width || '');
+    setFormLength(item.dimensions?.length || '');
     if (item.dimensions?.unit) setFormDimensionUnit(item.dimensions.unit as typeof formDimensionUnit);
     setFormImageUrl(item.imageUrl || '');
     setFormImages(item.imageUrl ? [item.imageUrl] : []);
@@ -1495,8 +1550,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       ? (match?.minSafeStock !== undefined ? Number(match.minSafeStock) || 0 : (item.minSafeStock || 0))
       : (match?.minSafeStock !== undefined && match.minSafeStock !== item.minSafeStock ? Number(match.minSafeStock) || 0 : 0);
     const branchMaxSafe = isCreationWh
-      ? (match?.maxSafeStock !== undefined ? Number(match.maxSafeStock) || 999999999 : (item.maxSafeStock || 999999999))
-      : (match?.maxSafeStock !== undefined && match.maxSafeStock !== item.maxSafeStock ? Number(match.maxSafeStock) || 999999999 : 999999999);
+      ? (match?.maxSafeStock !== undefined ? Number(match.maxSafeStock ?? 999999999) : (item.maxSafeStock ?? 999999999))
+      : (match?.maxSafeStock !== undefined && match.maxSafeStock !== item.maxSafeStock ? Number(match.maxSafeStock ?? 999999999) : 999999999);
 
     setFormMinSafe(branchMinSafe);
     setFormMaxSafe(branchMaxSafe);
@@ -1504,9 +1559,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormHasRewardPoints(item.hasRewardPoints ?? true);
     setFormIsDirectSale(item.isDirectSale ?? true);
     setFormLocation(item.locationName || '');
+    setFormWeightUnit('g');
     setFormWeight(item.weight || 0);
-    setFormWidth(item.dimensions?.width ?? '');
-    setFormLength(item.dimensions?.length ?? '');
+    setFormWidth(item.dimensions?.width || '');
+    setFormLength(item.dimensions?.length || '');
     setFormDimensionUnit((item.dimensions?.unit as any) || 'm');
     setFormImageUrl(item.imageUrl || '');
     setFormImages(item.imageUrl ? [item.imageUrl] : []);
@@ -1553,8 +1609,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       isDirectSale: item.isDirectSale ?? true,
       location: item.locationName || '',
       weight: item.weight || 0,
-      width: item.dimensions?.width ?? '',
-      length: item.dimensions?.length ?? '',
+      width: item.dimensions?.width || '',
+      length: item.dimensions?.length || '',
       dimensionUnit: (item.dimensions?.unit as any) || 'm',
       imageUrl: item.imageUrl || '',
       description: item.description || '',
@@ -1628,7 +1684,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       src.cost,
       src.price,
       src.stock,
-      src.code || 'SP',
+      src.code,
       { own, siblings }
     );
     setTempVariants(generated);
@@ -1667,30 +1723,61 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     }
   };
 
-  /**
-   * Lưu ngay cấu hình ĐVT / thuộc tính / hàng cùng loại vào DB khi đang sửa hàng đã có.
-   * Trả false nếu là hàng đang tạo mới (chưa có trong DB: lưu cùng lúc bấm Lưu hàng hóa).
-   */
+  const validateCodes = (rows: GoodsVariantItem[]) => {
+    const parentError = masterCodeError(formCode, 'product', editingItem?.code);
+    if (parentError) return parentError;
+    const used = new Set<string>();
+    for (const item of goods) {
+      if (item.id === editingItem?.id) continue;
+      used.add(item.code.toUpperCase());
+      for (const row of item.variants ?? []) if (row.code) used.add(row.code.toUpperCase());
+    }
+    const parent = (formCode || editingItem?.code || '').toUpperCase();
+    if (parent && used.has(parent)) return 'Mã hàng đã được sử dụng.';
+    if (parent) used.add(parent);
+    const base = rows.find((r) => r.conversionRate === 1);
+    for (const row of rows) {
+      if (row === base || !row.code) continue;
+      const original = editingItem?.variants?.find((v) => v.id === row.id)?.code;
+      const error = masterCodeError(row.code, 'product', original);
+      if (error) return row.unitName + ': ' + error;
+      const code = row.code.toUpperCase();
+      if (used.has(code)) return 'Mã hàng ' + code + ' đã được sử dụng.';
+      used.add(code);
+    }
+    return null;
+  };
+
+  const savedCodes = (rows: GoodsVariantItem[], json?: string | null) => {
+    if (!json) return rows;
+    const saved: { Code?: string; code?: string }[] = JSON.parse(json).variants ?? [];
+    return rows.map((r, i) => ({ ...r, code: saved[i]?.Code ?? saved[i]?.code ?? r.code }));
+  };
+
+  // Khi sửa, lưu cấu hình ngay và sử dụng mã đơn vị được API cấp.
+  const confirmPrices = (rows: GoodsVariantItem[], includeMain: boolean) => {
+    const belowCost = (includeMain && Number(formStandardPrice) < Number(formCostPrice)) || rows.some(v => v.salePrice < v.costPrice);
+    const zeroSale = formIsDirectSale && ((includeMain && !Number(formStandardPrice)) || rows.some(v => !v.salePrice));
+    const warnings = [belowCost && 'Giá bán thấp hơn giá vốn.', zeroSale && 'Hàng bán trực tiếp có giá bán bằng 0.'].filter(Boolean);
+    return !warnings.length || window.confirm(warnings.join(' ') + ' Bạn có muốn tiếp tục?');
+  };
+
   const persistUnitConfig = async (
     units: GoodsUnitConversion[],
     attrs: GoodsAttributeDef[],
     variants: GoodsVariantItem[],
-    extra?: { groupCode?: string; name?: string; nextCode?: () => string }
+    extra?: { groupCode?: string; name?: string }
   ): Promise<GoodsVariantItem[] | null> => {
     if (modalMode !== 'edit' || !editingItem) return null;
     const id = await resolveNumericProductId(editingItem);
     if (!id) return null;
     // Chỉ lưu phần của chính hàng này; giá trị thuộc tính mới thành hàng riêng (createSameTypeProducts)
     const split = splitSameTypeConfig(attrs, variants, configSiblingValues, configOwnValue);
-    // Mã trống: dòng đơn vị cơ bản = mã hàng, đơn vị khác = số SP tiếp theo chưa dùng
-    const nextCode = extra?.nextCode ?? createProductCodeAllocator(goods, [editingItem.code, ...variants.map((v) => v.code)]);
-    const ownRows = split.ownRows.map((r) =>
-      r.code.trim() ? r : { ...r, code: r.conversionRate === 1 ? editingItem.code : nextCode() }
-    );
+    const ownRows = split.ownRows.map((row) => row.conversionRate === 1 ? { ...row, code: editingItem.code } : row);
     // Giá dòng đơn vị cơ bản là Giá bán của hàng: sửa trong bảng thì lưu luôn (backend đồng bộ bảng giá chung)
     const basePrice = ownRows.find((r) => r.conversionRate === 1)?.salePrice;
     const priceChanged = basePrice !== undefined && Math.round(basePrice) !== Math.round(editingItem.standardPrice || 0);
-    await productService.updateProduct(id, {
+    const result = await productService.updateProduct(id, {
       ...(extra?.name ? { name: extra.name } : {}),
       ...(priceChanged ? { standardPrice: Math.round(basePrice) } : {}),
       variantsJson: buildVariantsJson({
@@ -1701,7 +1788,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         groupCode: extra?.groupCode ?? editingItem.groupCode,
       }),
     });
-    return ownRows;
+    return savedCodes(ownRows, (result as { variantsJson?: string }).variantsJson);
   };
 
   /** Ghép mã vừa cấp (theo id dòng) vào bảng trong modal */
@@ -1719,7 +1806,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const createSameTypeProducts = async (
     template: GoodsItem,
     groups: { value: string; rows: GoodsVariantItem[] }[],
-    opts: { units: GoodsUnitConversion[]; attrName: string; groupCode: string; baseName: string; nextCode: () => string }
+    opts: { units: GoodsUnitConversion[]; attrName: string; groupCode: string; baseName: string }
   ): Promise<{ codes: string[]; errors: string[] }> => {
     const codes: string[] = [];
     const errors: string[] = [];
@@ -1727,12 +1814,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const wh = findFacility(activeWorkingWarehouse.name || formWarehouse || warehouseFilter || facilities[0]?.name || '');
     for (const g of groups) {
       const firstBase = g.rows.find((r) => r.conversionRate === 1) ?? g.rows[0];
-      const productCode = firstBase.code.trim().toUpperCase() || opts.nextCode();
-      const rows = g.rows.map((r) =>
-        r === firstBase ? { ...r, code: productCode } : r.code.trim() ? r : { ...r, code: opts.nextCode() }
-      );
+      const productCode = firstBase.code.trim().toUpperCase();
+      const rows = g.rows;
       const baseRow = rows[g.rows.indexOf(firstBase)];
-      const name = `${opts.baseName} - ${g.value}`;
+      const name = normalizeProductName(`${opts.baseName} - ${g.value}`);
       const jsonOf = (rows: GoodsVariantItem[]) =>
         buildVariantsJson({
           units: opts.units,
@@ -1742,7 +1827,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           groupCode: opts.groupCode,
         });
       try {
+        const qty = Number(baseRow.stock) || 0;
+        if (qty > 0 && !wh?.warehouseId) throw new Error('Vui lòng chọn kho nhập tồn ban đầu.');
         const created = (await productService.createProduct({
+          warehouseStocks: qty > 0 && wh?.warehouseId ? [{ warehouseId: wh.warehouseId, quantity: qty }] : [],
           code: productCode,
           name,
           type: template.category === 'Nguyên vật liệu' ? 'RAW_MATERIAL' : 'FINISHED',
@@ -1765,12 +1853,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           variantsJson: jsonOf(rows),
           createdAt: new Date().toISOString(),
         })) as Partial<{ id: string; productId: number; code: string }> | null;
-        const newId = created?.productId || (Number(created?.id) ? Number(created?.id) : undefined);
         const newCode = created?.code || productCode;
-        const qty = Number(baseRow.stock) || 0;
-        if (newId && qty > 0 && wh?.warehouseId) {
-          await productService.adjustStock(newId, { warehouseId: wh.warehouseId, quantity: qty, mode: 'SET', note: 'Tồn kho ban đầu' });
-        }
         codes.push(newCode || name);
       } catch (err) {
         errors.push(`${name}: ${err instanceof Error ? err.message : 'lỗi không xác định'}`);
@@ -1795,7 +1878,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       Number(formCostPrice) || 0,
       Number(formStandardPrice) || 0,
       Number(formStockQuantity) || 0,
-      formCode || 'SP'
+      formCode
     );
     setTempAttributes(attrs);
     setTempVariants(variants);
@@ -1805,8 +1888,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
   // Bấm Xong: lưu cấu hình (đang sửa hàng đã có thì lưu thẳng DB, giá trị thuộc tính mới tạo thành hàng riêng)
   const handleApplyConfigModal = async () => {
+    const pending = tempAttributes.map((a, i) => ({ ...a, values: uniqueValues([...a.values, ...(attrDrafts[i] ?? '').split(',')]) }));
+    if (tooMany(tempUnits, pending)) return warn(combinationError);
     const { attrs, variants } = commitAttrDrafts();
     const units = pruneUnitsWithoutVariants(tempUnits, variants);
+    const codeError = configError(units, attrs, variants, formBarcode, goods, editingItem?.id) || validateCodes(variants);
+    if (codeError) return alert(codeError);
+    if (editingItem && !confirmPrices(variants, false)) return;
     setSavingUnitConfig(true);
     try {
       if (modalMode !== 'edit' || !editingItem) {
@@ -1832,11 +1920,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       // Hàng chưa có thuộc tính nay tách thành nhiều hàng: thêm giá trị của nó vào tên (VD "Thẻ cắm - xanh")
       const rename =
         creating && split.ownValue && !configOwnValue && !editingItem.name.toLowerCase().includes(split.ownValue.toLowerCase())
-          ? `${editingItem.name} - ${split.ownValue}`
+          ? normalizeProductName(`${editingItem.name} - ${split.ownValue}`)
           : undefined;
 
-      const nextCode = createProductCodeAllocator(goods, [editingItem.code, ...variants.map((v) => v.code)]);
-      const savedRows = await persistUnitConfig(units, attrs, variants, { groupCode, name: rename, nextCode });
+      if (creating && !confirmProductNames([rename ?? editingItem.name, ...split.newGroups.map(g => baseName + ' - ' + g.value)])) return;
+      const savedRows = await persistUnitConfig(units, attrs, variants, { groupCode, name: rename });
       if (!savedRows) throw new Error('không tìm thấy hàng hóa trong cơ sở dữ liệu');
       applyUnitConfigToForm(units, split.ownAttributes, savedRows, true);
       if (rename) {
@@ -1849,7 +1937,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         const res = await createSameTypeProducts(
           { ...editingItem, units },
           split.newGroups,
-          { units, attrName: attrs[0]?.name || 'THUỘC TÍNH', groupCode, baseName, nextCode }
+          { units, attrName: attrs[0]?.name || 'THUỘC TÍNH', groupCode, baseName }
         );
         setProductsReloadTick((t) => t + 1);
         if (res.codes.length > 0) createdNote = ` Đã tạo ${res.codes.length} hàng cùng loại: ${res.codes.join(', ')}.`;
@@ -1884,10 +1972,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const baseUnit = tempUnits.find((u) => u.isBase);
     const refUnit = tempUnits.find((u) => u.name === newUnitRefName) ?? baseUnit;
     const conversionRate = rate * (refUnit?.conversionRate ?? 1);
-    if (conversionRate > MAX_QUANTITY) {
-      setUnitFormError(`Số lượng quy đổi không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`);
-      return;
-    }
+    if (name.length > 50) return setUnitFormError('Đơn vị tính tối đa 50 ký tự.');
+    if (conversionRate > MAX_QUANTITY || rate > MAX_QUANTITY) return setUnitFormError('Hệ số quy đổi vượt giới hạn.');
     if (conversionRate === 1) {
       setUnitFormError(`Đơn vị mới phải khác đơn vị cơ bản (1 ${name} đang bằng 1 ${baseUnit?.name ?? 'đơn vị cơ bản'}).`);
       return;
@@ -1900,6 +1986,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     }
     const updatedUnits: GoodsUnitConversion[] = [...tempUnits, newUnit];
 
+    if (tooMany(updatedUnits, tempAttributes)) return setUnitFormError(combinationError);
     // Tự sinh lại biến thể
     const gen = generateVariantMatrix(
       updatedUnits,
@@ -1908,9 +1995,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       Number(formCostPrice) || 0,
       Number(formStandardPrice) || 0,
       Number(formStockQuantity) || 0,
-      formCode || 'SP'
+      formCode
     );
 
+    const codeError = configError(updatedUnits, tempAttributes, gen, formBarcode, goods, editingItem?.id) || validateCodes(gen);
+    if (codeError) return setUnitFormError(codeError);
+    if (editingItem && !confirmPrices(gen, false)) return;
     // Bấm "Lưu đơn vị" là lưu luôn (hàng đã có trong DB), không phải bấm Lưu hàng hóa thêm lượt nữa
     setSavingUnitConfig(true);
     try {
@@ -1954,6 +2044,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       if (idx !== attrIndex) return attr;
       return { ...attr, values: uniqueValues([...attr.values, ...vals]) };
     });
+    if (vals.some(v => v.length > 100)) return warn('Giá trị thuộc tính tối đa 100 ký tự.');
+    if (tooMany(tempUnits, updated)) return warn(combinationError);
     setTempAttributes(updated);
 
     const gen = generateVariantMatrix(
@@ -1963,7 +2055,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       Number(formCostPrice) || 0,
       Number(formStandardPrice) || 0,
       Number(formStockQuantity) || 0,
-      formCode || 'SP'
+      formCode
     );
     setTempVariants(gen);
   };
@@ -1984,7 +2076,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       Number(formCostPrice) || 0,
       Number(formStandardPrice) || 0,
       Number(formStockQuantity) || 0,
-      formCode || 'SP'
+      formCode
     );
     setTempVariants(gen);
   };
@@ -2005,7 +2097,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       Number(formCostPrice) || 0,
       Number(formStandardPrice) || 0,
       Number(formStockQuantity) || 0,
-      formCode || 'SP'
+      formCode
     );
     setTempVariants(gen);
   };
@@ -2031,10 +2123,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   // Lưu hàng hóa: mở modal xác nhận phạm vi áp dụng giá vốn chuẩn StockFlow (Ảnh 2)
   const handleSaveItem = (e?: React.FormEvent, keepOpen = false) => {
     if (e) e.preventDefault();
-    if (!formName.trim()) {
-      alert('Tên hàng hóa không được để trống.');
-      return;
-    }
+    const nameError = productNameError(normalizeProductName(formName));
+    if (nameError) return alert(nameError);
     // Nhóm hàng, ĐVT cơ bản là ô bắt buộc (*): trước đây để trống thì tự gán "Hàng hóa thường" / "Hộp"
     if (!formSubCategory.trim()) {
       alert('Vui lòng chọn nhóm hàng.');
@@ -2044,6 +2134,20 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       alert('Vui lòng nhập đơn vị tính cơ bản.');
       return;
     }
+    if (!allowText(formBrand, 'Thương hiệu', 100)
+      || !allowText(formSubCategory, 'Nhóm hàng', 100) || !allowText(formUom, 'Đơn vị tính', 50)
+      || !allowText(formLocation, 'Vị trí', 100) || !allowText(formDescription, 'Mô tả', 500)) return;
+    if (invalidRange) { setModalTab('info'); return alert(rangeError); }
+    if (invalidSize || !dimensionUnits.includes(formDimensionUnit)) {
+      setModalTab('info');
+      return alert('Nhập đủ chiều rộng và chiều dài lớn hơn 0 hoặc để trống cả hai.');
+    }
+    if (!Number.isFinite(grams) || grams < 0 || grams > MAX_QUANTITY) return alert('Trọng lượng sau quy đổi không hợp lệ.');
+    if ([formCostPrice, formStandardPrice, formStockQuantity, formMinSafe, formMaxSafe, ...Object.values(formWarehouseStocks)]
+      .some(value => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > MAX_QUANTITY))
+      return alert('Giá, tồn kho và định mức phải là số không âm trong giới hạn cho phép.');
+    const codeError = configError(formUnits, formAttributes, formVariants, formBarcode, goods, editingItem?.id) || validateCodes(formVariants);
+    if (codeError) return alert(codeError);
     if (isProductCodeDuplicate) {
       alert(`Mã hàng hóa '${formCode.trim().toUpperCase()}' đã tồn tại trong hệ thống.`);
       return;
@@ -2056,6 +2160,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       alert(`Giá bán không được vượt quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ.`);
       return;
     }
+
+    if (!confirmPrices(formVariants, true)) return;
 
     // Khi chỉnh sửa:
     if (modalMode === 'edit' && editInitialSnapshot) {
@@ -2096,7 +2202,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   ) => {
     setCostConfirmModalOpen(false);
     setBranchDropdownOpen(false);
-    const finalCode = formCode.trim() ? formCode.trim().toUpperCase() : suggestedProductCode;
+    const finalCode = formCode.trim().toUpperCase() || editingItem?.code || '';
     const activeWh = formWarehouse || warehouseFilter || facilities[0]?.name || '';
     const numEnteredStock = Math.max(0, parseCleanNumber(formStockQuantity));
     const numEnteredCost = Math.max(0, parseCleanNumber(formCostPrice));
@@ -2183,7 +2289,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const savedItem: GoodsItem = {
       id: editingItem ? editingItem.id : `G-${Date.now()}`,
       code: finalCode,
-      name: formName.trim(),
+      name: normalizeProductName(formName),
       // Mã nhóm hàng cùng loại không có trên form: giữ của hàng đang sửa
       groupCode: editingItem?.groupCode,
       category: formCategory,
@@ -2219,7 +2325,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       createdAt: editingItem ? getItemCreatedTime(editingItem) : nowFormatted,
       // NCC là trường tính toán từ phiếu nhập: giữ nguyên giá trị đang hiển thị, không sửa trên form
       supplier: editingItem?.supplier,
-      weight: parseCleanNumber(formWeight),
+      weight: grams,
       dimensions: {
         width: Number(formWidth) || 0,
         length: Number(formLength) || 0,
@@ -2265,14 +2371,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     // riêng cùng loại (tạo sau khi lưu hàng này), chung mã nhóm = mã hàng này
     const createSplit = editingItem ? null : splitSameTypeConfig(savedItem.attributes ?? [], savedItem.variants ?? [], []);
     const siblingGroups = createSplit?.newGroups ?? [];
-    const nextCreateCode = createProductCodeAllocator(goods, [finalCode, ...(savedItem.variants ?? []).map((v) => v.code)]);
-    if (!editingItem && savedItem.variants && savedItem.variants.length > 0) {
+    if (savedItem.variants && savedItem.variants.length > 0) {
       const ownVals = createSplit?.ownValue;
       savedItem.variants = savedItem.variants.map((v) => {
         const isOwn = !ownVals || (v.attributeValue ?? '').trim().toLowerCase() === ownVals.trim().toLowerCase();
         if (!isOwn) return v;
         if (v.conversionRate === 1) return { ...v, code: finalCode };
-        return v.code.trim() ? v : { ...v, code: nextCreateCode() };
+        return v;
       });
     }
     const siblingBaseName = savedItem.name;
@@ -2281,8 +2386,24 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       savedItem.variants = splitSameTypeConfig(savedItem.attributes, savedItem.variants ?? [], [], createSplit.ownValue).ownRows;
       savedItem.groupCode = finalCode;
       if (createSplit.ownValue && !savedItem.name.toLowerCase().includes(createSplit.ownValue.toLowerCase())) {
-        savedItem.name = `${savedItem.name} - ${createSplit.ownValue}`;
+        savedItem.name = normalizeProductName(`${savedItem.name} - ${createSplit.ownValue}`);
       }
+    }
+
+    if (!confirmProductNames([savedItem.name, ...siblingGroups.map(g => siblingBaseName + ' - ' + g.value)])) return;
+    if (savedItem.minSafeStock > numEnteredMaxSafe) return alert(rangeError);
+    if (numEnteredStock > 0 && !targetFacilities.some(f => f.name.trim().toLowerCase() === activeWh.trim().toLowerCase()
+      || f.code?.trim().toLowerCase() === activeWh.trim().toLowerCase())) return alert('Vui lòng chọn kho nhập tồn hợp lệ.');
+    const warehouseStocks: { warehouseId: number; quantity: number }[] = [];
+    for (const wh of builtStockByWarehouse) {
+      const old = editingItem?.stockByWarehouse?.find(w =>
+        w.warehouseName.trim().toLowerCase() === wh.warehouseName.trim().toLowerCase() ||
+        (w.warehouseCode && wh.warehouseCode && w.warehouseCode.trim().toLowerCase() === wh.warehouseCode.trim().toLowerCase()));
+      if (wh.actualStock === Number(old?.actualStock ?? 0)) continue;
+      const warehouseId = findFacility(wh.warehouseName)?.warehouseId;
+      if (!warehouseId || warehouseStocks.some(s => s.warehouseId === warehouseId))
+        return alert('Kho không hợp lệ hoặc bị trùng: ' + wh.warehouseName);
+      warehouseStocks.push({ warehouseId, quantity: wh.actualStock });
     }
 
     // Chuẩn bị payload chuẩn gửi đến backend ASP.NET Core & MediatR
@@ -2308,19 +2429,19 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       clearLeadTime: editingItem && savedItem.leadTimeDays == null ? true : undefined,
       // Tạo mới để trống thì không gửi; khi sửa gửi chuỗi rỗng để xóa mã vạch cũ
       barcode: editingItem ? savedItem.barcode : savedItem.barcode || undefined,
-      brand: savedItem.brand,
+      brand: editingItem ? savedItem.brand ?? '' : savedItem.brand,
       weight: savedItem.weight,
       dimensions: savedItem.dimensions ? JSON.stringify(savedItem.dimensions) : undefined,
-      locationName: savedItem.locationName,
+      locationName: editingItem ? savedItem.locationName ?? '' : savedItem.locationName,
       isDirectSale: savedItem.isDirectSale,
       hasRewardPoints: savedItem.hasRewardPoints,
       imageUrl: savedItem.imageUrl,
-      description: savedItem.description,
-      // Tồn kho không gửi kèm ở đây: được cân chỉnh riêng từng kho qua /stock-adjustments sau khi lưu
+      description: editingItem ? savedItem.description ?? '' : savedItem.description,
+      warehouseStocks,
       createdAt: new Date().toISOString(),
       ...toApiUnitConfig(savedItem.units ?? [], savedItem.attributes ?? [], savedItem.variants ?? []),
       // Có mã nhóm hàng cùng loại: gửi nguyên variants_json để lưu kèm mã nhóm
-      ...(!editingItem && savedItem.groupCode
+      ...(!editingItem && siblingGroups.length > 0
         ? {
             variantsJson: buildVariantsJson({
               units: savedItem.units ?? [],
@@ -2338,15 +2459,21 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       let numericId = editingItem ? await resolveNumericProductId(editingItem) : undefined;
 
       // Lỗi API được ném ra ngoài để báo cho người dùng (không giả vờ "đã lưu" khi DB chưa được cập nhật)
+      if (editingItem && !numericId) throw new Error('Không tìm thấy hàng hóa cần cập nhật.');
       if (editingItem && numericId) {
         const updateRes = await productService.updateProduct(numericId, apiPayload);
-        const updated = updateRes as Partial<{ productId: number; categoryName: string }> | null;
+        const updated = updateRes as Partial<{ productId: number; categoryName: string; variantsJson: string }> | null;
+        savedItem.variants = savedCodes(savedItem.variants ?? [], updated?.variantsJson);
         savedItem.productId = updated?.productId || numericId;
         if (updated?.categoryName) savedItem.subCategory = updated.categoryName;
       } else {
         const createRes = await productService.createProduct(apiPayload);
-        const created = createRes as (typeof createRes & Partial<{ productId: number; createdAt: string; categoryName: string }>) | null;
+        const created = createRes as (typeof createRes & Partial<{ productId: number; createdAt: string; categoryName: string; variantsJson: string }>) | null;
         if (created) {
+          savedItem.code = created.code || finalCode;
+          savedItem.variants = savedCodes(savedItem.variants ?? [], created.variantsJson);
+          if (siblingGroups.length) savedItem.groupCode = savedItem.code;
+          if (savedItem.stockCardRecent?.[0]) savedItem.stockCardRecent[0].docCode = 'NK-' + savedItem.code;
           savedItem.productId = created.productId || (Number(created.id) ? Number(created.id) : undefined);
           savedItem.id = String(created.id || created.productId || savedItem.id);
           if (created.createdAt) savedItem.createdAt = formatRealDateTime(created.createdAt);
@@ -2355,38 +2482,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         numericId = savedItem.productId;
       }
 
-      // Đồng bộ tồn kho từng kho có thay đổi vào DB (cân chỉnh theo số lượng nhập trên form, ghi thẻ kho)
-      const stockErrors: string[] = [];
-      if (numericId) {
-        for (const wh of builtStockByWarehouse) {
-          const oldEntry = editingItem?.stockByWarehouse?.find(
-            (w) =>
-              w.warehouseName.trim().toLowerCase() === wh.warehouseName.trim().toLowerCase() ||
-              (!!w.warehouseCode && !!wh.warehouseCode && w.warehouseCode.trim().toLowerCase() === wh.warehouseCode.trim().toLowerCase())
-          );
-          const oldQty = Number(oldEntry?.actualStock) || 0;
-          const whId = findFacility(wh.warehouseName)?.warehouseId;
-          if (!whId || wh.actualStock === oldQty) continue;
-          try {
-            const res = await productService.adjustStock(numericId, {
-              warehouseId: whId,
-              quantity: wh.actualStock,
-              mode: 'SET',
-              note: editingItem ? 'Cân chỉnh tồn kho từ form hàng hóa' : 'Tồn kho ban đầu',
-            });
-            wh.actualStock = res.newQuantity;
-            wh.availableStock = res.newQuantity;
-          } catch (stockErr) {
-            wh.actualStock = oldQty;
-            wh.availableStock = oldQty;
-            stockErrors.push(`${wh.warehouseName}: ${stockErr instanceof Error ? stockErr.message : 'lỗi không xác định'}`);
-          }
-        }
-      }
-      const syncedTotal = builtStockByWarehouse.reduce((s, w) => s + (Number(w.actualStock) || 0), 0);
-      savedItem.stockQuantity = syncedTotal;
-      savedItem.availableQuantity = syncedTotal;
-
+      const siblingErrors: string[] = [];
       // Tạo các hàng cùng loại (giá trị thuộc tính còn lại) rồi nạp lại danh sách từ DB
       if (!editingItem && numericId && siblingGroups.length > 0 && savedItem.groupCode) {
         const res = await createSameTypeProducts(savedItem, siblingGroups, {
@@ -2394,14 +2490,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           attrName: formAttributes[0]?.name || 'THUỘC TÍNH',
           groupCode: savedItem.groupCode,
           baseName: siblingBaseName,
-          nextCode: nextCreateCode,
         });
         setProductsReloadTick((t) => t + 1);
-        if (res.errors.length > 0) stockErrors.push(...res.errors.map((e) => `Hàng cùng loại ${e}`));
+        if (res.errors.length > 0) siblingErrors.push(...res.errors.map((e) => `Hàng cùng loại ${e}`));
       }
 
-      if (stockErrors.length > 0) {
-        alert(`Đã lưu thông tin hàng hóa nhưng chưa cập nhật được tồn kho:\n${stockErrors.join('\n')}`);
+      if (siblingErrors.length > 0) {
+        alert(`Đã lưu hàng chính nhưng không tạo được một số hàng cùng loại:\n${siblingErrors.join('\n')}`);
       } else {
         showToast(editingItem ? `Đã cập nhật hàng hóa: ${savedItem.name}` : `Tạo mới hàng hóa thành công: ${savedItem.name}`);
       }
@@ -2966,6 +3061,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
   return (
     <div className="flex-1 h-full min-h-0 flex flex-col bg-transparent overflow-hidden select-none text-[13px] text-[#15171a] font-sans relative">
+      {blocked && <div role="alert" className="fixed top-16 right-6 z-[99999] max-w-sm rounded-lg bg-rose-700 px-4 py-3 text-sm text-white shadow-lg">{blocked}</div>}
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed top-20 right-8 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-lg shadow-xl text-xs font-semibold flex items-center gap-2 animate-in fade-in">
@@ -4503,10 +4599,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                       <div className="grid grid-cols-2 gap-3">
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Mã hàng</label>
-                          <input
+                          <MasterCodeInput kind="product" original={editingItem?.code}
                             type="text"
                             value={formCode}
-                            onChange={(e) => setFormCode(e.target.value)}
+                            onChange={setFormCode}
                             placeholder="Tự động"
                             className={`w-full h-9 px-3 rounded-lg border text-xs placeholder-slate-400 focus:outline-none focus:bg-white font-mono uppercase transition ${
                               isProductCodeDuplicate
@@ -4527,7 +4623,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <input
                             type="text"
                             value={formBarcode}
-                            onChange={(e) => setFormBarcode(e.target.value)}
+                            onChange={(e) => enterBarcode(e.target.value, setFormBarcode)}
                             placeholder="Nhập mã vạch"
                             className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-mono"
                           />
@@ -4541,7 +4637,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         <input
                           type="text"
                           value={formName}
-                          onChange={(e) => setFormName(e.target.value)}
+                          onChange={e => enterProductName(e.target.value)}
+                          onBlur={() => setFormName(normalizeProductName(formName))}
                           placeholder="Bắt buộc"
                           required
                           className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500 font-medium"
@@ -4563,6 +4660,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             createButtonText="Tạo mới"
                             value={formSubCategory}
                             onChange={(val) => {
+                              if (!allowText(val, 'Nhóm hàng', 100)) return;
                               setFormSubCategory(val);
                               setFormCategory(val as any);
                             }}
@@ -4584,7 +4682,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             createButtonText="Tạo mới"
                             onEditOption={(name) => setEditingTextValue({ field: 'brands', name })}
                             value={formBrand}
-                            onChange={setFormBrand}
+                            onChange={v => allowText(v, 'Thương hiệu', 100) && setFormBrand(v)}
                             options={brandsList}
                             placeholder="Chọn thương hiệu"
                             searchPlaceholder="Tìm kiếm thương hiệu..."
@@ -4605,6 +4703,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <CustomCombobox
                             value={formUom}
                             onChange={(val) => {
+                              if (!allowText(val, 'Đơn vị tính', 50)) return;
                               setFormUom(val);
                               setFormUnits((prev) =>
                                 prev.map((u) => (u.isBase ? { ...u, name: val } : u))
@@ -4624,7 +4723,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         type="file"
                         ref={fileInputRef}
                         onChange={handleFileInputChange}
-                        accept="image/png,image/jpeg,image/webp,image/gif,image/bmp"
+                        accept="image/png,image/jpeg,image/webp"
                         className="hidden"
                       />
 
@@ -4762,8 +4861,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             inputMode="numeric"
                             value={formatThousands(formCostPrice)}
                             onChange={(e) => {
+                              if (/[^0-9.]/.test(e.target.value)) return warn('Giá phải là số nguyên không âm.');
                               const result = guardUnitPriceKeystroke(e.target, Number(formCostPrice) || 0, MAX_UNIT_PRICE_DIGITS);
-                              if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
+                              if (!result) return warn('Giá tối đa ' + MAX_UNIT_PRICE.toLocaleString('vi-VN') + ' VNĐ.');
                               const raw = e.target.value.replace(/\D/g, '');
                               formCostPricePendingCaret.current = result.digitsBeforeCaret;
                               setFormCostPrice(raw === '' ? '' : result.numericValue);
@@ -4809,8 +4909,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             inputMode="numeric"
                             value={formatThousands(formStandardPrice)}
                             onChange={(e) => {
+                              if (/[^0-9.]/.test(e.target.value)) return warn('Giá phải là số nguyên không âm.');
                               const result = guardUnitPriceKeystroke(e.target, Number(formStandardPrice) || 0, MAX_UNIT_PRICE_DIGITS);
-                              if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
+                              if (!result) return warn('Giá tối đa ' + MAX_UNIT_PRICE.toLocaleString('vi-VN') + ' VNĐ.');
                               const raw = e.target.value.replace(/\D/g, '');
                               formStandardPricePendingCaret.current = result.digitsBeforeCaret;
                               setFormStandardPrice(raw === '' ? '' : result.numericValue);
@@ -4856,6 +4957,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           </label>
                           <div className="relative">
                             <GuardedNumberField
+                            onBlocked={warn}
                               value={formStockQuantity}
                               onChange={handleStockQuantityChange}
                               format={formatThousands}
@@ -4871,6 +4973,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Định mức tồn thấp nhất</label>
                           <GuardedNumberField
+                            onBlocked={warn}
                             value={formMinSafe}
                             onChange={setFormMinSafe}
                             format={formatThousands}
@@ -4884,8 +4987,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Định mức tồn cao nhất</label>
                           <GuardedNumberField
+                            onBlocked={warn}
                             value={formMaxSafe}
                             onChange={setFormMaxSafe}
+                            invalid={invalidRange}
                             format={formatThousands}
                             errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
                             onBlur={() => {
@@ -4894,6 +4999,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             placeholder="999,999,999"
                             className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
                           />
+                          {invalidRange && <p role="alert" className="mt-1 text-xs text-rose-600">{rangeError}</p>}
                         </div>
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Thời gian giao hàng (ngày)</label>
@@ -4965,7 +5071,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               createButtonText="Tạo mới"
                               onEditOption={(name) => setEditingTextValue({ field: 'locations', name })}
                               value={formLocation}
-                              onChange={setFormLocation}
+                              onChange={v => allowText(v, 'Vị trí', 100) && setFormLocation(v)}
                               options={locationsList}
                               placeholder="Chọn vị trí"
                               searchPlaceholder="Tìm kiếm vị trí..."
@@ -4977,23 +5083,20 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <div>
                             <label className="block font-semibold text-slate-700 mb-1">Trọng lượng</label>
                             <div className="flex items-center gap-2">
-                              <GuardedNumberField
+                              <input type="text" inputMode="decimal"
                                 value={formWeight}
-                                onChange={setFormWeight}
-                                format={formatThousands}
-                                errorMessage={`Trọng lượng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
-                                onBlur={() => {
-                                  if (formWeight === '') setFormWeight(0);
-                                }}
+                                onChange={e => enterDecimal(e.target.value, setFormWeight, weightFactors.get(formWeightUnit))}
                                 className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
                               />
                               <div className="w-24 shrink-0">
-                                <CustomCombobox
-                                  value={formWeightUnit}
-                                  onChange={setFormWeightUnit}
-                                  options={['g', 'kg', 'mg', 'tấn']}
-                                  placeholder="Đơn vị"
-                                />
+                                <select aria-label="Đơn vị trọng lượng" value={formWeightUnit}
+                                  onChange={e => {
+                                    if (Number(formWeight) * (weightFactors.get(e.target.value) ?? 1) > MAX_QUANTITY)
+                                      return warn('Trọng lượng sau quy đổi vượt giới hạn.');
+                                    setFormWeightUnit(e.target.value);
+                                  }} className="h-9 w-full rounded-lg border border-slate-200 px-2">
+                                  {Array.from(weightFactors.keys()).map(unit => <option key={unit}>{unit}</option>)}
+                                </select>
                               </div>
                             </div>
                           </div>
@@ -5002,28 +5105,33 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Kích thước</label>
                           <div className="flex items-center gap-2">
-                            <DecimalInput
-                              value={formWidth === '' ? null : Number(formWidth)}
-                              onChange={(v) => setFormWidth(v ?? '')}
+                            <input
+                              type="text" inputMode="decimal"
+                              value={formWidth}
+                              aria-invalid={invalidSize}
+                              style={invalidSize ? { borderColor: '#e11d48' } : undefined}
+                              onChange={e => enterDecimal(e.target.value, setFormWidth)}
                               placeholder="Rộng"
                               className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
                             />
                             <span className="text-slate-400 font-bold">×</span>
-                            <DecimalInput
-                              value={formLength === '' ? null : Number(formLength)}
-                              onChange={(v) => setFormLength(v ?? '')}
+                            <input
+                              type="text" inputMode="decimal"
+                              value={formLength}
+                              aria-invalid={invalidSize}
+                              style={invalidSize ? { borderColor: '#e11d48' } : undefined}
+                              onChange={e => enterDecimal(e.target.value, setFormLength)}
                               placeholder="Dài"
                               className="w-full h-9 px-3 rounded-lg border border-slate-200 text-xs font-mono focus:outline-none focus:border-blue-500"
                             />
                             <div className="w-24 shrink-0">
-                              <CustomCombobox
-                                value={formDimensionUnit}
-                                onChange={setFormDimensionUnit}
-                                options={['m', 'cm', 'mm', 'inch']}
-                                placeholder="Đơn vị"
-                              />
+                              <select aria-label="Đơn vị kích thước" value={formDimensionUnit} onChange={e => setFormDimensionUnit(e.target.value)}
+                                className="h-9 w-full rounded-lg border border-slate-200 px-2">
+                                {dimensionUnits.map(unit => <option key={unit}>{unit}</option>)}
+                              </select>
                             </div>
                           </div>
+                          {invalidSize && <p className="text-xs text-rose-600">Nhập đủ chiều rộng và chiều dài lớn hơn 0.</p>}
                         </div>
                       </div>
                     )}
@@ -5067,17 +5175,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
               {modalTab === 'desc' && (
                 <div className="space-y-3">
                   <label className="block font-semibold text-slate-700">Mô tả chi tiết sản phẩm / hướng dẫn sử dụng</label>
-                  <div>
-                    <textarea
-                      rows={6}
-                      value={formDescription}
-                      maxLength={NOTE_MAX_LENGTH}
-                      onChange={(e) => setFormDescription(e.target.value)}
-                      placeholder="Nhập thông tin xuất xứ, thành phần, công dụng, hạn sử dụng..."
-                      className="w-full p-3 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
-                    />
-                    <CharCounter value={formDescription} max={NOTE_MAX_LENGTH} />
-                  </div>
+                  <div className="text-right text-xs text-slate-500">{formDescription.length}/500 ký tự</div>
+                  <textarea
+                    rows={6}
+                    value={formDescription}
+                    onChange={(e) => allowText(e.target.value, 'Mô tả', 500) && setFormDescription(e.target.value)}
+                    placeholder="Nhập thông tin xuất xứ, thành phần, công dụng, hạn sử dụng..."
+                    className="w-full p-3 rounded-lg border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500"
+                  />
                 </div>
               )}
 
@@ -5128,8 +5233,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 inputMode="numeric"
                                 value={formatThousands(curQty)}
                                 onChange={(e) => {
-                                  const val = acceptDigits(e.target.value, curQty);
-                                  if (val === null) return; // vượt 10^12: giữ giá trị cũ
+                                  if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
+                                  const raw = e.target.value.replace(/\D/g, '');
+                                  if (Number(raw) > MAX_QUANTITY) return warn('Giá trị tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
+                                  const val = raw === '' ? 0 : Number(raw);
                                   const updated = {
                                     ...formWarehouseStocks,
                                     [fac.name]: val,
@@ -5271,6 +5378,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                       <button
                         type="button"
                         onClick={() => {
+                          if (u.isBase) return warn('Đơn vị cơ bản luôn có hệ số 1.');
                           // Sửa theo đúng đơn vị đang quy đổi (VD thùng đặt theo túi thì nhập số túi)
                           const ref = u.refUnitName ? tempUnits.find((x) => x.name === u.refUnitName) : undefined;
                           const label = ref ? ref.name : tempUnits.find((x) => x.isBase)?.name || 'đơn vị cơ bản';
@@ -5287,6 +5395,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           }
                           if (rate && Number(rate) > 0) {
                             const r = Number(rate);
+                            const effective = r * (ref?.conversionRate ?? 1);
+                            if (!Number.isFinite(effective) || effective === 1 || effective > MAX_QUANTITY || r > MAX_QUANTITY)
+                              return warn('Hệ số quy đổi phải khác 1 và trong giới hạn cho phép.');
                             const edited: GoodsUnitConversion = ref
                               ? { ...u, refRate: r, conversionRate: r * ref.conversionRate }
                               : { ...u, conversionRate: r, refUnitName: undefined, refRate: undefined };
@@ -5298,6 +5409,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   ? { ...x, conversionRate: x.refRate * edited.conversionRate }
                                   : x
                             );
+                            if (updated.some(x => !x.isBase && (x.conversionRate === 1 || x.conversionRate > MAX_QUANTITY)))
+                              return warn('Hệ số của đơn vị liên quan bằng 1 hoặc vượt giới hạn.');
                             setTempUnits(updated);
                             const gen = generateVariantMatrix(
                               updated,
@@ -5306,7 +5419,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               Number(formCostPrice) || 0,
                               Number(formStandardPrice) || 0,
                               Number(formStockQuantity) || 0,
-                              formCode || 'SP'
+                              formCode
                             );
                             setTempVariants(gen);
                           }
@@ -5333,7 +5446,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               Number(formCostPrice) || 0,
                               Number(formStandardPrice) || 0,
                               Number(formStockQuantity) || 0,
-                              formCode || 'SP'
+                              formCode
                             );
                             setTempVariants(gen);
                           }}
@@ -5369,6 +5482,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                       <CustomCombobox
                         value={newUnitName}
                         onChange={(v) => {
+                          if (!allowText(v, 'Đơn vị tính', 50)) return;
                           setNewUnitName(v);
                           setUnitFormError(null);
                         }}
@@ -5384,16 +5498,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         value={newUnitRate}
                         placeholder="SL"
                         onChange={(e) => {
-                          // Chỉ nhận số (tối đa 4 số lẻ, 10^12), bỏ số 0 thừa ở đầu ("010" → "10")
-                          guardDecimalInput(
-                            e.currentTarget,
-                            newUnitRate,
-                            (v) => {
-                              setNewUnitRate(v.replace(',', '.').replace(/^0+(?=\d)/, ''));
-                              setUnitFormError(null);
-                            },
-                            { decimals: 4 }
-                          );
+                          const v = e.target.value.replace(',', '.').replace(/^0+(?=\d)/, '');
+                          if (!/^\d*\.?\d*$/.test(v) || Number(v) > MAX_QUANTITY) return warn('Hệ số quy đổi phải là số dương trong giới hạn.');
+                          setNewUnitRate(v);
+                          setUnitFormError(null);
                         }}
                         className="w-16 h-9 px-2 rounded-lg border border-slate-200 bg-white font-mono text-center text-xs"
                       />
@@ -5470,6 +5578,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <CustomCombobox
                             value={attr.name}
                             onChange={(val) => {
+                              if (!allowText(val, 'Tên thuộc tính', 50)) return;
                               const updated = tempAttributes.map((x, i) => (i === aIdx ? { ...x, name: val } : x));
                               setTempAttributes(updated);
                             }}
@@ -5522,7 +5631,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             type="text"
                             value={attrDrafts[aIdx] ?? ''}
                             placeholder={attr.values.length === 0 ? 'Nhập giá trị thuộc tính và enter' : 'Thêm tiếp...'}
-                            onChange={(e) => setAttrDrafts((prev) => ({ ...prev, [aIdx]: e.target.value }))}
+                            onChange={(e) => {
+                              const value = e.target.value;
+                              if (value.split(',').some(v => v.trim().length > 100)) return warn('Giá trị thuộc tính tối đa 100 ký tự.');
+                              setAttrDrafts(prev => ({ ...prev, [aIdx]: value }));
+                            }}
                             onBlur={() => {
                               // Gõ xong mà chưa Enter vẫn ghi nhận giá trị
                               const text = attrDrafts[aIdx] ?? '';
@@ -5652,10 +5765,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             <td className="py-2 px-3 font-medium text-slate-700">{v.unitName}</td>
                             <td className="py-2 px-3 text-center font-mono text-slate-500">{v.conversionRate}</td>
                             <td className="py-2 px-3">
-                              <input
+                              <MasterCodeInput kind="product" disabled={isOwnRow && v.conversionRate === 1} original={editingItem?.variants?.find((row) => row.id === v.id)?.code}
                                 type="text"
                                 value={v.code}
-                                onChange={(e) => handleUpdateVariantRow(v.id, 'code', e.target.value)}
+                                onChange={(value) => handleUpdateVariantRow(v.id, 'code', value)}
                                 placeholder="Tự động"
                                 className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
                               />
@@ -5664,7 +5777,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <input
                                 type="text"
                                 value={v.barcode}
-                                onChange={(e) => handleUpdateVariantRow(v.id, 'barcode', e.target.value)}
+                                onChange={(e) => enterBarcode(e.target.value, value => handleUpdateVariantRow(v.id, 'barcode', value))}
                                 placeholder="Nhập mã vạch"
                                 className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
                               />
@@ -5683,8 +5796,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   inputMode="numeric"
                                   value={formatThousands(v.costPrice)}
                                   onChange={(e) => {
-                                    const next = acceptDigits(e.target.value, v.costPrice);
-                                    if (next !== null) handleUpdateVariantRow(v.id, 'costPrice', next);
+                                    if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
+                                    const raw = e.target.value.replace(/\D/g, '');
+                                    if (Number(raw) > MAX_QUANTITY) return warn('Giá trị tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
+                                    handleUpdateVariantRow(v.id, 'costPrice', raw === '' ? 0 : Number(raw));
                                   }}
                                   className="w-full h-8 px-2 rounded border border-slate-200 text-xs font-mono"
                                 />
@@ -5696,11 +5811,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                 inputMode="numeric"
                                 value={formatThousands(v.salePrice)}
                                 onChange={(e) => {
-                                  const next = acceptDigits(e.target.value, v.salePrice);
-                                  if (next === null) return; // vượt 10^12: giữ giá trị cũ
+                                  if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
+                                  const raw = e.target.value.replace(/\D/g, '');
+                                  if (Number(raw) > MAX_QUANTITY) return warn('Giá trị tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
                                   // Dòng đơn vị cơ bản của chính hàng = Giá bán của hàng: bấm Xong thì ô Giá bán đổi theo và
                                   // lưu luôn giá bán (bảng giá chung, màn Bán hàng cùng nhận giá mới); Bỏ qua thì giữ giá cũ
-                                  handleUpdateVariantRow(v.id, 'salePrice', next);
+                                  handleUpdateVariantRow(v.id, 'salePrice', raw === '' ? 0 : Number(raw));
                                 }}
                                 title={
                                   isOwnRow && v.conversionRate === 1
@@ -5725,8 +5841,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                     inputMode="numeric"
                                     value={formatThousands(v.stock)}
                                     onChange={(e) => {
-                                      const next = acceptDigits(e.target.value, v.stock);
-                                      if (next !== null) handleUpdateVariantRow(v.id, 'stock', next);
+                                      if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
+                                      const raw = e.target.value.replace(/\D/g, '');
+                                      if (Number(raw) > MAX_QUANTITY) return warn('Giá trị tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
+                                      handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));
                                     }}
                                     className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 text-xs font-mono"
                                   />

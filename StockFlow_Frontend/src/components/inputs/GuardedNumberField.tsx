@@ -17,6 +17,8 @@ export function GuardedNumberField({
   max = MAX_QUANTITY,
   maxDigits = MAX_QUANTITY_DIGITS,
   errorMessage,
+  onBlocked,
+  invalid,
   className = '',
   placeholder = '0',
   onBlur,
@@ -28,6 +30,8 @@ export function GuardedNumberField({
   max?: number;
   maxDigits?: string;
   errorMessage?: string;
+  onBlocked?: (message: string) => void;
+  invalid?: boolean;
   className?: string;
   placeholder?: string;
   onBlur?: () => void;
@@ -49,12 +53,15 @@ export function GuardedNumberField({
     <>
       <input
         ref={inputRef}
+        aria-invalid={invalid}
+        style={invalid ? { borderColor: '#e11d48' } : undefined}
         type="text"
         inputMode="numeric"
         value={format(value)}
         onChange={(e) => {
+          if (onBlocked && /[^0-9.]/.test(e.target.value)) return onBlocked('Chỉ nhập số nguyên không âm.');
           const result = guardNumericKeystroke(e.target, numeric, maxDigits, (v) => format(v));
-          if (!result) return; // vượt ngưỡng: DOM đã tự khôi phục, không đổi state
+          if (!result) return onBlocked?.(errorMessage ?? 'Giá trị vượt giới hạn.'); // vượt ngưỡng: DOM đã tự khôi phục, không đổi state
           pendingCaret.current = result.digitsBeforeCaret;
           onChange(e.target.value.replace(/\D/g, '') === '' ? '' : result.numericValue);
         }}

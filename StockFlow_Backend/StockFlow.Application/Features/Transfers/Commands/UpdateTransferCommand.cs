@@ -2,7 +2,6 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -20,16 +19,6 @@ public record UpdateTransferCommand(
     UpdateTransferRequest Request,
     int UserId
 ) : IRequest<Result<TransferDetailDto>>;
-
-public class UpdateTransferCommandValidator : AbstractValidator<UpdateTransferCommand>
-{
-    public UpdateTransferCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-        RuleForEach(x => x.Request.Items).ChildRules(i =>
-            i.RuleFor(l => l.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú dòng hàng"));
-    }
-}
 
 public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferCommand, Result<TransferDetailDto>>
 {
@@ -95,7 +84,10 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
         transfer.DestWarehouseId = req.DestWarehouseId;
         if (req.TransferDate.HasValue)
         {
-            transfer.TransferDate = DateTime.SpecifyKind(req.TransferDate.Value, DateTimeKind.Unspecified);
+            var transferDate = VietnamTime.From(req.TransferDate);
+            if (VietnamTime.IsFuture(transferDate))
+                return Result.Failure<TransferDetailDto>("Thời gian chuyển hàng không được ở tương lai.");
+            transfer.TransferDate = transferDate;
         }
         transfer.Notes = req.Notes?.Trim();
 

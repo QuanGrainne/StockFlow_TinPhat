@@ -28,10 +28,7 @@ public class ApproveProductionOrderCommandValidator : AbstractValidator<ApproveP
     {
         RuleFor(x => x.Request.WarehouseId).GreaterThan(0).WithMessage("Vui lòng chọn kho nhận thành phẩm.");
         RuleFor(x => x.Request.LotNumber).MaximumLength(50).WithMessage("Số lô tối đa 50 ký tự.");
-        // Ghi chú lưu kèm thẻ "[Vị trí: …]" nếu có chọn vị trí → kiểm cả chuỗi đã ghép theo cột varchar(500)
-        RuleFor(x => x.Request)
-            .Must(r => (FinishedGoodsRules.WithLocationTag(r.LocationName, r.Notes)?.Length ?? 0) <= TextLengthRules.Note)
-            .WithMessage($"Ghi chú tối đa {TextLengthRules.Note} ký tự (gồm cả vị trí lưu kho nếu có).");
+        RuleFor(x => x.Request.Notes).MaximumLength(400).WithMessage("Ghi chú tối đa 400 ký tự.");
         RuleFor(x => x.Request.LocationName).MaximumLength(90).WithMessage("Vị trí tối đa 90 ký tự.");
         RuleFor(x => x.Request.ReviewNote).MaximumLength(500).WithMessage("Ghi chú cảnh báo tối đa 500 ký tự.");
         RuleFor(x => x.Request.Lines).NotEmpty().WithMessage("Vui lòng nhập số lượng thực tế của thành phẩm.");
@@ -90,6 +87,9 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
             .Include(o => o.DtlProductionOrderItems)
             .FirstOrDefaultAsync(o => o.ProductionOrderId == command.ProductionOrderId, ct);
         if (order == null) return Result.Failure<ProductionOrderDetailDto>(ProductionMessages.OrderNotFound);
+        if (req.ProductionDate is { } date && (date > DateOnly.FromDateTime(VietnamTime.Now)
+            || (order.StartDate is { } start && date < DateOnly.FromDateTime(start))))
+            return Result.Failure<ProductionOrderDetailDto>("Ngày sản xuất phải từ ngày bắt đầu lệnh đến hôm nay.");
         if (!order.CanApproveCompletion())
             return Result.Failure<ProductionOrderDetailDto>(
                 "Chỉ duyệt hoàn thành lệnh đang sản xuất (đã xuất nguyên vật liệu).");

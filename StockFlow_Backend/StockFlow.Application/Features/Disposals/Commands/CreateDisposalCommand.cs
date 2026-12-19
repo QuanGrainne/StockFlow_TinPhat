@@ -20,7 +20,7 @@ public class SaveDisposalRequestValidator : AbstractValidator<SaveDisposalReques
     public SaveDisposalRequestValidator()
     {
         RuleFor(x => x.WarehouseId).GreaterThan(0).WithMessage("Vui lòng chọn kho xuất hủy.");
-        RuleFor(x => x.DisposalCode).MaximumLength(30).WithMessage("Mã phiếu xuất hủy tối đa 30 ký tự.");
+        RuleFor(x => x.DisposalCode).Must(c => c == null || c.Trim().Length <= DocumentCode.MaxLength).WithMessage("Mã phiếu xuất hủy tối đa 30 ký tự.");
         RuleFor(x => x.Status)
             .Must(s => s is DisposalStatus.Draft or DisposalStatus.Completed)
             .WithMessage("Trạng thái phiếu chỉ gồm Phiếu tạm (DRAFT) hoặc Hoàn thành (COMPLETED).");
@@ -89,7 +89,7 @@ public class CreateDisposalCommandHandler : IRequestHandler<CreateDisposalComman
         using var tx = await _context.BeginTransactionAsync(ct);
         try
         {
-            var code = await DisposalLogic.ResolveCodeAsync(_context, req.DisposalCode, null, ct);
+            var code = await DisposalLogic.ResolveCodeAsync(_context, req.DisposalCode, ct);
             if (!code.IsSuccess) return Result.Failure<DisposalDetailDto>(code.Error!);
 
             var disposal = new TrxInventoryDisposal

@@ -4,6 +4,9 @@
 // nhập SL đạt / SL lỗi từng mặt hàng → hệ thống tự sinh phiếu nhập Hoàn thành theo đơn giá, % giảm giá của phiếu đặt,
 // cộng tồn kho SL đạt (giá vốn BQ gia quyền), ghi công nợ NCC và cập nhật trạng thái phiếu đặt.
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { ArrowDownToLine, Loader2, X } from 'lucide-react';
@@ -25,12 +28,6 @@ const outlineBtnCls =
 const primaryBtnCls =
   'inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-[13px] font-semibold shadow-xs transition cursor-pointer disabled:opacity-60';
 
-/** Giờ hiện tại theo định dạng của ô datetime-local (giờ máy) */
-function nowLocalInput(): string {
-  const d = new Date();
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 interface Line {
   productId: number;
@@ -51,7 +48,7 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
   const [lines, setLines] = useState<Line[]>(() =>
     orderItems.map((i) => ({ productId: i.productId, accepted: Math.max(0, round2(i.orderedQty - i.receivedQty)), defect: 0 }))
   );
-  const [receivedAt, setReceivedAt] = useState(nowLocalInput);
+  const [receivedAt, setReceivedAt] = useState(() => vnMinute());
   const [paidAmount, setPaidAmount] = useState(0);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [notes, setNotes] = useState('');
@@ -77,6 +74,8 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
   const totalDefect = lines.reduce((s, l) => s + l.defect, 0);
 
   const submit = async () => {
+    const dateError = actualError(receivedAt, 'Thời gian nhập hàng', po.orderDate);
+    if (dateError) return message.warning(dateError);
     const active = lines.filter((l) => l.accepted > 0 || l.defect > 0);
     if (active.length === 0) {
       message.warning('Vui lòng nhập số lượng nhận của ít nhất 1 mặt hàng.');
@@ -109,7 +108,7 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
     setSaving(true);
     try {
       const updated = await purchaseOrderService.receivePurchaseOrder(po.poId, {
-        receivedDate: receivedAt ? new Date(receivedAt).toISOString() : undefined,
+        receivedDate: receivedAt ? vnIso(receivedAt) : undefined,
         paidAmount: Math.min(paidAmount, payable),
         paymentMethod,
         notes: notes.trim() || null,
@@ -197,13 +196,13 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
             <div className="space-y-3">
               <label className="block">
                 <span className="block text-[12px] font-semibold text-[#677484] mb-1">Thời gian nhập</span>
-                <input type="datetime-local" value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} className={`${inputCls} w-full`} />
+                <BusinessTimeInput label="Thời gian nhập hàng" earliest={po.orderDate} value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} className={`${inputCls} w-full`} />
               </label>
               <label className="block">
                 <span className="block text-[12px] font-semibold text-[#677484] mb-1">
                   Ghi chú {totalDefect > 0 && <span className="text-[#fb2c36]">* (bắt buộc khi có hàng lỗi)</span>}
                 </span>
-                <textarea
+                <LimitedText as="textarea"
                   rows={3}
                   maxLength={500}
                   value={notes}
@@ -215,16 +214,6 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                       : 'border-slate-300 focus:border-[#0070f4]'
                   }`}
                 />
-                <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px]">
-                  {notes.length >= 500 ? (
-                    <span className="text-amber-600 font-medium">Đã đạt giới hạn tối đa 500 ký tự.</span>
-                  ) : (
-                    <span />
-                  )}
-                  <span className={`tabular-nums shrink-0 ${notes.length >= 500 ? 'text-amber-600 font-medium' : 'text-[#677484]'}`}>
-                    {notes.length}/500
-                  </span>
-                </div>
               </label>
             </div>
 

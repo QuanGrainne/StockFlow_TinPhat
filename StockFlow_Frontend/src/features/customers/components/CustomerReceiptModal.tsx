@@ -4,6 +4,9 @@
 // Sửa được Thời gian, Phương thức thanh toán, Ghi chú; số tiền và hóa đơn được thu không đổi.
 // Thao tác: Hủy phiếu (hoàn lại nợ), Bỏ qua, In, Lưu. Phiếu đã hủy chỉ xem.
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { message } from 'antd';
 import { ExternalLink, Loader2, Trash2, X } from 'lucide-react';
@@ -20,10 +23,8 @@ const allocHref = (a: CustomerReceiptAllocation) =>
   isBookingAlloc(a)
     ? documentLinkHref('/sales-booking', { code: a.orderCode, id: a.orderId, date: toLinkDate(a.orderDate) })
     : invoiceLinkHref(a);
-import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
+import { formatDateTimeVN } from '@/lib/utils/date';
 import { formatMoneyDisplay } from '@/lib/utils/money';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 type PayMethod = 'CASH' | 'VIETQR';
 
@@ -94,7 +95,7 @@ export default function CustomerReceiptModal({ partnerId, code, onClose, onChang
         if (!alive) return;
         setResult({ key: `${partnerId}|${code}`, receipt, error: '' });
         setDraft({
-          dateTime: toLocalDatetimeInputString(receipt.transactionDate),
+          dateTime: vnMinute(receipt.transactionDate ?? new Date()),
           method: receipt.paymentMethod === 'CASH' ? 'CASH' : 'VIETQR',
           notes: receipt.description ?? '',
         });
@@ -118,18 +119,16 @@ export default function CustomerReceiptModal({ partnerId, code, onClose, onChang
   const cancelled = (r?.status || '').toUpperCase() === 'CANCELLED';
   const editable = !!r && !cancelled && !!draft;
   const allocated = r ? r.allocations.reduce((s, a) => s + a.amount, 0) : 0;
-  const nowLocal = toLocalDatetimeInputString(new Date());
+  const paymentMin = r?.allocations.filter((a) => a.orderDate).map((a) => vnMinute(a.orderDate!)).sort().pop();
 
   const handleSave = async () => {
     if (!r || !draft) return;
-    if (draft.dateTime && draft.dateTime > nowLocal) {
-      message.error('Thời gian phiếu thu không được ở tương lai.');
-      return;
-    }
+    const dateError = actualError(draft.dateTime, 'Thời gian phiếu thu', paymentMin);
+    if (dateError) return message.error(dateError);
     setBusy('save');
     try {
       await customerService.updateCustomerReceipt(partnerId, r.code, {
-        transactionDate: draft.dateTime ? new Date(draft.dateTime).toISOString() : undefined,
+        transactionDate: draft.dateTime ? vnIso(draft.dateTime) : undefined,
         paymentMethod: draft.method,
         notes: draft.notes.trim() || undefined,
       });
@@ -215,10 +214,8 @@ export default function CustomerReceiptModal({ partnerId, code, onClose, onChang
                 </div>
                 <div>
                   <label className={labelCls}>Thời gian</label>
-                  <input
-                    type="datetime-local"
+                  <BusinessTimeInput label="Thời gian phiếu thu" earliest={paymentMin}
                     value={draft.dateTime}
-                    max={nowLocal}
                     disabled={!editable}
                     onChange={(e) => setDraft({ ...draft, dateTime: e.target.value })}
                     className={fieldCls}
@@ -253,16 +250,14 @@ export default function CustomerReceiptModal({ partnerId, code, onClose, onChang
 
               <div>
                 <label className={labelCls}>Ghi chú</label>
-                <textarea
+                <LimitedText as="textarea"
                   rows={3}
                   value={draft.notes}
-                  maxLength={NOTE_MAX_LENGTH}
                   disabled={!editable}
                   onChange={(e) => setDraft({ ...draft, notes: e.target.value })}
                   placeholder="Ghi chú..."
                   className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none disabled:bg-slate-100"
                 />
-                <CharCounter value={draft.notes} max={NOTE_MAX_LENGTH} />
               </div>
 
               {r.allocations.length > 0 && (

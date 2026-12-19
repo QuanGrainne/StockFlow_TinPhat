@@ -176,15 +176,17 @@ public class UpdateStocktakeTests
         Assert.Equal("Bạn không có quyền kiểm kho tại Kho Tổng Gia Lâm.", r.Error);
     }
 
-    [Fact(DisplayName = "UpdateStocktake/UTCID13 – mã \"KK-EXIST\" đã dùng")]
+    [Theory(DisplayName = "UpdateStocktake/UTCID13 – không đổi mã phiếu đã lập")]
+    [InlineData("KK-EXIST")]
+    [InlineData("KK-NEW")]
     [Trait("Function", Function)][Trait("UTCID", "UpdateStocktake/UTCID13")][Trait("Type", "A")]
-    public async Task UTCID13_DuplicateCode_ReturnsError()
+    public async Task UTCID13_ChangedCode_ReturnsError(string proposed)
     {
         var (db, id) = Arrange();
         InventoryData.AddStocktake(db, StocktakeLogic.Balanced, 100, 100, code: "KK-EXIST");
-        var r = await Handler(db).Handle(new UpdateStocktakeCommand(id, Req("DRAFT", "KK-EXIST", (TestData.PTest, 105))), CancellationToken.None);
+        var r = await Handler(db).Handle(new UpdateStocktakeCommand(id, Req("DRAFT", proposed, (TestData.PTest, 105))), CancellationToken.None);
         Assert.False(r.IsSuccess);
-        Assert.Equal("Mã kiểm kho 'KK-EXIST' đã tồn tại.", r.Error);
+        Assert.Equal("Không được đổi mã phiếu đã lập.", r.Error);
     }
 
     [Fact(DisplayName = "UpdateStocktake/UTCID14 – danh sách hàng rỗng")]

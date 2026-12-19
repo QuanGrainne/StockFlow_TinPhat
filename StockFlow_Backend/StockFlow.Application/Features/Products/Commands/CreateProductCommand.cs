@@ -1,4 +1,3 @@
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -11,14 +10,6 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.Products.Commands;
 
 public record CreateProductCommand(CreateProductRequest Request) : IRequest<Result<ProductDto>>;
-
-public class CreateProductCommandValidator : AbstractValidator<CreateProductCommand>
-{
-    public CreateProductCommandValidator()
-    {
-        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.Note, "Mô tả hàng hóa");
-    }
-}
 
 public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand, Result<ProductDto>>
 {
@@ -40,56 +31,45 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
     {
         var req = command.Request;
 
-        string codeNormalized;
-        var rawCode = req.Code?.Trim();
-
-        if (string.IsNullOrWhiteSpace(rawCode) || rawCode.Equals("Tự động", StringComparison.OrdinalIgnoreCase) || rawCode.Equals("AUTO", StringComparison.OrdinalIgnoreCase))
+        string? variantsJson = req.VariantsJson;
+        if (string.IsNullOrEmpty(variantsJson) && (req.Variants != null || req.Units != null || req.Attributes != null || !string.IsNullOrWhiteSpace(req.Supplier)))
         {
-            var existingCodes = await _context.MstProducts
-                .Where(p => p.ProductCode != null && p.ProductCode.StartsWith("SP"))
-                .Select(p => p.ProductCode!)
-                .ToListAsync(cancellationToken);
-
-            int maxNum = 0;
-            foreach (var c in existingCodes)
+            variantsJson = System.Text.Json.JsonSerializer.Serialize(new
             {
-                var match = System.Text.RegularExpressions.Regex.Match(c, @"^SP(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (match.Success && int.TryParse(match.Groups[1].Value, out var n))
-                {
-                    if (n > maxNum) maxNum = n;
-                }
-            }
-
-            int nextNum = maxNum > 0 ? maxNum + 1 : 1;
-            codeNormalized = $"SP{nextNum:D6}";
-
-            while (await _context.MstProducts.AnyAsync(p => p.ProductCode == codeNormalized, cancellationToken))
-            {
-                nextNum++;
-                codeNormalized = $"SP{nextNum:D6}";
-            }
-        }
-        else
-        {
-            codeNormalized = rawCode.ToUpper();
-            var exists = await _context.MstProducts
-                .AnyAsync(p => p.ProductCode == codeNormalized, cancellationToken);
-
-            if (exists)
-            {
-                return Result.Failure<ProductDto>($"Mã hàng hóa '{req.Code}' đã tồn tại trong hệ thống.");
-            }
+                units = req.Units,
+                attributes = req.Attributes,
+                variants = req.Variants,
+                supplier = req.Supplier?.Trim()
+            });
         }
 
-        if (string.IsNullOrWhiteSpace(req.Name))
-        {
-            return Result.Failure<ProductDto>("Tên hàng hóa không được để trống.");
-        }
+        if (string.IsNullOrWhiteSpace(req.Name)) return Result.Failure<ProductDto>("Tên hàng hóa không được để trống.");
+        if (req.CategoryId is not > 0 && string.IsNullOrWhiteSpace(req.CategoryName))
+            return Result.Failure<ProductDto>("Vui lòng chọn nhóm hàng.");
+        if (req.BaseUnitId is not > 0 && string.IsNullOrWhiteSpace(req.Uom))
+            return Result.Failure<ProductDto>("Vui lòng nhập đơn vị tính cơ bản.");
+        var standardPrice = req.StandardPrice ?? (req.CostPrice is > 0 and <= MoneyValidationConstants.MaxUnitPrice ? Math.Round(req.CostPrice.Value * 1.35m, 0) : 0m);
+        var normalizedName = ProductFormValidation.NormalizeName(req.Name);
+        var formError = await ProductFormValidation.CheckAsync(_context, normalizedName, req.Type,
+            req.CategoryId, req.CategoryName, req.BaseUnitId, req.Uom, req.Brand, req.LocationName,
+            req.Description, req.Dimensions, req.LeadTimeDays, req.ImageUrl, cancellationToken);
+        if (formError != null) return Result.Failure<ProductDto>(formError);
+        var stocks = req.WarehouseStocks ?? new List<ProductWarehouseQuantity>();
+        var stockError = await ProductFormValidation.CheckStocksAsync(_context, _currentUserService, stocks, req.InitialStock, cancellationToken);
+        if (stockError != null) return Result.Failure<ProductDto>(stockError);
+
+        await using var transaction = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("product-catalog:codes", cancellationToken);
+        var codes = await ProductCodes.LoadAsync(_context, cancellationToken);
+        var resolved = codes.Resolve(req.Code, variantsJson);
+        if (resolved.Error != null) return Result.Failure<ProductDto>(resolved.Error);
+        var codeNormalized = resolved.Code;
+        variantsJson = resolved.Json;
+        if (codes.ValidateConfig(variantsJson, req.Barcode) is { } issue) return Result.Failure<ProductDto>(issue);
 
         var numericError = ProductNumericLimits.Validate(
-            req.CostPrice, req.StandardPrice, req.InitialStock,
-            req.MinSafeStock, req.MaxSafeStock, req.ReorderPoint, req.Weight)
-            ?? ProductNumericLimits.ValidateUnitsAndVariants(req.Units, req.Variants);
+            req.CostPrice, standardPrice, req.InitialStock,
+            req.MinSafeStock, req.MaxSafeStock ?? 999999999m, req.ReorderPoint, req.Weight);
         if (numericError != null)
         {
             return Result.Failure<ProductDto>(numericError);
@@ -155,24 +135,11 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
 
         // 3. Create Product
         var minSafeStock = req.MinSafeStock ?? req.ReorderPoint ?? 0m;
-        var standardPrice = req.StandardPrice ?? (req.CostPrice.HasValue && req.CostPrice.Value > 0 ? Math.Round(req.CostPrice.Value * 1.35m, 0) : 0m);
-
-        string? variantsJson = req.VariantsJson;
-        if (string.IsNullOrEmpty(variantsJson) && (req.Variants != null || req.Units != null || req.Attributes != null || !string.IsNullOrWhiteSpace(req.Supplier)))
-        {
-            variantsJson = System.Text.Json.JsonSerializer.Serialize(new
-            {
-                units = req.Units,
-                attributes = req.Attributes,
-                variants = req.Variants,
-                supplier = req.Supplier?.Trim()
-            });
-        }
 
         var product = new MstProduct
         {
             ProductCode = codeNormalized,
-            ProductName = req.Name.Trim(),
+            ProductName = normalizedName,
             CategoryId = categoryId,
             BaseUnitId = baseUnitId,
             ProductType = string.IsNullOrWhiteSpace(req.Type) ? "FINISHED" : req.Type.Trim().ToUpper(),
@@ -219,6 +186,8 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
                 }
             }
 
+            if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == warehouseId && w.IsActive != false, cancellationToken))
+                return Result.Failure<ProductDto>("Kho không tồn tại hoặc đã ngừng hoạt động.");
             // Kiểm tra phân quyền truy cập kho đối với tài khoản nhân sự
             if (_currentUserService.IsAuthenticated)
             {
@@ -240,6 +209,18 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
             await _context.TrxInventoryBalances.AddAsync(balance, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
             initialStockQty = req.InitialStock.Value;
+        }
+
+        if (stocks.Count > 0)
+        {
+            var handler = new AdjustProductStockHandler(_context, _currentUserService);
+            foreach (var stock in stocks.OrderBy(s => s.WarehouseId))
+            {
+                var adjustment = new AdjustProductStockRequest(stock.WarehouseId, stock.Quantity, "SET", "Tồn kho ban đầu");
+                var result = await handler.Handle(new AdjustProductStockCommand(product.ProductId, adjustment), cancellationToken);
+                if (!result.IsSuccess) return Result.Failure<ProductDto>(result.Error!);
+                initialStockQty += stock.Quantity;
+            }
         }
 
         // 5. Query loaded entity for DTO
@@ -282,6 +263,7 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
             LeadTimeDays: createdProduct.LeadTimeDays
         );
 
+        if (transaction != null) await transaction.CommitAsync(cancellationToken);
         return Result.Success(dto);
     }
 }

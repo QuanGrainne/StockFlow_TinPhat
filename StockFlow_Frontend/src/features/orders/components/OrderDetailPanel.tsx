@@ -8,6 +8,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
@@ -20,7 +21,6 @@ import { orderService } from '../services/orderService';
 import { exportInvoiceDetailToXLSX, formatDateTime, paymentMethodLabel, printInvoice, stripNoteTags, userNoteMaxLength } from '../utils/invoiceUtils';
 import { newPosId, queuePosTab, type PosLine } from '@/features/pos/utils/posTabs';
 import InvoicePreviewModal, { invoiceLinkHref } from './InvoicePreviewModal';
-import { CharCounter } from '@/components/inputs/CharCounter';
 
 const money = new Intl.NumberFormat('vi-VN');
 
@@ -428,18 +428,15 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
 
             {/* Ghi chú | Tổng kết */}
             <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-              <div className="md:col-span-7">
-                <textarea
-                  rows={4}
-                  value={notes}
-                  maxLength={notesMax}
-                  onChange={(e) => setNotes(e.target.value)}
-                  disabled={isCancelled}
-                  placeholder="Ghi chú..."
-                  className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9]"
-                />
-                <CharCounter value={notes} max={notesMax} />
-              </div>
+              <LimitedText as="textarea" wrapperClassName="md:col-span-7"
+                rows={4}
+                value={notes}
+                maxLength={notesMax}
+                onChange={(e) => setNotes(e.target.value)}
+                disabled={isCancelled}
+                placeholder="Ghi chú..."
+                className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9]"
+              />
               <dl className="space-y-2 md:col-span-5 text-[13px]">
                 <div className="flex justify-between">
                   <dt className="text-[#677484]">Tổng tiền hàng ({money.format(totalQty)})</dt>

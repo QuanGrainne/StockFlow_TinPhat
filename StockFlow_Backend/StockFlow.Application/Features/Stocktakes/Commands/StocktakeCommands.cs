@@ -1,4 +1,3 @@
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -20,22 +19,6 @@ public record CancelStocktakeCommand(int Id) : IRequest<Result<StocktakeDetailDt
 
 /// <summary>Gộp nhiều phiếu tạm cùng kho thành 1 phiếu tạm mới; các phiếu cũ chuyển sang Đã hủy.</summary>
 public record MergeStocktakesCommand(MergeStocktakesRequest Request) : IRequest<Result<StocktakeDetailDto>>;
-
-public class CreateStocktakeCommandValidator : AbstractValidator<CreateStocktakeCommand>
-{
-    public CreateStocktakeCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
-
-public class UpdateStocktakeCommandValidator : AbstractValidator<UpdateStocktakeCommand>
-{
-    public UpdateStocktakeCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
 
 public class StocktakeCommandHandler :
     IRequestHandler<CreateStocktakeCommand, Result<StocktakeDetailDto>>,
@@ -82,7 +65,11 @@ public class StocktakeCommandHandler :
         if (!await _currentUser.HasWarehouseAccessAsync(warehouseId, ct))
             return Result.Failure<StocktakeDetailDto>($"Bạn không có quyền kiểm kho tại {warehouse.WarehouseName}.");
 
-        var code = await StocktakeLogic.ResolveCodeAsync(_context, req.StocktakeCode ?? stocktake?.StocktakeCode, id, ct);
+        if (stocktake != null && DocumentCode.Changed(req.StocktakeCode, stocktake.StocktakeCode))
+            return Result.Failure<StocktakeDetailDto>("Không được đổi mã phiếu đã lập.");
+        var code = stocktake == null
+            ? await StocktakeLogic.ResolveCodeAsync(_context, req.StocktakeCode, ct)
+            : Result.Success(stocktake.StocktakeCode!);
         if (!code.IsSuccess)
             return Result.Failure<StocktakeDetailDto>(code.Error!);
 
@@ -204,7 +191,7 @@ public class StocktakeCommandHandler :
             .ToList();
 
         var codes = sources.OrderByDescending(s => s.StocktakeId).Select(s => s.StocktakeCode ?? $"KK{s.StocktakeId:D6}").ToList();
-        var code = await StocktakeLogic.ResolveCodeAsync(_context, null, null, ct);
+        var code = await StocktakeLogic.ResolveCodeAsync(_context, null, ct);
         if (!code.IsSuccess)
             return Result.Failure<StocktakeDetailDto>(code.Error!);
 

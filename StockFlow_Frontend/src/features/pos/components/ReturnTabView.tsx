@@ -6,6 +6,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { message } from 'antd';
@@ -18,8 +19,6 @@ import { posService } from '../services/posService';
 import type { PosCustomer } from '../types';
 import type { PayMethod, PosLine, PosTab } from '../utils/posTabs';
 import { acceptDigits, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 const fmt = (n: number) => formatMoneyDisplay(n || 0);
 const PAY_METHODS: { value: PayMethod; label: string }[] = [
@@ -271,16 +270,14 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
           )}
         </div>
 
-        <div className="shrink-0 bg-white border border-slate-200/80 rounded-xl px-4 h-12 flex items-center gap-2">
+        <div className="shrink-0 bg-white border border-slate-200/80 rounded-xl px-4 min-h-12 py-1 flex items-center gap-2">
           <Pencil size={16} className="text-[#677484]" />
-          <input
+          <LimitedText as="input" wrapperClassName="flex-1"
             value={tab.notes}
-            maxLength={NOTE_MAX_LENGTH}
             onChange={(e) => onChange({ notes: e.target.value })}
             placeholder="Lý do trả hàng / ghi chú"
-            className="flex-1 bg-transparent outline-none placeholder-[#677484]"
+            className="w-full bg-transparent outline-none placeholder-[#677484]"
           />
-          <CharCounter value={tab.notes} max={NOTE_MAX_LENGTH} compact />
         </div>
       </div>
 

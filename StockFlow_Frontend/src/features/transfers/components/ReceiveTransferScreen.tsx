@@ -3,15 +3,15 @@
 
 'use client';
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { TransferDetail } from '../types';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 import { transferService } from '../services/transferService';
 import {
-  toLocalDatetimeInputString,
   formatDateTimeVN,
-  getDefaultReceiveDate,
-  validateReceiveAfterTransfer,
 } from '../utils/dateUtils';
 import {
   ArrowLeft,
@@ -28,9 +28,7 @@ import {
   AlertTriangle,
   Loader2,
 } from 'lucide-react';
-import { CharCounter } from '@/components/inputs/CharCounter';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
-import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface Props {
   transfer: TransferDetail;
@@ -91,18 +89,10 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState<FilterTab>('ALL');
 
-  // Sidebar state: Thời gian nhận hàng (mặc định đảm bảo > thời gian chuyển hàng)
-  const [receiveDate, setReceiveDate] = useState(() => {
-    return getDefaultReceiveDate(transfer.transferDate);
-  });
-
-  // Tối thiểu thời gian nhận hàng phải sau thời gian chuyển hàng (ít nhất 1 phút)
-  const minReceiveDate = useMemo(() => {
-    if (!transfer.transferDate) return undefined;
-    const t = new Date(transfer.transferDate);
-    if (isNaN(t.getTime())) return undefined;
-    return toLocalDatetimeInputString(new Date(t.getTime() + 60 * 1000));
-  }, [transfer.transferDate]);
+  const [receiveDate, setReceiveDate] = useState(() => vnMinute());
+  const minReceiveDate = transfer.transferDate
+    ? vnMinute(new Date(Date.parse(vnIso(vnMinute(transfer.transferDate))) + 60000))
+    : undefined;
   // Ghi chú nhận: bản lưu tạm trên máy → ghi chú nhận đã lưu ở chi tiết phiếu (lúc đang chuyển) → trống
   const [receiveNotes, setReceiveNotes] = useState(
     () => loadReceiveDraft(transfer.id)?.receiveNotes ?? transfer.receiveNotes ?? ''
@@ -254,12 +244,8 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
   // Hành động: Bấm Nhận hàng (Hoàn tất nhập kho)
   /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
   const handleConfirmReceive = async (confirmed = false) => {
-    // Logic thời gian: Thời gian nhận hàng > Thời gian chuyển hàng
-    const dateCheck = validateReceiveAfterTransfer(transfer.transferDate, receiveDate);
-    if (!dateCheck.isValid) {
-      showToast(dateCheck.message || 'Thời gian nhận hàng phải sau thời gian chuyển hàng!', 'error');
-      return;
-    }
+    const dateError = actualError(receiveDate, 'Thời gian nhận hàng', minReceiveDate);
+    if (dateError) return showToast(dateError, 'error');
 
     // Số lượng nhận không được lớn hơn số lượng chuyển
     const overMsg = overReceivedMessage();
@@ -517,10 +503,9 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                             </div>
                           )}
                           <div className="flex items-center gap-1 text-[11px] text-[#677484] mt-0.5">
-                            <input
+                            <LimitedText as="input"
                               type="text"
                               value={itemNotes[it.productId] || ''}
-                              maxLength={NOTE_MAX_LENGTH}
                               onChange={(e) =>
                                 setItemNotes((prev) => ({
                                   ...prev,
@@ -595,10 +580,8 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
               </div>
 
               <div className="flex items-center gap-1 text-xs text-[#677484]">
-                <input
-                  type="datetime-local"
+                <BusinessTimeInput label="Thời gian nhận hàng" earliest={minReceiveDate}
                   value={receiveDate}
-                  min={minReceiveDate}
                   onChange={(e) => setReceiveDate(e.target.value)}
                   className="h-8 px-2 rounded-[8px] border border-slate-300 text-[11px] font-mono text-[#15171a] bg-white hover:border-[#0070f4] focus:border-[#0070f4] focus:outline-none cursor-pointer transition shadow-2xs"
                   title="Thời gian nhận hàng (phải sau thời gian chuyển hàng)"
@@ -659,10 +642,9 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                   </span>
                 )}
               </div>
-              <textarea
+              <LimitedText as="textarea"
                 rows={3}
                 value={receiveNotes}
-                maxLength={NOTE_MAX_LENGTH}
                 onChange={(e) => setReceiveNotes(e.target.value)}
                 placeholder={
                   hasShortage
@@ -675,7 +657,6 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                     : "border-slate-300 focus:border-[#0070f4]"
                 }`}
               />
-              <CharCounter value={receiveNotes} max={NOTE_MAX_LENGTH} />
             </div>
           </div>
 

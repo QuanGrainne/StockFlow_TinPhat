@@ -129,6 +129,7 @@ public record ProductUnitDto(
 
 public class CreateProductRequest
 {
+    public List<ProductWarehouseQuantity>? WarehouseStocks { get; set; }
     public string Code { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Type { get; set; } = "FINISHED";
@@ -164,6 +165,7 @@ public class CreateProductRequest
 
 public class UpdateProductRequest
 {
+    public List<ProductWarehouseQuantity>? WarehouseStocks { get; set; }
     public string? Code { get; set; }
     public string? Name { get; set; }
     public string? Type { get; set; }
@@ -250,6 +252,8 @@ public class ImportProductsResultDto
 }
 
 /// <summary>Yêu cầu nhập thêm (ADD) hoặc cân chỉnh (SET) tồn kho của 1 hàng hóa tại 1 kho.</summary>
+public record ProductWarehouseQuantity(int WarehouseId, decimal Quantity);
+
 public record AdjustProductStockRequest(int WarehouseId, decimal Quantity, string Mode = "ADD", string? Note = null);
 
 /// <summary>Kết quả điều chỉnh tồn kho tại 1 kho.</summary>

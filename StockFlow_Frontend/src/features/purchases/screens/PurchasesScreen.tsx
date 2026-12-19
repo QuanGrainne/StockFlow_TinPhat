@@ -1,5 +1,6 @@
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import {
   StarFilled,
   StarOutlined,
@@ -62,7 +63,6 @@ import { getDateRangeForPreset } from '@/lib/utils/date';
 import PurchaseCostingTable from '@/features/purchases/components/PurchaseCostingTable';
 import { acceptDigits, formatMoneyDisplay, MAX_PAYMENT_AMOUNT } from '@/lib/utils/money';
 import { NumberInput } from '@/components/inputs/NumberInput';
-import { CharCounter } from '@/components/inputs/CharCounter';
 import { CANCEL_REASON_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -1646,7 +1646,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
             </p>
             <div>
               <label className="block text-slate-700 font-medium mb-1">Lý do hủy (không bắt buộc)</label>
-              <input
+              <LimitedText as="input"
                 type="text"
                 placeholder="Ví dụ: Nhập nhầm mặt hàng, NCC hủy giao..."
                 value={cancelReason}
@@ -1654,7 +1654,6 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs outline-none focus:border-red-400"
               />
-              <CharCounter value={cancelReason} max={CANCEL_REASON_MAX_LENGTH} />
             </div>
             <p className="text-[11px] text-slate-500">
               Phiếu sau khi hủy sẽ chuyển sang trạng thái <strong>Đã hủy</strong> và không thể thay đổi thông tin.

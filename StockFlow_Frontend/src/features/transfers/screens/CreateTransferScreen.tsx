@@ -3,6 +3,11 @@
 
 'use client';
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
+import DocumentCodeInput from '@/components/DocumentCodeInput';
+import { documentCodeError } from '@/utils/documentCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
@@ -30,7 +35,6 @@ import { transferService } from '@/features/transfers/services/transferService';
 import { orderSettingsService } from '@/features/settings/services/orderSettingsService';
 import { ProductForTransfer, TransferItem } from '@/features/transfers/types';
 import * as XLSX from 'xlsx';
-import { toLocalDatetimeInputString } from '@/features/transfers/utils/dateUtils';
 import { productService, BackendProduct } from '@/features/products/services/productService';
 import { AddFromCategoryPopover } from '@/features/purchases';
 import { NumberInput } from '@/components/inputs/NumberInput';
@@ -38,12 +42,8 @@ import { ProductThumb } from '@/components/ProductThumb';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // Bố cục cột bảng hàng hóa (cùng kiểu màn Nhập hàng): Xóa | STT | Ảnh | Mã | Tên | ĐVT | Tồn kho | Tồn kho nhận | SL | Giá | Thành tiền
-/** Tiền tố mã khi sao chép phiếu (giống phiếu nhập / kiểm kho) — khi lưu hệ thống tự sinh mã mới */
-const COPY_CODE_PREFIX = 'Copy_';
 
 const TRANSFER_GRID ='36px 44px 48px 110px minmax(170px,1fr) 70px 90px 110px 150px 150px 180px';
 const TRANSFER_TABLE_MIN_WIDTH = 36 + 44 + 48 + 110 + 170 + 70 + 90 + 110 + 150 + 150 + 180 + 24;
@@ -151,7 +151,7 @@ export default function CreateTransferScreen() {
 
   // Form Header State
   const [transferCode, setTransferCode] = useState('');
-  const [transferDateTime, setTransferDateTime] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [transferDateTime, setTransferDateTime] = useState(() => vnMinute());
   // Kho chuyển đi = kho làm việc (đồng bộ ở effect bên dưới); 0 = chưa tải xong danh sách kho, không gán cứng kho mặc định
   const [sourceWarehouseId, setSourceWarehouseId] = useState<number>(0);
   const [destWarehouseId, setDestWarehouseId] = useState<number | ''>('');
@@ -224,7 +224,7 @@ export default function CreateTransferScreen() {
           setNotes(detail.notes || '');
           setStatus(detail.status as any);
           if (detail.transferDate) {
-            setTransferDateTime(toLocalDatetimeInputString(detail.transferDate));
+            setTransferDateTime(vnMinute(detail.transferDate));
           }
           if (detail.items && detail.items.length > 0) {
             setItems(
@@ -251,7 +251,6 @@ export default function CreateTransferScreen() {
   }, [editTransferId]);
 
   // Sao chép phiếu (?copy=<id>): tạo phiếu tạm mới từ phiếu cũ (VD phiếu nhập sai đã hủy).
-  // Kho gửi = Kho làm việc hiện tại; mã hiện "Copy_CK..." (khi lưu hệ thống tự sinh mã mới);
   // tồn kho 2 đầu + giá chuyển lấy lại theo thời điểm hiện tại.
   useEffect(() => {
     if (!copyTransferId || editTransferId) return;
@@ -262,7 +261,7 @@ export default function CreateTransferScreen() {
         if (!alive) return;
         const sourceId = activeWarehouse?.warehouseId ?? detail.sourceWarehouseId;
         const destId = detail.destWarehouseId !== sourceId ? detail.destWarehouseId : '';
-        setTransferCode(`${COPY_CODE_PREFIX}${detail.code}`);
+        setTransferCode('');
         setDestWarehouseId(destId);
         // Bỏ phần ghi chú phát sinh sau khi xuất ([Nhận hàng]: ..., [Lý do hủy]: ...)
         setNotes((detail.notes || '').split(/\s*\|?\s*\[(?:Nhận hàng|Lý do hủy)\]:/)[0].trim());
@@ -692,6 +691,13 @@ export default function CreateTransferScreen() {
 
   // Execute Save Action
   const executeSave = async (submitStatus: 'DRAFT' | 'IN_TRANSIT') => {
+    const dateError = actualError(transferDateTime, 'Thời gian chuyển hàng');
+    if (dateError) return showToast(dateError, 'error');
+    const codeError = editTransferId ? null : documentCodeError(transferCode, 'CK');
+    if (codeError) {
+      showToast(codeError, 'error');
+      return;
+    }
     if (!sourceWarehouseId) {
       showToast('Chưa xác định chi nhánh chuyển đi. Vui lòng chọn chi nhánh làm việc.', 'error');
       return;
@@ -699,16 +705,12 @@ export default function CreateTransferScreen() {
     setIsSubmitting(true);
     try {
       const payload = {
-        // Mã "Copy_..." chỉ để nhận biết phiếu sao chép → để trống cho hệ thống tự sinh mã mới
-        transferCode:
-          transferCode.trim() && !transferCode.trim().toLowerCase().startsWith(COPY_CODE_PREFIX.toLowerCase())
-            ? transferCode.trim()
-            : undefined,
+        transferCode: transferCode.trim().toUpperCase() || undefined,
         sourceWarehouseId: Number(sourceWarehouseId),
         destWarehouseId: Number(destWarehouseId),
         transferDate: transferDateTime
           ? (transferDateTime.length === 16 ? `${transferDateTime}:00` : transferDateTime)
-          : `${toLocalDatetimeInputString(new Date())}:00`,
+          : `${vnMinute()}:00`,
         notes: notes.trim() || undefined,
         status: submitStatus,
         // Quy về đơn vị cơ bản (dòng chọn đơn vị quy đổi: SL × hệ số, giá ÷ hệ số)
@@ -1159,10 +1161,9 @@ export default function CreateTransferScreen() {
                           {row.productName}
                         </div>
                         <label className="mt-1 flex items-center gap-1.5 text-[11px] italic text-[#677484] cursor-text">
-                          <input
+                          <LimitedText as="input" wrapperClassName="max-w-[160px]"
                             type="text"
                             value={row.notes || ''}
-                            maxLength={NOTE_MAX_LENGTH}
                             onChange={(e) => {
                               const val = e.target.value;
                               setItems((prev) =>
@@ -1170,7 +1171,7 @@ export default function CreateTransferScreen() {
                               );
                             }}
                             placeholder="Ghi chú..."
-                            className="min-w-0 max-w-[160px] bg-transparent italic text-[11px] text-[#15171a] placeholder-[#677484] focus:outline-none"
+                            className="w-full min-w-0 bg-transparent italic text-[11px] text-[#15171a] placeholder-[#677484] focus:outline-none"
                           />
                           <Pencil size={12} className="shrink-0" />
                         </label>
@@ -1282,8 +1283,7 @@ export default function CreateTransferScreen() {
                   <CircleUserRound size={16} className="text-[#15171a] shrink-0" />
                   <span className="truncate">{userDisplay}</span>
                 </div>
-                <input
-                  type="datetime-local"
+                <BusinessTimeInput label="Thời gian chuyển hàng"
                   value={transferDateTime}
                   onChange={(e) => setTransferDateTime(e.target.value)}
                   className="h-8 px-2 rounded-[8px] border border-slate-300 text-[12px] text-[#677484] bg-white hover:border-[#0070f4] focus:border-[#0070f4] focus:outline-none cursor-pointer transition"
@@ -1294,12 +1294,11 @@ export default function CreateTransferScreen() {
               {/* Mã chuyển hàng */}
               <div className="flex items-center justify-between gap-3">
                 <span>Mã chuyển hàng</span>
-                <input
-                  type="text"
+                <DocumentCodeInput
+                  prefix={'CK'}
                   value={transferCode}
-                  onChange={(e) => setTransferCode(e.target.value)}
-                  placeholder="Mã phiếu tự động"
-                  className="w-44 h-8 px-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] bg-white"
+                  onChange={setTransferCode}
+                  readOnly={Boolean(editTransferId)}
                 />
               </div>
 
@@ -1355,17 +1354,13 @@ export default function CreateTransferScreen() {
               </div>
 
               {/* Ghi chú */}
-              <div>
-                <textarea
-                  value={notes}
-                  maxLength={NOTE_MAX_LENGTH}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ghi chú"
-                  rows={3}
-                  className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
-                />
-                <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
-              </div>
+              <LimitedText as="textarea"
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Ghi chú"
+                rows={3}
+                className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
+              />
             </div>
 
             {/* Lưu tạm / Hoàn thành — cùng kiểu với màn Nhập hàng */}

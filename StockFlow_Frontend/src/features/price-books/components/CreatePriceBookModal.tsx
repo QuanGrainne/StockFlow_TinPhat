@@ -1,5 +1,6 @@
 'use client';
 
+import { vnIso, vnMinute } from '@/utils/businessTime';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { X, ChevronDown, ChevronUp, Info, Check, Trash2, Search } from 'lucide-react';
 import {
@@ -11,7 +12,6 @@ import {
 } from '../types';
 import { priceBookService } from '../services/priceBookService';
 import CustomerScopePicker from './CustomerScopePicker';
-import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 
 interface MultiSelectScopeInputProps<T extends string | number> {
@@ -167,13 +167,13 @@ export default function CreatePriceBookModal({
   const pb = editingPriceBook ?? null;
   const [priceBookName, setPriceBookName] = useState(() => pb?.priceBookName ?? '');
   const [effectiveFrom, setEffectiveFrom] = useState(() =>
-    pb ? (pb.effectiveFrom ? toLocalDatetimeInputString(pb.effectiveFrom) : '') : toLocalDatetimeInputString(new Date())
+    pb ? (pb.effectiveFrom ? vnMinute(pb.effectiveFrom) : '') : vnMinute()
   );
   const [effectiveTo, setEffectiveTo] = useState(() => {
-    if (pb) return pb.effectiveTo ? toLocalDatetimeInputString(pb.effectiveTo) : '';
+    if (pb) return pb.effectiveTo ? vnMinute(pb.effectiveTo) : '';
     const inOneYear = new Date();
     inOneYear.setFullYear(inOneYear.getFullYear() + 1);
-    return toLocalDatetimeInputString(inOneYear);
+    return vnMinute(inOneYear);
   });
   const [isActive, setIsActive] = useState(() => pb?.isActive ?? true);
 
@@ -286,7 +286,7 @@ export default function CreatePriceBookModal({
       setActiveTab('info');
       return;
     }
-    if (effectiveFrom && effectiveTo && new Date(effectiveFrom) > new Date(effectiveTo)) {
+    if (effectiveFrom && effectiveTo && effectiveFrom >= effectiveTo) {
       setErrorMsg('Ngày bắt đầu hiệu lực phải trước ngày kết thúc.');
       setActiveTab('info');
       return;
@@ -345,8 +345,8 @@ export default function CreatePriceBookModal({
       const hasFormula = Boolean(formulaBaseType);
       const payload: CreatePriceBookPayload = {
         priceBookName: priceBookName.trim(),
-        effectiveFrom: effectiveFrom ? new Date(effectiveFrom).toISOString() : null,
-        effectiveTo: effectiveTo ? new Date(effectiveTo).toISOString() : null,
+        effectiveFrom: effectiveFrom ? vnIso(effectiveFrom) : null,
+        effectiveTo: effectiveTo ? vnIso(effectiveTo) : null,
         isActive,
         formulaBaseType: hasFormula ? formulaBaseType : null,
         formulaBasePriceBookId: formulaBaseType === 'PRICE_BOOK' ? formulaBasePriceBookId : null,
@@ -472,6 +472,7 @@ export default function CreatePriceBookModal({
                       <div className="flex items-center gap-2">
                         <input
                           type="datetime-local"
+                          max={effectiveTo || undefined}
                           value={effectiveFrom}
                           onChange={e => setEffectiveFrom(e.target.value)}
                           className="h-8 rounded border border-slate-300 px-2.5 text-xs text-slate-700 outline-none focus:border-[#0071BA]"
@@ -479,11 +480,15 @@ export default function CreatePriceBookModal({
                         <span className="text-slate-400">đến</span>
                         <input
                           type="datetime-local"
+                          min={effectiveFrom || undefined}
                           value={effectiveTo}
                           onChange={e => setEffectiveTo(e.target.value)}
                           className="h-8 rounded border border-slate-300 px-2.5 text-xs text-slate-700 outline-none focus:border-[#0071BA]"
                         />
                       </div>
+                      {effectiveFrom && effectiveTo && effectiveFrom >= effectiveTo && (
+                        <p role="alert" className="text-xs text-red-600">Ngày bắt đầu hiệu lực phải trước ngày kết thúc.</p>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-4">
