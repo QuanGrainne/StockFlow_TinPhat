@@ -15,7 +15,9 @@ import { supplierService } from '../services/supplierService';
 import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
 import type { ApiClientError } from '@/lib/api/client';
 import SupplierProductsTab, { type SupplierProductRow } from './SupplierProductsTab';
-import { digitStringExceeds, digitsBeforeIndex, indexAfterNDigits, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
+import { acceptDigits, digitStringExceeds, digitsBeforeIndex, indexAfterNDigits, MAX_AGGREGATE_AMOUNT_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface SupplierFormModalProps {
   isOpen: boolean;
@@ -29,7 +31,6 @@ interface SupplierFormModalProps {
 type FormTab = 'general' | 'products';
 
 const MAX_DAYS = 365;
-const MAX_AMOUNT = 999_999_999_999;
 
 /** Nợ cần trả: phân cách hàng nghìn bằng dấu chấm (VD 100.000), thống nhất với toàn hệ thống (vi-VN) */
 const payableFormatter = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 });
@@ -123,8 +124,8 @@ export default function SupplierFormModal({
     const noPrice = productRows.filter((r) => r.quotedPrice <= 0);
     if (noPrice.length > 0)
       return { error: `Vui lòng nhập giá chào lớn hơn 0 cho: ${noPrice.map((r) => r.productCode).join(', ')}.`, tab: 'products' };
-    if (productRows.some((r) => r.quotedPrice > MAX_AMOUNT))
-      return { error: 'Giá chào vượt quá giới hạn 999.999.999.999 đ.', tab: 'products' };
+    if (productRows.some((r) => r.quotedPrice > MAX_UNIT_PRICE))
+      return { error: `Giá chào vượt quá giới hạn ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} đ.`, tab: 'products' };
     if (productRows.some((r) => r.leadTimeDays !== null && r.leadTimeDays > MAX_DAYS))
       return { error: `Số ngày giao hàng từ 0 đến ${MAX_DAYS} ngày.`, tab: 'products' };
     return null;
@@ -151,7 +152,7 @@ export default function SupplierFormModal({
       return;
     }
     if (isEditing && digitStringExceeds(Math.trunc(Math.abs(payableAmount)).toString(), MAX_AGGREGATE_AMOUNT_DIGITS)) {
-      setErrorMessage('Nợ đầu kỳ không được vượt quá 10^24 VNĐ.');
+      setErrorMessage('Nợ cần trả không được vượt quá 10^24 VNĐ.');
       return;
     }
 
@@ -168,7 +169,8 @@ export default function SupplierFormModal({
           phone: phone.trim() || undefined,
           email: email.trim() || undefined,
           address: address.trim() || undefined,
-          currentPayable: payableAmount >= 0 ? payableAmount : 0,
+          // Không đổi ô nợ thì không gửi → backend giữ nguyên, kể cả nợ âm (NCC đang nợ lại cửa hàng)
+          currentPayable: payableAmount === (supplier.currentPayable ?? 0) ? undefined : payableAmount,
           isActive,
           products: sendDetail ? buildProducts() : undefined,
         });
@@ -349,10 +351,12 @@ export default function SupplierFormModal({
                   id="supplier-address"
                   type="text"
                   value={address}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setAddress(e.target.value)}
                   placeholder="Số nhà, đường, quận/huyện, tỉnh/thành phố"
                   className={inputCls}
                 />
+                <CharCounter value={address} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
 
               {/* Chỉ khi cập nhật: nợ hiện tại + trạng thái (form tạo mới không nhập nợ đầu kỳ) */}
@@ -367,10 +371,13 @@ export default function SupplierFormModal({
                       inputMode="numeric"
                       value={formatPayable(payableAmount)}
                       onChange={(e) => {
-                        // Chỉ nhận chữ số; nhớ số chữ số trước con trỏ để đặt lại sau khi chèn dấu chấm
+                        // Chỉ nhận chữ số, tối đa 10^12; nhớ số chữ số trước con trỏ để đặt lại sau khi chèn dấu chấm
+                        const next = acceptDigits(e.target.value.split(',')[0], payableAmount);
+                        if (next === null) return;
                         const caret = e.target.selectionStart ?? e.target.value.length;
                         payableCaretDigits.current = digitsBeforeIndex(e.target.value, caret);
-                        setPayableAmount(Number(e.target.value.replace(/\D/g, '')) || 0);
+                        // Giữ dấu trừ đứng đầu: nợ âm = NCC đang nợ lại cửa hàng
+                        setPayableAmount(e.target.value.trim().startsWith('-') ? -next || 0 : next);
                       }}
                       className={`${inputCls} text-right font-mono font-bold`}
                     />

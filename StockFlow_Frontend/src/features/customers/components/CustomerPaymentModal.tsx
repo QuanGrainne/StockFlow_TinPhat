@@ -12,6 +12,8 @@ import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
 import { digitStringExceeds, formatMoneyDisplay, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { customerService } from '../services/customerService';
 import type { Customer, CustomerPaymentResult, CustomerRecentOrder } from '../types';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface CustomerPaymentModalProps {
   customer: Customer;
@@ -256,7 +258,7 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
               max={MAX_PAYMENT_AMOUNT}
               blockOnExceed
               maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
-              errorMessage="Số tiền thu không được vượt quá 10^24 VNĐ."
+              errorMessage={`Số tiền thu không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} VNĐ.`}
               className="w-full h-9"
             />
             <div className={`mt-1 text-right text-[12px] ${debtAfter < 0 ? 'text-[#fb2c36]' : 'text-[#677484]'}`}>
@@ -268,10 +270,12 @@ export default function CustomerPaymentModal({ customer, currentDebt, openOrders
             <label className={labelCls}>Ghi chú</label>
             <input
               value={notes}
+              maxLength={NOTE_MAX_LENGTH}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Nhập ghi chú"
               className={`${fieldCls} placeholder-[#677484]`}
             />
+            <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
           </div>
 
           {/* Phân bổ vào hóa đơn */}

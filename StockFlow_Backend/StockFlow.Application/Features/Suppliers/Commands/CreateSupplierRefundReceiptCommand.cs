@@ -1,8 +1,10 @@
 using System.Globalization;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Domain.Entities;
@@ -20,6 +22,14 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 /// </summary>
 public record CreateSupplierRefundReceiptCommand(int PartnerId, CreateSupplierRefundReceiptRequest Request)
     : IRequest<Result<SupplierRefundReceiptResultDto>>, IRetryOnConcurrencyConflict;
+
+public class CreateSupplierRefundReceiptCommandValidator : AbstractValidator<CreateSupplierRefundReceiptCommand>
+{
+    public CreateSupplierRefundReceiptCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
 
 public class CreateSupplierRefundReceiptCommandHandler
     : IRequestHandler<CreateSupplierRefundReceiptCommand, Result<SupplierRefundReceiptResultDto>>

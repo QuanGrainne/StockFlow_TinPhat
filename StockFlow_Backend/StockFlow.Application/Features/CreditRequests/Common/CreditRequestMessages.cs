@@ -1,3 +1,5 @@
+using StockFlow.Application.Features.Customers.Helpers;
+
 namespace StockFlow.Application.Features.CreditRequests.Common;
 
 /// <summary>
@@ -33,6 +35,10 @@ public static class CreditRequestMessages
 
     public static string RequestedLimitTooLow(decimal required) =>
         $"Hạn mức đề xuất phải từ {required:N0} đ trở lên (bằng dư nợ hiện tại + nợ mới dự kiến).";
+
+    /// <summary>Hạn mức là tổng công nợ nên dùng mốc 10^24 (CustomerCreditPolicy.MaxCreditLimit).</summary>
+    public static string LimitTooLarge(string label) =>
+        $"{label} không được vượt quá {CustomerCreditPolicy.MaxCreditLimit:N0} đ.";
 
     public const string NotFound = "Không tìm thấy yêu cầu duyệt tín dụng.";
     public const string UserUnknown = "Không xác định được người dùng đăng nhập.";

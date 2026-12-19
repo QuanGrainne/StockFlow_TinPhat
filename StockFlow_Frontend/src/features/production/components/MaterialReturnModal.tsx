@@ -10,7 +10,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
 import type { MaterialLeftover, ProductionOrderDetail } from '../types';
-import { fmtQty } from '../utils/productionFormat';
+import { fmtQty, guardQtyInput } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { planErrorText } from '../utils/productionPlanFormat';
 
@@ -151,7 +151,11 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
                     <input
                       inputMode="decimal"
                       value={qty[l.requirementId] ?? ''}
-                      onChange={(e) => setQty((cur) => ({ ...cur, [l.requirementId]: e.target.value }))}
+                      onChange={(e) =>
+                        guardQtyInput(e.currentTarget, qty[l.requirementId] ?? '', (v) =>
+                          setQty((cur) => ({ ...cur, [l.requirementId]: v }))
+                        )
+                      }
                       className={`${inputCls} h-7 text-right ${invalid ? '!border-[#fb2c36]' : ''}`}
                       title={`Tối đa ${fmtQty(l.leftoverQty)} ${l.unitName}`}
                     />

@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Stocktakes.DTOs;
 using StockFlow.Application.Features.Stocktakes.Helpers;
 using StockFlow.Domain.Entities;
@@ -18,6 +20,22 @@ public record CancelStocktakeCommand(int Id) : IRequest<Result<StocktakeDetailDt
 
 /// <summary>Gộp nhiều phiếu tạm cùng kho thành 1 phiếu tạm mới; các phiếu cũ chuyển sang Đã hủy.</summary>
 public record MergeStocktakesCommand(MergeStocktakesRequest Request) : IRequest<Result<StocktakeDetailDto>>;
+
+public class CreateStocktakeCommandValidator : AbstractValidator<CreateStocktakeCommand>
+{
+    public CreateStocktakeCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
+
+public class UpdateStocktakeCommandValidator : AbstractValidator<UpdateStocktakeCommand>
+{
+    public UpdateStocktakeCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
 
 public class StocktakeCommandHandler :
     IRequestHandler<CreateStocktakeCommand, Result<StocktakeDetailDto>>,
@@ -201,7 +219,7 @@ public class StocktakeCommandHandler :
                 ConductedBy = userId,
                 StocktakeDate = VietnamTime.Now,
                 Status = StocktakeLogic.Draft,
-                Notes = $"Gộp các phiếu kiểm kho {string.Join(", ", codes)}",
+                Notes = TextLengthRules.Truncate($"Gộp các phiếu kiểm kho {string.Join(", ", codes)}"),
             };
             _context.TrxStocktakes.Add(merged);
 

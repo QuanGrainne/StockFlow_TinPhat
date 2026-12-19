@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Products.DTOs;
 using StockFlow.Domain.Entities;
 
@@ -10,6 +12,14 @@ namespace StockFlow.Application.Features.Products.Commands;
 public record CreateCategoryRequest(string CategoryName, string? Description);
 
 public record CreateProductCategoryCommand(CreateCategoryRequest Request) : IRequest<Result<ProductCategoryDto>>;
+
+public class CreateProductCategoryCommandValidator : AbstractValidator<CreateProductCategoryCommand>
+{
+    public CreateProductCategoryCommandValidator()
+    {
+        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.ShortText, "Mô tả nhóm hàng");
+    }
+}
 
 public class CreateProductCategoryCommandHandler : IRequestHandler<CreateProductCategoryCommand, Result<ProductCategoryDto>>
 {
@@ -45,7 +55,7 @@ public class CreateProductCategoryCommandHandler : IRequestHandler<CreateProduct
         var cat = new MstProductCategory
         {
             CategoryName = name,
-            Description = command.Request.Description ?? $"Nhóm hàng {name}",
+            Description = command.Request.Description?.Trim() ?? $"Nhóm hàng {name}",
             IsActive = true
         };
 

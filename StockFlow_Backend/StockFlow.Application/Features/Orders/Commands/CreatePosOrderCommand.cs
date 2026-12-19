@@ -25,6 +25,12 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
 
     public CreatePosOrderCommandValidator()
     {
+        // Cột notes varchar(500) chứa cả thẻ [REQ:…] chống gửi trùng đơn → phần ghi chú phải chừa chỗ cho thẻ này
+        RuleFor(x => x.Request)
+            .Must(r => CreatePosOrderCommandHandler.ComposeNotes(r.Notes, r.ClientRequestId).Length <= TextLengthRules.Note)
+            .WithMessage(x => "Ghi chú đơn (gồm tên bảng giá và ghi chú từng dòng hàng) tối đa "
+                + $"{TextLengthRules.Note - CreatePosOrderCommandHandler.ComposeNotes(null, x.Request.ClientRequestId).Length - 1} ký tự.");
+
         // PartnerId = 0 (không chọn khách) → bán cho "Khách lẻ" (KH00000), xử lý trong handler
         RuleFor(x => x.Request.PartnerId)
             .GreaterThanOrEqualTo(0).WithMessage("Khách hàng không hợp lệ (CUS-001).");
@@ -83,6 +89,13 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
 
 public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderCommand, Result<PosOrderResultDto>>
 {
+    /// <summary>Ghi chú lưu vào đơn: ghi chú người dùng + thẻ [REQ:…] để nhận ra lần gửi trùng</summary>
+    public static string ComposeNotes(string? notes, string? clientRequestId)
+    {
+        var tag = string.IsNullOrWhiteSpace(clientRequestId) ? "" : $" [REQ:{clientRequestId}]";
+        return $"{notes?.Trim()}{tag}".Trim();
+    }
+
     private readonly IStockFlowDbContext _context;
     private readonly ITransactionCodeGenerator _codeGenerator;
     private readonly ICurrentUserService _currentUserService;
@@ -547,8 +560,7 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             ? "PAID"
             : (totalPaid >= finalTotal ? "PAID" : (totalPaid > 0 ? "PARTIAL" : "DEBT"));
 
-        string clientReqTag = !string.IsNullOrWhiteSpace(req.ClientRequestId) ? $" [REQ:{req.ClientRequestId}]" : "";
-        string finalNotes = $"{req.Notes ?? ""}{clientReqTag}".Trim();
+        string finalNotes = ComposeNotes(req.Notes, req.ClientRequestId);
 
         using var transaction = await _context.BeginTransactionAsync(cancellationToken);
 

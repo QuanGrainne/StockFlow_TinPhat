@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -19,6 +20,16 @@ public record CreateTransferCommand(
     CreateTransferRequest Request,
     int UserId
 ) : IRequest<Result<TransferDetailDto>>;
+
+public class CreateTransferCommandValidator : AbstractValidator<CreateTransferCommand>
+{
+    public CreateTransferCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+        RuleForEach(x => x.Request.Items).ChildRules(i =>
+            i.RuleFor(l => l.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú dòng hàng"));
+    }
+}
 
 public class CreateTransferCommandHandler : IRequestHandler<CreateTransferCommand, Result<TransferDetailDto>>
 {

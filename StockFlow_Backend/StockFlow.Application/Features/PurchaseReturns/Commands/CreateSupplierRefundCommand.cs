@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseReturns.DTOs;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Domain.Entities;
@@ -15,6 +17,14 @@ namespace StockFlow.Application.Features.PurchaseReturns.Commands;
 /// </summary>
 public record CreateSupplierRefundCommand(int PurchaseReturnId, CreateSupplierRefundRequest Request)
     : IRequest<Result<PurchaseReturnDetailDto>>, IRetryOnConcurrencyConflict;
+
+public class CreateSupplierRefundCommandValidator : AbstractValidator<CreateSupplierRefundCommand>
+{
+    public CreateSupplierRefundCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
 
 public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundCommand, Result<PurchaseReturnDetailDto>>
 {

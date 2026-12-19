@@ -33,7 +33,10 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import type { SaveStocktakePayload } from '@/features/stocktakes/types';
-import { digitStringExceeds, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
+import { formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface Row {
   productId: number;
@@ -360,47 +363,11 @@ export default function CreateStocktakeScreen() {
     }
   };
 
-  const updateActual = (productId: number, raw: string) => {
-    const clean = raw.replace(/[^\d.]/g, '');
+  const updateActual = (productId: number, qty: number | null) => {
     // Nhập theo đơn vị đang chọn → lưu theo đơn vị cơ bản (3 thùng × 100 = 300 bịch)
     setRows((prev) =>
-      prev.map((r) => (r.productId === productId ? { ...r, actualQty: clean === '' ? null : Number(clean) * (r.rate ?? 1) } : r))
+      prev.map((r) => (r.productId === productId ? { ...r, actualQty: qty === null ? null : qty * (r.rate ?? 1) } : r))
     );
-  };
-
-  /**
-   * Chặn NGAY khi gõ nếu phần nguyên của SL thực tế vượt mốc tối đa (999.999.999 — phần nguyên của
-   * MAX_QUANTITY). Không dùng chung `guardUnitPriceKeystroke` vì ô này CHO PHÉP phần thập phân
-   * (kiểm theo trọng lượng — xem `updateActual` giữ dấu chấm), còn `guardUnitPriceKeystroke` bỏ
-   * mọi ký tự không phải chữ số nên sẽ xoá mất dấu chấm đang gõ. Ở đây chỉ kiểm riêng phần nguyên
-   * trước dấu chấm; khi vượt, tự khôi phục input.value về giá trị cũ (số trơn, đúng định dạng hiện
-   * có `String(actualQty)`) + đặt lại con trỏ, trả về true để gọi viên bỏ qua onChange lần này.
-   */
-  const blockActualQtyOverMax = (
-    input: HTMLInputElement,
-    row: Row,
-    previousActualQty: number | null
-  ): boolean => {
-    const caret = input.selectionStart ?? input.value.length;
-    const cleaned = input.value.replace(/[^\d.]/g, '');
-    const dotIndex = cleaned.indexOf('.');
-    const intPart = dotIndex === -1 ? cleaned : cleaned.slice(0, dotIndex);
-    const normalizedInt = intPart.replace(/^0+(?=\d)/, '') || '0';
-
-    if (digitStringExceeds(normalizedInt, MAX_QUANTITY_DIGITS)) {
-      // Ô hiển thị theo đơn vị đang chọn → khôi phục cũng phải theo đơn vị đó
-      input.value = previousActualQty === null ? '' : String(inUnit(row, previousActualQty));
-      const revertCaret = Math.max(0, caret - 1);
-      requestAnimationFrame(() => {
-        try {
-          input.setSelectionRange(revertCaret, revertCaret);
-        } catch {
-          /* input có thể đã unmount */
-        }
-      });
-      return true;
-    }
-    return false;
   };
 
   const updateReason = (productId: number, value: string) => {
@@ -718,14 +685,10 @@ export default function CreateStocktakeScreen() {
                       </span>
                       <span className="text-right">{qtyFmt(inUnit(r, r.systemQty))}</span>
                       <span className="text-right">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={r.actualQty === null ? '' : String(inUnit(r, r.actualQty))}
-                          onChange={(e) => {
-                            if (blockActualQtyOverMax(e.target, r, r.actualQty)) return;
-                            updateActual(r.productId, e.target.value);
-                          }}
+                        <DecimalInput
+                          value={r.actualQty === null ? null : inUnit(r, r.actualQty)}
+                          onChange={(v) => updateActual(r.productId, v)}
+                          decimals={3}
                           placeholder="Nhập SL"
                           title={
                             r.actualQty !== null && r.actualQty > MAX_QUANTITY
@@ -857,13 +820,17 @@ export default function CreateStocktakeScreen() {
                 <span className={`font-bold ${totalDiffValue < 0 ? 'text-[#fb2c36]' : 'text-[#0070f4]'}`}>{money.format(totalDiffValue)}</span>
               </div>
 
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú"
-                rows={3}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none"
-              />
+              <div>
+                <textarea
+                  value={notes}
+                  maxLength={NOTE_MAX_LENGTH}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ghi chú"
+                  rows={3}
+                  className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none"
+                />
+                <CharCounter value={notes} max={NOTE_MAX_LENGTH} />
+              </div>
             </div>
 
             <div className="p-4 grid grid-cols-2 gap-3">

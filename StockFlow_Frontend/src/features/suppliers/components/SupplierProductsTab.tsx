@@ -7,7 +7,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Search, Star, Trash2 } from 'lucide-react';
 import { productService, type BackendProduct } from '@/features/products/services/productService';
 import { NumberInput } from '@/components/inputs/NumberInput';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS } from '@/lib/utils/money';
+import { acceptDigits, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS } from '@/lib/utils/money';
 
 /** Một dòng đang sửa trên form */
 export interface SupplierProductRow {
@@ -89,10 +89,9 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
 
   const remove = (productId: number) => onChange(rows.filter((r) => r.productId !== productId));
 
-  const toNullableInt = (value: string): number | null => {
-    const digits = value.replace(/\D/g, '');
-    return digits === '' ? null : Number(digits);
-  };
+  /** Chỉ nhận chữ số, ô trống = chưa khai báo; vượt ngưỡng thì giữ giá trị cũ */
+  const toNullableInt = (value: string, current: number | null, maxDigits: string): number | null =>
+    /\d/.test(value) ? (acceptDigits(value, current ?? 0, maxDigits) ?? current) : null;
 
   return (
     <div className="space-y-3">
@@ -201,7 +200,7 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
                       type="text"
                       inputMode="numeric"
                       value={r.minOrderQty ?? ''}
-                      onChange={(e) => update(r.productId, { minOrderQty: toNullableInt(e.target.value) })}
+                      onChange={(e) => update(r.productId, { minOrderQty: toNullableInt(e.target.value, r.minOrderQty, MAX_QUANTITY_DIGITS) })}
                       className={`${cellInputCls} text-right`}
                     />
                   </td>
@@ -210,7 +209,7 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
                       type="text"
                       inputMode="numeric"
                       value={r.leadTimeDays ?? ''}
-                      onChange={(e) => update(r.productId, { leadTimeDays: toNullableInt(e.target.value) })}
+                      onChange={(e) => update(r.productId, { leadTimeDays: toNullableInt(e.target.value, r.leadTimeDays, '999') })}
                       className={`${cellInputCls} text-right`}
                     />
                   </td>

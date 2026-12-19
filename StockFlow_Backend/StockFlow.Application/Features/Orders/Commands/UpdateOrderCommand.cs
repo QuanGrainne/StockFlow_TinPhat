@@ -6,6 +6,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Orders.DTOs;
 using StockFlow.Application.Features.Orders.Helpers;
 using StockFlow.Application.Features.Orders.Queries;
@@ -107,10 +108,21 @@ public class UpdateOrderCommandHandler : IRequestHandler<UpdateOrderCommand, Res
                 cleanUserNotes += $" {nbMatch.Value}";
             }
 
-            order.Notes = cleanUserNotes.Trim();
+            cleanUserNotes = cleanUserNotes.Trim();
+            if (cleanUserNotes.Length > TextLengthRules.Note)
+            {
+                // Phần dư là của thẻ bảng giá / người bán hệ thống giữ lại → báo đúng số ký tự người dùng còn được nhập
+                var tagLength = cleanUserNotes.Length - request.Dto.Notes.Trim().Length;
+                return Result<OrderDetailDto>.Failure($"Ghi chú tối đa {TextLengthRules.Note - tagLength} ký tự.");
+            }
+            order.Notes = cleanUserNotes;
         }
         else if (!string.IsNullOrWhiteSpace(request.Dto.SalesRepName))
         {
+            if (currentNotes.Length > TextLengthRules.Note)
+            {
+                return Result<OrderDetailDto>.Failure("Ghi chú của hóa đơn đã đầy, không ghi thêm được tên người bán. Vui lòng rút gọn ghi chú.");
+            }
             order.Notes = currentNotes;
         }
 

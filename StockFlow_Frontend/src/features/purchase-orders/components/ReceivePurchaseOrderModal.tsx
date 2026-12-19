@@ -7,6 +7,7 @@
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { ArrowDownToLine, Loader2, X } from 'lucide-react';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS, MAX_QUANTITY, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
 import { purchaseOrderService } from '../services/purchaseOrderService';
@@ -167,24 +168,16 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                       <td className="py-2 px-3 text-right font-mono">{qty(item.orderedQty)}</td>
                       <td className="py-2 px-3 text-right font-mono">{qty(item.receivedQty)}</td>
                       <td className="py-2 px-3 text-right">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
+                        <DecimalInput
                           value={line.accepted}
-                          onFocus={(e) => e.target.select()}
-                          onChange={(e) => setLine(item.productId, { accepted: Math.max(0, round2(Number(e.target.value) || 0)) })}
+                          onChange={(v) => setLine(item.productId, { accepted: v ?? 0 })}
                           className={qtyInputCls}
                         />
                       </td>
                       <td className="py-2 px-3 text-right">
-                        <input
-                          type="number"
-                          min={0}
-                          step="0.01"
+                        <DecimalInput
                           value={line.defect}
-                          onFocus={(e) => e.target.select()}
-                          onChange={(e) => setLine(item.productId, { defect: Math.max(0, round2(Number(e.target.value) || 0)) })}
+                          onChange={(v) => setLine(item.productId, { defect: v ?? 0 })}
                           className={`${qtyInputCls} ${line.defect > 0 ? '!border-[#fb2c36] text-[#fb2c36]' : ''}`}
                         />
                       </td>

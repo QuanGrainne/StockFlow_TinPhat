@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -10,6 +11,14 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.Products.Commands;
 
 public record CreateProductCommand(CreateProductRequest Request) : IRequest<Result<ProductDto>>;
+
+public class CreateProductCommandValidator : AbstractValidator<CreateProductCommand>
+{
+    public CreateProductCommandValidator()
+    {
+        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.Note, "Mô tả hàng hóa");
+    }
+}
 
 public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand, Result<ProductDto>>
 {
@@ -79,7 +88,8 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
 
         var numericError = ProductNumericLimits.Validate(
             req.CostPrice, req.StandardPrice, req.InitialStock,
-            req.MinSafeStock, req.MaxSafeStock, req.ReorderPoint, req.Weight);
+            req.MinSafeStock, req.MaxSafeStock, req.ReorderPoint, req.Weight)
+            ?? ProductNumericLimits.ValidateUnitsAndVariants(req.Units, req.Variants);
         if (numericError != null)
         {
             return Result.Failure<ProductDto>(numericError);

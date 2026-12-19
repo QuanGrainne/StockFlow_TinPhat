@@ -2,6 +2,8 @@
 // Tạo mới nhóm hàng nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
 import React from 'react';
 import { X, Tag, Check, RefreshCw } from 'lucide-react';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface QuickCreateCategoryModalProps {
   setIsQuickCategoryModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -84,10 +86,12 @@ export function QuickCreateCategoryModal({
                 <textarea
                   rows={2}
                   value={newCategoryDesc}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setNewCategoryDesc(e.target.value)}
                   placeholder="Mô tả tóm tắt về nhóm hàng này..."
                   className="w-full p-2.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-normal resize-none"
                 />
+                <CharCounter value={newCategoryDesc} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

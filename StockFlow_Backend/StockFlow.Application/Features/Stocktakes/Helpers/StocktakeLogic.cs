@@ -185,8 +185,7 @@ public static class StocktakeLogic
         }
     }
 
-    public static string AppendNote(string? notes, string text) =>
-        string.IsNullOrWhiteSpace(notes) ? text : $"{notes} | {text}";
+    public static string AppendNote(string? notes, string text) => TextLengthRules.AppendNote(notes, text);
 
     public static async Task<Dictionary<int, string>> UserNamesAsync(
         IStockFlowDbContext context, IEnumerable<int?> ids, CancellationToken ct)

@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import TimeRangeFilter from '@/components/filters/TimeRangeFilter';
 import WarehouseMultiSelect from '@/components/filters/WarehouseMultiSelect';
+import { digitStringExceeds, MAX_UNIT_PRICE_DIGITS } from '@/lib/utils/money';
 import { CustomerFilterState } from '../types';
 
 interface CustomerFilterSidebarProps {
@@ -95,7 +96,12 @@ function AmountInput({
         type="text"
         inputMode="numeric"
         value={draft}
-        onChange={(e) => setDraft(e.target.value)}
+        onChange={(e) => {
+          // Chỉ nhận chữ số, tối đa 10^12
+          const digits = e.target.value.replace(/\D/g, '');
+          if (digitStringExceeds(digits, MAX_UNIT_PRICE_DIGITS)) return;
+          setDraft(digits ? Number(digits).toLocaleString('vi-VN') : '');
+        }}
         onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && commit()}
         placeholder="Nhập giá trị"

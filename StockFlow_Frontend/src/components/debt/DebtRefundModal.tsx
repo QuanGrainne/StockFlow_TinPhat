@@ -12,7 +12,7 @@ import { Info, Loader2, X } from 'lucide-react';
 import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import type { DebtPartnerKind } from './DebtAdjustModal';
 import type { DebtRefundPayload, DebtRefundResult } from './types';
-import { formatMoneyDisplay } from '@/lib/utils/money';
+import { acceptDigits, formatMoneyDisplay, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 
 const TEXT: Record<DebtPartnerKind, { title: string; owed: string; after: string; amount: string; date: string; voucher: string; hint: string }> = {
   supplier: {
@@ -126,7 +126,7 @@ export default function DebtRefundModal({ kind, partnerName, owedAmount, create,
               inputMode="numeric"
               autoFocus
               value={amount ? amount.toLocaleString('vi-VN') : ''}
-              onChange={(e) => setAmount(Number(e.target.value.replace(/\D/g, '')) || 0)}
+              onChange={(e) => setAmount((cur) => acceptDigits(e.target.value, cur, MAX_PAYMENT_AMOUNT_DIGITS) ?? cur)}
               onFocus={(e) => e.target.select()}
               onKeyDown={(e) => e.key === 'Enter' && void submit()}
               className={`${inputCls} text-right ${tooMuch ? '!border-[#fb2c36]' : ''}`}

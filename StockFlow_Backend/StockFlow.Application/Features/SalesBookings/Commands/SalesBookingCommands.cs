@@ -31,6 +31,9 @@ public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBooki
 {
     public SaveSalesBookingCommandValidator()
     {
+        // POS gộp tên bảng giá, ghi chú đơn và ghi chú từng dòng vào một cột notes
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú đơn (gồm tên bảng giá và ghi chú từng dòng hàng)");
+
         RuleFor(x => x.Request.PartnerId).GreaterThan(0).WithMessage("Vui lòng chọn khách hàng đặt hàng.");
         RuleFor(x => x.Request.WarehouseId).GreaterThan(0).WithMessage("Vui lòng chọn chi nhánh xử lý đơn.");
         RuleFor(x => x.Request.Items).NotEmpty().WithMessage("Đơn đặt hàng phải có ít nhất 1 hàng hóa.");
@@ -42,7 +45,7 @@ public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBooki
                 .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
                 .WithMessage("Số lượng đặt vượt quá giới hạn 1.000.000.000.000.");
             i.RuleFor(l => l.OriginalPrice).GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm.")
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
+                .LessThanOrEqualTo(MoneyLimits.MaxUnitPrice).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
             i.RuleFor(l => l.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.");
         });
         // Tổng tiền lớn: báo rõ giới hạn thay vì lỗi 500 khi vượt cột tiền numeric(18,2)
@@ -54,6 +57,14 @@ public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBooki
             .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage($"Tiền khách trả trước vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
         RuleFor(x => x.Request.PaymentMethod)
             .Must(m => m is "CASH" or "VIETQR").WithMessage("Phương thức thanh toán chỉ gồm Tiền mặt hoặc Chuyển khoản.");
+    }
+}
+
+public class UpdateSalesBookingInfoCommandValidator : AbstractValidator<UpdateSalesBookingInfoCommand>
+{
+    public UpdateSalesBookingInfoCommandValidator()
+    {
+        RuleFor(x => x.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
     }
 }
 
@@ -393,7 +404,8 @@ public class SalesBookingCommandHandler :
                 PaidAmount = paid,
                 OutstandingAmount = 0,
                 PaymentStatus = paid <= 0 ? "UNPAID" : (paid >= subTotal - discount ? "PAID" : "PARTIAL"),
-                Notes = string.Join(" | ", sources.Select(o => o.Notes).Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } n ? n : null,
+                Notes = string.Join(" | ", sources.Select(o => o.Notes).Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } n
+                    ? TextLengthRules.Truncate(n) : null,
             };
             foreach (var i in items) merged.DtlOrderItems.Add(i);
             _context.TrxOrders.Add(merged);

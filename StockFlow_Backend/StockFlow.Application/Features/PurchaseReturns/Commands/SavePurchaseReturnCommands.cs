@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseReturns.DTOs;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Domain.Entities;
@@ -13,6 +15,22 @@ public record CreatePurchaseReturnCommand(SavePurchaseReturnRequest Request) : I
 
 /// <summary>Sửa phiếu trả hàng nhập đang ở trạng thái Phiếu tạm (có thể hoàn thành luôn).</summary>
 public record UpdatePurchaseReturnCommand(int Id, SavePurchaseReturnRequest Request) : IRequest<Result<PurchaseReturnDetailDto>>, IRetryOnConcurrencyConflict;
+
+public class CreatePurchaseReturnCommandValidator : AbstractValidator<CreatePurchaseReturnCommand>
+{
+    public CreatePurchaseReturnCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
+
+public class UpdatePurchaseReturnCommandValidator : AbstractValidator<UpdatePurchaseReturnCommand>
+{
+    public UpdatePurchaseReturnCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
 
 public class SavePurchaseReturnHandler :
     IRequestHandler<CreatePurchaseReturnCommand, Result<PurchaseReturnDetailDto>>,

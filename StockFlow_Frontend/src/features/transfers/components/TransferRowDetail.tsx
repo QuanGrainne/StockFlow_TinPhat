@@ -16,6 +16,8 @@ import { exportTransferToExcel, printTransferSlip } from '../utils/transferExpor
 import type { WarehouseFacility } from '@/features/admin/types';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { CANCEL_REASON_MAX_LENGTH, NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface Props {
   transferId: number;
@@ -338,24 +340,32 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
                 <span>Ghi chú chuyển: {detail.notes || <span className="text-[#677484]">Chưa có ghi chú</span>}</span>
               </div>
               {(hasReceived || detail.status === 'IN_TRANSIT') && (
-                <textarea
-                  rows={3}
-                  value={receiveNoteValue}
-                  onChange={(e) => setNoteEdits((prev) => ({ ...prev, receiveNotes: e.target.value }))}
-                  placeholder="Ghi chú nhận"
-                  className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
-                />
+                <div>
+                  <textarea
+                    rows={3}
+                    value={receiveNoteValue}
+                    maxLength={NOTE_MAX_LENGTH}
+                    onChange={(e) => setNoteEdits((prev) => ({ ...prev, receiveNotes: e.target.value }))}
+                    placeholder="Ghi chú nhận"
+                    className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
+                  />
+                  <CharCounter value={receiveNoteValue} max={NOTE_MAX_LENGTH} />
+                </div>
               )}
             </>
           ) : (
             <>
-              <textarea
-                rows={3}
-                value={transferNoteValue}
-                onChange={(e) => setNoteEdits((prev) => ({ ...prev, notes: e.target.value }))}
-                placeholder="Ghi chú chuyển"
-                className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
-              />
+              <div>
+                <textarea
+                  rows={3}
+                  value={transferNoteValue}
+                  maxLength={NOTE_MAX_LENGTH}
+                  onChange={(e) => setNoteEdits((prev) => ({ ...prev, notes: e.target.value }))}
+                  placeholder="Ghi chú chuyển"
+                  className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
+                />
+                <CharCounter value={transferNoteValue} max={NOTE_MAX_LENGTH} />
+              </div>
               {(hasReceived || !!detail.receiveNotes) && (
                 <div className="flex items-start gap-2 text-xs text-[#15171a]">
                   <NotebookPen size={14} className="text-[#677484] shrink-0 mt-0.5" />
@@ -500,10 +510,12 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
                 <textarea
                   rows={3}
                   value={cancelReason}
+                  maxLength={CANCEL_REASON_MAX_LENGTH}
                   onChange={(e) => setCancelReason(e.target.value)}
                   placeholder="Nhập lý do hủy (không bắt buộc)"
                   className="w-full p-2.5 rounded-[8px] border border-slate-300 text-xs focus:outline-none focus:border-[#0070f4] resize-none"
                 />
+                <CharCounter value={cancelReason} max={CANCEL_REASON_MAX_LENGTH} />
               </div>
             </div>
             <div className="px-5 py-3 border-t border-slate-100 flex justify-end gap-2">

@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Production.DTOs;
 using StockFlow.Application.Features.Production.Helpers;
 using StockFlow.Domain.Entities;
@@ -73,6 +74,9 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
                 if (line.NormPerUnit <= 0 || !ProductionHelper.HasMaxScale(line.NormPerUnit, BomRules.QuantityScale))
                     return Result.Failure<ProductionOrderDetailDto>(
                         $"Định mức phải lớn hơn 0 và có tối đa {BomRules.QuantityScale} chữ số thập phân.");
+                if (line.NormPerUnit > MoneyValidationConstants.MaxQuantity)
+                    return Result.Failure<ProductionOrderDetailDto>(
+                        $"Định mức không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
                 if (line.WastageRate < 0 || line.WastageRate > 100 || !ProductionHelper.HasMaxScale(line.WastageRate, BomRules.WastageScale))
                     return Result.Failure<ProductionOrderDetailDto>("Tỷ lệ hao hụt phải từ 0 đến 100%.");
             }
@@ -102,6 +106,8 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
                     ? oi.PlannedQuantity
                     : planned;
                 var required = ProductionPolicy.CalculateRequirement(itemPlanned, line.NormPerUnit, line.WastageRate);
+                if (required > MoneyValidationConstants.MaxQuantity)
+                    return Result.Failure<ProductionOrderDetailDto>(RequirementTooLarge(code));
                 if (required < issued)
                     return Result.Failure<ProductionOrderDetailDto>($"{ProductionMessages.RequirementBelowIssued} ({code})");
 
@@ -133,6 +139,8 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
                     return Result.Failure<ProductionOrderDetailDto>("Nguyên vật liệu không tồn tại hoặc đã ngừng kinh doanh.");
 
                 var required = ProductionPolicy.CalculateRequirement(itemPlanned, line.NormPerUnit, line.WastageRate);
+                if (required > MoneyValidationConstants.MaxQuantity)
+                    return Result.Failure<ProductionOrderDetailDto>(RequirementTooLarge(material.ProductCode));
                 var added = new TrxProductionMaterialRequirement
                 {
                     ProductionOrder = order,
@@ -163,6 +171,10 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
         var detail = await ProductionReader.OrderDetailAsync(_context, _currentUser, order.ProductionOrderId, null, ct);
         return Result.Success(detail!);
     }
+
+    /// <summary>Định mức × SL kế hoạch quá lớn: báo rõ nguyên vật liệu nào thay vì lỗi tràn cột required_qty.</summary>
+    private static string RequirementTooLarge(string? materialCode) =>
+        $"Số lượng cần của {materialCode} (định mức × số lượng kế hoạch) không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.";
 
     private static void MarkAdjusted(TrxProductionMaterialRequirement r, int userId, DateTime at, string reason)
     {

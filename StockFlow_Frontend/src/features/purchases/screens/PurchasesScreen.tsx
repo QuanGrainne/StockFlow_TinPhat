@@ -60,7 +60,10 @@ import { supplierService } from '@/features/suppliers/services/supplierService';
 import { Supplier } from '@/features/suppliers/types';
 import { getDateRangeForPreset } from '@/lib/utils/date';
 import PurchaseCostingTable from '@/features/purchases/components/PurchaseCostingTable';
-import { formatMoneyDisplay } from '@/lib/utils/money';
+import { acceptDigits, formatMoneyDisplay, MAX_PAYMENT_AMOUNT } from '@/lib/utils/money';
+import { NumberInput } from '@/components/inputs/NumberInput';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { CANCEL_REASON_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // PurchaseStatus, PurchaseFilterState: xem features/purchases/types/filterTypes.ts
@@ -1588,13 +1591,13 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Tiền trả nhà cung cấp (đ)</label>
-              <input
-                type="number"
-                min="0"
-                step="1000"
+              <NumberInput
                 value={completePaidAmount}
-                onChange={(e) => setCompletePaidAmount(Math.max(0, parseInt(e.target.value) || 0))}
-                className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs outline-none focus:border-blue-500 font-medium"
+                onChange={setCompletePaidAmount}
+                max={MAX_PAYMENT_AMOUNT}
+                blockOnExceed
+                errorMessage={`Tiền trả mỗi lần không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} đ`}
+                className="w-full font-medium"
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 Công nợ còn lại sau thanh toán: <strong>{currencyFormatter.format(Math.max(0, completingRecord.totalAmount - completePaidAmount))} đ</strong>
@@ -1647,9 +1650,11 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                 type="text"
                 placeholder="Ví dụ: Nhập nhầm mặt hàng, NCC hủy giao..."
                 value={cancelReason}
+                maxLength={CANCEL_REASON_MAX_LENGTH}
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs outline-none focus:border-red-400"
               />
+              <CharCounter value={cancelReason} max={CANCEL_REASON_MAX_LENGTH} />
             </div>
             <p className="text-[11px] text-slate-500">
               Phiếu sau khi hủy sẽ chuyển sang trạng thái <strong>Đã hủy</strong> và không thể thay đổi thông tin.
@@ -1723,11 +1728,14 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                       <td className="px-2 py-2">{currencyFormatter.format(item.lastPurchasePrice)}</td>
                       <td className="py-1.5 pl-2">
                         <input
-                          type="number"
-                          min="0"
-                          value={priceValues[item.id] ?? String(item.salePrice)}
+                          type="text"
+                          inputMode="numeric"
+                          value={currencyFormatter.format(Number(priceValues[item.id] ?? item.salePrice))}
                           onChange={(event) => {
-                            const value = event.target.value;
+                            // Chỉ nhận chữ số, tối đa 10^12 (mốc đơn giá chung)
+                            const price = acceptDigits(event.target.value, item.salePrice);
+                            if (price === null) return;
+                            const value = event.target.value === '' ? '' : String(price);
                             setPriceValues((current) => ({ ...current, [item.id]: value }));
                             setPriceSettingItems((current) =>
                               current.map((priceItem) =>

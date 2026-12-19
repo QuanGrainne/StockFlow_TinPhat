@@ -20,7 +20,8 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { disposalService } from '@/features/disposals/services/disposalService';
 import type { SaveDisposalPayload } from '@/features/disposals/types';
 import { formatCost } from '@/lib/utils/cost';
-import { digitStringExceeds, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
+import { formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 /** Trạng thái gửi khi lưu phiếu: Lưu tạm hoặc Hoàn thành */
 type SaveStatus = SaveDisposalPayload['status'];
@@ -267,32 +268,8 @@ export default function CreateDisposalScreen() {
     if (rows.length > 0) refreshRows(w.warehouseId, rows);
   };
 
-  const updateQuantity = (productId: number, raw: string) => {
-    const clean = raw.replace(/[^\d.]/g, '');
-    setRows((prev) => prev.map((r) => (r.productId === productId ? { ...r, quantity: clean === '' ? null : Number(clean) } : r)));
-  };
-
-  /**
-   * Chặn ngay ký tự khiến SL vượt mốc 10^12. Ô này cho nhập phần thập phân nên chỉ kiểm phần nguyên
-   * (trước dấu chấm) — không strip dấu chấm để người dùng đang gõ số lẻ không bị mất.
-   * Trả về true nếu đã chặn (gọi viên không cập nhật state).
-   */
-  const blockQuantityOverMax = (input: HTMLInputElement, previousQuantity: number | null): boolean => {
-    const caret = input.selectionStart ?? input.value.length;
-    const cleaned = input.value.replace(/[^\d.]/g, '');
-    const intPart = cleaned.split('.')[0].replace(/^0+(?=\d)/, '') || '0';
-    if (!digitStringExceeds(intPart, MAX_QUANTITY_DIGITS)) return false;
-
-    input.value = previousQuantity === null ? '' : String(previousQuantity);
-    const revertCaret = Math.max(0, caret - 1);
-    requestAnimationFrame(() => {
-      try {
-        input.setSelectionRange(revertCaret, revertCaret);
-      } catch {
-        /* input có thể đã unmount */
-      }
-    });
-    return true;
+  const updateQuantity = (productId: number, quantity: number | null) => {
+    setRows((prev) => prev.map((r) => (r.productId === productId ? { ...r, quantity } : r)));
   };
 
   const totalQty = rows.reduce((s, r) => s + (r.quantity ?? 0), 0);
@@ -551,14 +528,9 @@ export default function CreateDisposalScreen() {
                       <span className="text-[#0070f4]">{r.unit}</span>
                       <span className="text-right">{qtyFmt(r.stock)}</span>
                       <span className="text-right">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={r.quantity === null ? '' : String(r.quantity)}
-                          onChange={(e) => {
-                            if (blockQuantityOverMax(e.target, r.quantity)) return;
-                            updateQuantity(r.productId, e.target.value);
-                          }}
+                        <DecimalInput
+                          value={r.quantity}
+                          onChange={(v) => updateQuantity(r.productId, v)}
                           placeholder="Nhập SL"
                           title={over ? `Vượt tồn kho (${qtyFmt(r.stock)})` : undefined}
                           className={`w-24 h-7 px-2 text-right rounded-[6px] border focus:outline-none ${

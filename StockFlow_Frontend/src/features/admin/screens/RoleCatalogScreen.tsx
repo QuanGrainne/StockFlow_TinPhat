@@ -15,6 +15,11 @@ import {
 } from 'lucide-react';
 import { RoleDefinition } from '../types';
 import { adminService } from '../services/adminService';
+import { CharCounter } from '@/components/inputs/CharCounter';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
+
+/** Backend lưu thẻ "[CODE:mã] " đứng trước mô tả trong cùng cột 255 ký tự → phần nhập được ngắn hơn */
+const roleDescMax = (code: string) => SHORT_TEXT_MAX_LENGTH - `[CODE:${code.trim()}] `.length;
 
 interface RoleCatalogScreenProps {
   onNavigate: (screenId: string, roleCode?: string) => void;
@@ -325,10 +330,12 @@ export const RoleCatalogScreen: React.FC<RoleCatalogScreenProps> = ({ onNavigate
                 <textarea
                   rows={3}
                   value={newRoleDesc}
+                  maxLength={roleDescMax(newRoleCode)}
                   onChange={(e) => setNewRoleDesc(e.target.value)}
                   placeholder="Mô tả trách nhiệm và quyền hạn công việc của vai trò..."
                   className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 shadow-xs resize-none"
                 />
+                <CharCounter value={newRoleDesc} max={roleDescMax(newRoleCode)} />
               </div>
 
               {createError && (
@@ -413,10 +420,12 @@ export const RoleCatalogScreen: React.FC<RoleCatalogScreenProps> = ({ onNavigate
                 <textarea
                   rows={3}
                   value={editRoleDesc}
+                  maxLength={roleDescMax(editingRole.code)}
                   onChange={(e) => setEditRoleDesc(e.target.value)}
                   placeholder="Mô tả trách nhiệm và quyền hạn công việc của vai trò..."
                   className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 shadow-xs resize-none"
                 />
+                <CharCounter value={editRoleDesc} max={roleDescMax(editingRole.code)} />
               </div>
 
               <div className="pt-2 flex items-center justify-end gap-2.5">

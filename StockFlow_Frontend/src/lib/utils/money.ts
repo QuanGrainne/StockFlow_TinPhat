@@ -139,6 +139,17 @@ export function guardUnitPriceKeystroke(
  */
 export const guardNumericKeystroke = guardUnitPriceKeystroke;
 
+/**
+ * Bản gọn cho ô số nguyên có kiểm soát (controlled) không cần giữ con trỏ: bỏ mọi ký tự không phải chữ số rồi trả về
+ * số mới, hoặc null nếu vượt `maxDigits` — nơi gọi bỏ qua thì React tự trả ô về giá trị cũ.
+ * Giá trị đang có đã lớn hơn ngưỡng (dữ liệu cũ) thì vẫn cho giảm dần, không khoá cứng ô.
+ */
+export function acceptDigits(raw: string, previous: number, maxDigits: string = MAX_UNIT_PRICE_DIGITS): number | null {
+  const digits = raw.replace(/\D/g, '');
+  if (digitStringExceeds(digits, maxDigits) && digitStringExceeds(digits, moneyDigits(previous))) return null;
+  return Number(digits) || 0;
+}
+
 // ─── Hiển thị số tiền lớn dạng khoa học (1E+18 … 1E+24) ──────────────────────
 // Chỉ đổi CÁCH HIỂN THỊ, không đổi giá trị thật: giá trị gốc vẫn được giữ nguyên để tính toán
 // và gửi lên Backend. Phần hiển thị rút gọn còn 3 chữ số có nghĩa (vd 9,88E+24 — dấu phẩy là dấu

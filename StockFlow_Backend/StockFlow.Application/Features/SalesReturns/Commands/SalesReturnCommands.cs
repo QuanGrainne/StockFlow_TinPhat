@@ -33,6 +33,8 @@ public class CreateSalesReturnCommandValidator : AbstractValidator<CreateSalesRe
 {
     public CreateSalesReturnCommandValidator()
     {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+
         RuleFor(x => x.Request.InvoiceId).GreaterThanOrEqualTo(0).WithMessage("Hóa đơn trả hàng không hợp lệ.");
         // Trả nhanh (InvoiceId = 0): cần chi nhánh và mã hàng của từng dòng
         RuleFor(x => x.Request.WarehouseId).GreaterThan(0).When(x => x.Request.InvoiceId == 0)
@@ -59,6 +61,22 @@ public class CreateSalesReturnCommandValidator : AbstractValidator<CreateSalesRe
             i.RuleFor(l => l.ReturnPrice).GreaterThanOrEqualTo(0).WithMessage("Giá nhập lại không được âm.")
                 .MustBeValidUnitPrice();
         });
+    }
+}
+
+public class AddSalesReturnRefundCommandValidator : AbstractValidator<AddSalesReturnRefundCommand>
+{
+    public AddSalesReturnRefundCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
+    }
+}
+
+public class UpdateSalesReturnNotesCommandValidator : AbstractValidator<UpdateSalesReturnNotesCommand>
+{
+    public UpdateSalesReturnNotesCommandValidator()
+    {
+        RuleFor(x => x.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
     }
 }
 
