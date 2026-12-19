@@ -48,7 +48,7 @@ public class CreatePriceBookCommandValidator : AbstractValidator<CreatePriceBook
             .MaximumLength(255).WithMessage("Tên bảng giá không vượt quá 255 ký tự.");
 
         RuleFor(x => x)
-            .Must(x => !x.EffectiveFrom.HasValue || !x.EffectiveTo.HasValue || x.EffectiveFrom <= x.EffectiveTo)
+            .Must(x => !x.EffectiveFrom.HasValue || !x.EffectiveTo.HasValue || VietnamTime.From(x.EffectiveFrom) < VietnamTime.From(x.EffectiveTo))
             .WithMessage("Ngày bắt đầu hiệu lực phải trước ngày kết thúc.");
 
         PriceBookFormulaRules.Apply(this, x => x.FormulaBaseType, x => x.FormulaBasePriceBookId,

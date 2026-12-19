@@ -1,10 +1,8 @@
 using System.Globalization;
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
-using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.DTOs;
 using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Features.SalesReturns.Queries;
@@ -22,14 +20,6 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// </summary>
 public record CreateCustomerDebtRefundCommand(int PartnerId, CreateCustomerDebtRefundRequest Request)
     : IRequest<Result<CustomerDebtRefundResultDto>>, IRetryOnConcurrencyConflict;
-
-public class CreateCustomerDebtRefundCommandValidator : AbstractValidator<CreateCustomerDebtRefundCommand>
-{
-    public CreateCustomerDebtRefundCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
 
 public class CreateCustomerDebtRefundCommandHandler
     : IRequestHandler<CreateCustomerDebtRefundCommand, Result<CustomerDebtRefundResultDto>>
@@ -77,7 +67,7 @@ public class CreateCustomerDebtRefundCommandHandler
 
         var now = VietnamTime.Now;
         var date = req.RefundDate.HasValue ? VietnamTime.From(req.RefundDate) : now;
-        if (date > now.AddMinutes(1))
+        if (VietnamTime.IsFuture(date))
             return Result.Failure<CustomerDebtRefundResultDto>("Thời gian trả tiền không được ở tương lai.");
 
         await using var transaction = await _context.BeginTransactionAsync(ct);

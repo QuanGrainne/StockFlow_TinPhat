@@ -1,3 +1,4 @@
+import LimitedText from '@/components/LimitedText';
 // src/features/products/components/catalog/QuickCreateBrandModal.tsx
 // Tạo mới thương hiệu nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
 import React from 'react';
@@ -38,7 +39,7 @@ export function QuickCreateBrandModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tên thương hiệu <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
                   autoFocus
                   value={newBrandName}

@@ -1,9 +1,7 @@
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
-using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseReturns.DTOs;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Domain.Entities;
@@ -17,14 +15,6 @@ namespace StockFlow.Application.Features.PurchaseReturns.Commands;
 /// </summary>
 public record CreateSupplierRefundCommand(int PurchaseReturnId, CreateSupplierRefundRequest Request)
     : IRequest<Result<PurchaseReturnDetailDto>>, IRetryOnConcurrencyConflict;
-
-public class CreateSupplierRefundCommandValidator : AbstractValidator<CreateSupplierRefundCommand>
-{
-    public CreateSupplierRefundCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
 
 public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundCommand, Result<PurchaseReturnDetailDto>>
 {
@@ -51,6 +41,9 @@ public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundC
         if (!PurchaseReturnLogic.Is(ret.Status, PurchaseReturnLogic.Completed))
             return Result.Failure<PurchaseReturnDetailDto>("Chỉ thu tiền được cho phiếu trả hàng nhập đã hoàn thành.");
 
+        var paymentDate = VietnamTime.From(command.Request.PaymentDate);
+        if (VietnamTime.IsFuture(paymentDate) || VietnamTime.Before(paymentDate, ret.ReturnDate))
+            return Result.Failure<PurchaseReturnDetailDto>("Thời gian thu tiền phải từ lúc trả hàng đến hiện tại.");
         var amount = Math.Round(command.Request.Amount, 0, MidpointRounding.AwayFromZero);
         // Phần đã trừ vào công nợ phiếu nhập gốc thì NCC không còn phải trả tiền mặt cho mình nữa
         var remaining = await PurchaseReturnLogic.RemainingAsync(_context, ret, ct);
@@ -84,9 +77,7 @@ public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundC
                 PaymentMethod = method,
                 ReferenceType = PurchaseReturnLogic.ReferenceType,
                 ReferenceId = ret.PurchaseReturnId,
-                TransactionDate = command.Request.PaymentDate.HasValue
-                    ? VietnamTime.From(command.Request.PaymentDate)
-                    : VietnamTime.Now,
+                TransactionDate = paymentDate,
                 CreatedBy = _currentUser.UserId.Value,
                 Status = PurchaseReturnLogic.Completed,
                 Description = string.IsNullOrEmpty(note)

@@ -1,9 +1,8 @@
 // src/features/products/components/catalog/QuickCreateCategoryModal.tsx
 // Tạo mới nhóm hàng nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
+import LimitedText from '@/components/LimitedText';
 import React from 'react';
 import { X, Tag, Check, RefreshCw } from 'lucide-react';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface QuickCreateCategoryModalProps {
   setIsQuickCategoryModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -52,7 +51,7 @@ export function QuickCreateCategoryModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tên nhóm hàng <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
                   autoFocus
                   value={newCategoryName}
@@ -83,15 +82,13 @@ export function QuickCreateCategoryModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Ghi chú / Mô tả
                 </label>
-                <textarea
+                <LimitedText as="textarea" maxLength={255}
                   rows={2}
                   value={newCategoryDesc}
-                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setNewCategoryDesc(e.target.value)}
                   placeholder="Mô tả tóm tắt về nhóm hàng này..."
                   className="w-full p-2.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-normal resize-none"
                 />
-                <CharCounter value={newCategoryDesc} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">

@@ -57,7 +57,7 @@ public class GetCurrentUserQueryHandler : IRequestHandler<GetCurrentUserQuery, R
         var roleTitle = PermissionConstants.ToRoleDisplayName(primaryRoleName);
         var staffCode = (user.Username?.ToLower() == "admin" || user.UserId == 1)
             ? "NV-ADMIN"
-            : $"NV-NV{user.UserId:D3}";
+            : user.StaffCode ?? $"NV-NV{user.UserId:D3}";
         var avatar = !string.IsNullOrEmpty(user.Avatar)
             ? user.Avatar
             : (user.UserId == 1 ? "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80" : null);

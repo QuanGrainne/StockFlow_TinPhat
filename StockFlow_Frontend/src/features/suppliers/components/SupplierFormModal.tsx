@@ -7,6 +7,9 @@
 // Đã bỏ các mục hồ sơ (liên hệ & pháp lý, thanh toán, cung ứng) khỏi form: form không gửi `profile`
 // nên backend giữ nguyên dữ liệu hồ sơ cũ (nếu có).
 
+import LimitedText from '@/components/LimitedText';
+import MasterCodeInput from '@/components/MasterCodeInput';
+import { masterCodeError } from '@/utils/masterCode';
 import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { message } from 'antd';
 import { Building2, Loader2, X } from 'lucide-react';
@@ -16,7 +19,6 @@ import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
 import type { ApiClientError } from '@/lib/api/client';
 import SupplierProductsTab, { type SupplierProductRow } from './SupplierProductsTab';
 import { acceptDigits, digitStringExceeds, digitsBeforeIndex, indexAfterNDigits, MAX_AGGREGATE_AMOUNT_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
-import { CharCounter } from '@/components/inputs/CharCounter';
 import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface SupplierFormModalProps {
@@ -145,6 +147,8 @@ export default function SupplierFormModal({
     if (e) e.preventDefault();
     if (loading || detailState === 'loading') return;
 
+    const codeError = !isEditing && masterCodeError(code, 'supplier');
+    if (codeError) return setErrorMessage(codeError);
     const invalid = validate();
     if (invalid) {
       setErrorMessage(invalid.error);
@@ -291,11 +295,11 @@ export default function SupplierFormModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className={labelCls} htmlFor="supplier-code">Mã nhà cung cấp</label>
-                  <input
+                  <MasterCodeInput kind="supplier"
                     id="supplier-code"
                     type="text"
                     value={code}
-                    onChange={(e) => setCode(e.target.value)}
+                    onChange={setCode}
                     disabled={isEditing}
                     placeholder="Tự động"
                     className={`${inputCls} font-mono disabled:bg-[#f7f8f9] disabled:text-[#677484] disabled:cursor-not-allowed`}
@@ -347,7 +351,7 @@ export default function SupplierFormModal({
 
               <div>
                 <label className={labelCls} htmlFor="supplier-address">Địa chỉ</label>
-                <input
+                <LimitedText as="input"
                   id="supplier-address"
                   type="text"
                   value={address}
@@ -356,7 +360,6 @@ export default function SupplierFormModal({
                   placeholder="Số nhà, đường, quận/huyện, tỉnh/thành phố"
                   className={inputCls}
                 />
-                <CharCounter value={address} max={SHORT_TEXT_MAX_LENGTH} />
               </div>
 
               {/* Chỉ khi cập nhật: nợ hiện tại + trạng thái (form tạo mới không nhập nợ đầu kỳ) */}

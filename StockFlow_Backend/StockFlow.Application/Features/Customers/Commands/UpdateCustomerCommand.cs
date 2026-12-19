@@ -16,7 +16,6 @@ public class UpdateCustomerCommandValidator : AbstractValidator<UpdateCustomerCo
     public UpdateCustomerCommandValidator()
     {
         RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ");
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
         // Nợ được phép âm (công ty đang nợ lại khách)
         RuleFor(x => x.Request.CurrentDebt)
             .InclusiveBetween(-MoneyValidationConstants.MaxAggregateAmount, MoneyValidationConstants.MaxAggregateAmount)
@@ -64,6 +63,8 @@ public class UpdateCustomerCommandHandler : IRequestHandler<UpdateCustomerComman
         }
 
         var req = command.Request;
+        if (req.BirthDate?.Date > VietnamTime.Now.Date)
+            return Result.Failure<CustomerDto>("Ngày sinh không được sau hôm nay.");
 
         // VR-05b: sửa sang số điện thoại của khách khác cũng bị chặn (bỏ qua chính khách đang sửa)
         var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(

@@ -153,7 +153,7 @@ public class UpdateWarehouseAccessCommandHandler
         var dto = new WarehouseStaffAccessDto(
             Id: user.UserId.ToString(),
             UserId: user.UserId,
-            Code: $"NV-NV{user.UserId:D3}",
+            Code: user.StaffCode ?? $"NV-NV{user.UserId:D3}",
             Name: user.FullName ?? user.Username ?? "",
             Title: roleTitle,
             Email: user.Email ?? "",

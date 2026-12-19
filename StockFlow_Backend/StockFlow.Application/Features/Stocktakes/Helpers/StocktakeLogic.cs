@@ -35,15 +35,15 @@ public static class StocktakeLogic
 
     /// <summary>Mã phiếu: dùng mã người dùng nhập (không trùng) hoặc sinh KK000001 từ sequence (bỏ qua mã đã có).</summary>
     public static async Task<Result<string>> ResolveCodeAsync(
-        IStockFlowDbContext context, string? requested, int? excludeId, CancellationToken ct)
+        IStockFlowDbContext context, string? requested, CancellationToken ct)
     {
+        if (DocumentCode.Validate(requested, "KK", "Mã kiểm kho") is { } error)
+            return Result.Failure<string>(error);
         var code = requested?.Trim().ToUpperInvariant();
-        // Mã "Copy_KK..." (phiếu sao chép) không phải mã thật → tự sinh mã mới
-        if (code != null && code.StartsWith("COPY_", StringComparison.Ordinal)) code = null;
         if (!string.IsNullOrEmpty(code))
         {
             var exists = await context.TrxStocktakes.AnyAsync(
-                t => t.StocktakeCode == code && (!excludeId.HasValue || t.StocktakeId != excludeId.Value), ct);
+                t => t.StocktakeCode!.Trim().ToUpper() == code, ct);
             return exists
                 ? Result.Failure<string>($"Mã kiểm kho '{code}' đã tồn tại.")
                 : Result.Success(code);

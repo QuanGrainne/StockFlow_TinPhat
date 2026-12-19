@@ -248,14 +248,15 @@ public static class PurchaseReturnLogic
 
     /// <summary>Sinh mã THN000001... hoặc dùng mã người dùng nhập (kiểm tra trùng).</summary>
     public static async Task<Result<string>> ResolveCodeAsync(
-        IStockFlowDbContext context, string? requested, int? excludeReturnId, CancellationToken ct)
+        IStockFlowDbContext context, string? requested, CancellationToken ct)
     {
-        var code = requested?.Trim();
-        if (!string.IsNullOrEmpty(code) && !code.StartsWith("Copy_", StringComparison.OrdinalIgnoreCase))
+        if (DocumentCode.Validate(requested, "THN", "Mã phiếu trả hàng nhập") is { } error)
+            return Result.Failure<string>(error);
+        var code = requested?.Trim().ToUpperInvariant();
+        if (!string.IsNullOrEmpty(code))
         {
-            code = code.ToUpperInvariant();
             var exists = await context.TrxPurchaseReturns
-                .AnyAsync(r => r.ReturnCode == code && r.PurchaseReturnId != excludeReturnId, ct);
+                .AnyAsync(r => r.ReturnCode!.Trim().ToUpper() == code, ct);
             return exists
                 ? Result.Failure<string>($"Mã phiếu trả hàng nhập '{code}' đã tồn tại.")
                 : Result.Success(code);

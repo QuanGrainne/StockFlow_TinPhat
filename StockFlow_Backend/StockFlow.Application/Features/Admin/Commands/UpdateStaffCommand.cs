@@ -228,7 +228,7 @@ public class UpdateStaffCommandHandler : IRequestHandler<UpdateStaffCommand, Res
 
         var response = new StaffDto(
             Id: user.UserId.ToString(),
-            Code: $"NV-NV{user.UserId:D3}",
+            Code: user.StaffCode ?? $"NV-NV{user.UserId:D3}",
             Name: user.FullName ?? "",
             Title: string.IsNullOrWhiteSpace(req.Title) ? finalRoleTitle : req.Title,
             Email: user.Email ?? "",

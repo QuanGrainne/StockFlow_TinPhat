@@ -2,6 +2,7 @@
 
 // Hộp nhập lý do bắt buộc (đóng sớm lệnh sản xuất — UC-59 A58.1 bước 6, BR-38).
 
+import LimitedText from '@/components/LimitedText';
 import React, { useState } from 'react';
 import { ProductionDialog, btnPrimary, btnSecondary, labelCls } from './ProductionDialog';
 
@@ -51,7 +52,7 @@ export function ReasonDialog({ title, description, confirmText, busy, onCancel, 
       <label className={labelCls}>
         Lý do <span className="text-[#fb2c36]">*</span>
       </label>
-      <textarea
+      <LimitedText as="textarea"
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         maxLength={maxLength}

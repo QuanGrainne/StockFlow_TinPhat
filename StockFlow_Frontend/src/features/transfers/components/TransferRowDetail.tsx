@@ -5,6 +5,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
@@ -16,8 +17,6 @@ import { exportTransferToExcel, printTransferSlip } from '../utils/transferExpor
 import type { WarehouseFacility } from '@/features/admin/types';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { CANCEL_REASON_MAX_LENGTH, NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface Props {
   transferId: number;
@@ -108,6 +107,9 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
   }
 
   const isReceiveTab = tab === 'receive';
+  // Lý do hủy được nối vào ghi chú chuyển đã lưu.
+  const cancelPrefix = detail.notes?.trim() ? detail.notes + ' | [Lý do hủy]: ' : '[Lý do hủy]: ';
+  const cancelReasonLimit = Math.max(0, 500 - cancelPrefix.length);
   const hasReceived = detail.status === 'RECEIVED';
   const totalQty = detail.items.reduce((s, it) => s + (it.transferQuantity || 0), 0);
   const totalReceived = detail.items.reduce((s, it) => s + (it.receivedQuantity ?? 0), 0);
@@ -340,32 +342,24 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
                 <span>Ghi chú chuyển: {detail.notes || <span className="text-[#677484]">Chưa có ghi chú</span>}</span>
               </div>
               {(hasReceived || detail.status === 'IN_TRANSIT') && (
-                <div>
-                  <textarea
-                    rows={3}
-                    value={receiveNoteValue}
-                    maxLength={NOTE_MAX_LENGTH}
-                    onChange={(e) => setNoteEdits((prev) => ({ ...prev, receiveNotes: e.target.value }))}
-                    placeholder="Ghi chú nhận"
-                    className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
-                  />
-                  <CharCounter value={receiveNoteValue} max={NOTE_MAX_LENGTH} />
-                </div>
+                <LimitedText as="textarea"
+                  rows={3}
+                  value={receiveNoteValue}
+                  onChange={(e) => setNoteEdits((prev) => ({ ...prev, receiveNotes: e.target.value }))}
+                  placeholder="Ghi chú nhận"
+                  className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
+                />
               )}
             </>
           ) : (
             <>
-              <div>
-                <textarea
-                  rows={3}
-                  value={transferNoteValue}
-                  maxLength={NOTE_MAX_LENGTH}
-                  onChange={(e) => setNoteEdits((prev) => ({ ...prev, notes: e.target.value }))}
-                  placeholder="Ghi chú chuyển"
-                  className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
-                />
-                <CharCounter value={transferNoteValue} max={NOTE_MAX_LENGTH} />
-              </div>
+              <LimitedText as="textarea"
+                rows={3}
+                value={transferNoteValue}
+                onChange={(e) => setNoteEdits((prev) => ({ ...prev, notes: e.target.value }))}
+                placeholder="Ghi chú chuyển"
+                className="w-full p-2.5 text-xs border border-slate-300 rounded-[8px] bg-white focus:outline-none focus:border-[#0070f4] resize-none"
+              />
               {(hasReceived || !!detail.receiveNotes) && (
                 <div className="flex items-start gap-2 text-xs text-[#15171a]">
                   <NotebookPen size={14} className="text-[#677484] shrink-0 mt-0.5" />
@@ -507,15 +501,13 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
               </div>
               <div>
                 <label className="text-xs text-[#677484] block mb-1">Lý do hủy</label>
-                <textarea
+                <LimitedText as="textarea" maxLength={cancelReasonLimit}
                   rows={3}
                   value={cancelReason}
-                  maxLength={CANCEL_REASON_MAX_LENGTH}
                   onChange={(e) => setCancelReason(e.target.value)}
                   placeholder="Nhập lý do hủy (không bắt buộc)"
                   className="w-full p-2.5 rounded-[8px] border border-slate-300 text-xs focus:outline-none focus:border-[#0070f4] resize-none"
                 />
-                <CharCounter value={cancelReason} max={CANCEL_REASON_MAX_LENGTH} />
               </div>
             </div>
             <div className="px-5 py-3 border-t border-slate-100 flex justify-end gap-2">

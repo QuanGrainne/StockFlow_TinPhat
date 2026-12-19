@@ -1,8 +1,8 @@
 // src/features/products/components/catalog/QuickCreateLocationModal.tsx
 // Tạo mới vị trí kho nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
+import LimitedText from '@/components/LimitedText';
 import React from 'react';
 import { X, Check, MapPin } from 'lucide-react';
-import { LOCATION_NAME_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface QuickCreateLocationModalProps {
   setIsQuickLocationModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
@@ -39,11 +39,10 @@ export function QuickCreateLocationModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tên vị trí <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
                   autoFocus
                   value={newLocationName}
-                  maxLength={LOCATION_NAME_MAX_LENGTH}
                   onChange={(e) => setNewLocationName(e.target.value)}
                   placeholder="VD: Kệ A-01-T2, Khu Vực B, Dãy C..."
                   required

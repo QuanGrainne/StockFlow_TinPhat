@@ -2,12 +2,10 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
-using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Transfers.Helpers;
 using StockFlow.Domain.Entities;
 
@@ -15,20 +13,8 @@ namespace StockFlow.Application.Features.Transfers.Commands;
 
 public record CancelTransferCommand(int Id, string? Reason, int UserId) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
 
-public class CancelTransferCommandValidator : AbstractValidator<CancelTransferCommand>
-{
-    public CancelTransferCommandValidator()
-    {
-        // Chừa chỗ cho nhãn "[Lý do hủy]: " ghi kèm vào cột ghi chú varchar(500)
-        RuleFor(x => x.Reason).MustNotExceed(TextLengthRules.Note - CancelTransferCommandHandler.ReasonLabel.Length, "Lý do hủy");
-    }
-}
-
 public class CancelTransferCommandHandler : IRequestHandler<CancelTransferCommand, Result<bool>>
 {
-    /// <summary>Nhãn đứng trước lý do hủy trong ghi chú phiếu</summary>
-    public const string ReasonLabel = "[Lý do hủy]: ";
-
     private readonly IStockFlowDbContext _context;
     private readonly ICurrentUserService _currentUserService;
 
@@ -60,6 +46,15 @@ public class CancelTransferCommandHandler : IRequestHandler<CancelTransferComman
         if (!transfer.CanCancel())
         {
             return Result.Failure<bool>("Phiếu chuyển hàng này đã bị hủy trước đó.");
+        }
+
+        var notes = transfer.Notes;
+        if (!string.IsNullOrWhiteSpace(command.Reason))
+        {
+            var reason = $"[Lý do hủy]: {command.Reason.Trim()}";
+            notes = string.IsNullOrWhiteSpace(notes) ? reason : $"{notes} | {reason}";
+            if (notes.Length > 500)
+                return Result.Failure<bool>("Ghi chú chuyển và lý do hủy cộng lại vượt quá 500 ký tự.");
         }
 
         var isInTransit = transfer.IsInTransit();
@@ -102,11 +97,7 @@ public class CancelTransferCommandHandler : IRequestHandler<CancelTransferComman
         }
 
         transfer.MarkCancelled();
-        if (!string.IsNullOrWhiteSpace(command.Reason))
-        {
-            // Ghi chú cũ + lý do vượt 500 ký tự thì cắt bớt ghi chú cũ, giữ nguyên lý do hủy
-            transfer.Notes = TextLengthRules.AppendNote(transfer.Notes, $"{ReasonLabel}{command.Reason.Trim()}");
-        }
+        transfer.Notes = notes;
 
         await _context.SaveChangesAsync(cancellationToken);
         if (tx != null) await tx.CommitAsync(cancellationToken);

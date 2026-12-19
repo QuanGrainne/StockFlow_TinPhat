@@ -1,9 +1,7 @@
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
-using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.PurchaseReturns.DTOs;
 using StockFlow.Application.Features.PurchaseReturns.Helpers;
 using StockFlow.Domain.Entities;
@@ -15,22 +13,6 @@ public record CreatePurchaseReturnCommand(SavePurchaseReturnRequest Request) : I
 
 /// <summary>Sửa phiếu trả hàng nhập đang ở trạng thái Phiếu tạm (có thể hoàn thành luôn).</summary>
 public record UpdatePurchaseReturnCommand(int Id, SavePurchaseReturnRequest Request) : IRequest<Result<PurchaseReturnDetailDto>>, IRetryOnConcurrencyConflict;
-
-public class CreatePurchaseReturnCommandValidator : AbstractValidator<CreatePurchaseReturnCommand>
-{
-    public CreatePurchaseReturnCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
-
-public class UpdatePurchaseReturnCommandValidator : AbstractValidator<UpdatePurchaseReturnCommand>
-{
-    public UpdatePurchaseReturnCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
 
 public class SavePurchaseReturnHandler :
     IRequestHandler<CreatePurchaseReturnCommand, Result<PurchaseReturnDetailDto>>,
@@ -82,8 +64,15 @@ public class SavePurchaseReturnHandler :
         if (!prepared.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(prepared.Error!);
         var p = prepared.Value!;
+        var returnedAt = VietnamTime.From(req.ReturnDate);
+        if (VietnamTime.IsFuture(returnedAt) || VietnamTime.Before(returnedAt, p.Receipt?.ReceivedDate))
+            return Result.Failure<PurchaseReturnDetailDto>("Thời gian trả không được trước lúc nhập hàng hoặc sau hiện tại.");
 
-        var code = await PurchaseReturnLogic.ResolveCodeAsync(_context, req.ReturnCode ?? ret?.ReturnCode, id, ct);
+        if (ret != null && DocumentCode.Changed(req.ReturnCode, ret.ReturnCode))
+            return Result.Failure<PurchaseReturnDetailDto>("Không được đổi mã phiếu đã lập.");
+        var code = ret == null
+            ? await PurchaseReturnLogic.ResolveCodeAsync(_context, req.ReturnCode, ct)
+            : Result.Success(ret.ReturnCode!);
         if (!code.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(code.Error!);
 
@@ -106,7 +95,7 @@ public class SavePurchaseReturnHandler :
             ret.WarehouseId = p.WarehouseId;
             ret.PartnerId = p.Partner.PartnerId;
             // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
-            ret.ReturnDate = VietnamTime.From(req.ReturnDate);
+            ret.ReturnDate = returnedAt;
             ret.Status = p.Status;
             ret.ReturnType = p.ReturnType;
             ret.DiscountAmount = p.Discount;

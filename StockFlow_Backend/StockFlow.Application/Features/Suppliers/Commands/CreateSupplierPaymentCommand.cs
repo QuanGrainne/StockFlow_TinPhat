@@ -24,8 +24,6 @@ public class CreateSupplierPaymentCommandValidator : AbstractValidator<CreateSup
 {
     public CreateSupplierPaymentCommandValidator()
     {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-
         RuleFor(x => x.Request.Amount)
             .GreaterThan(0).WithMessage("Số tiền thanh toán phải lớn hơn 0.")
             .MustBeValidPaymentAmount();
@@ -57,6 +55,9 @@ public class CreateSupplierPaymentCommandHandler
         CancellationToken cancellationToken)
     {
         var req = command.Request;
+        var paymentDate = VietnamTime.From(req.PaymentDate);
+        if (VietnamTime.IsFuture(paymentDate))
+            return Result.Failure<SupplierPaymentResultDto>("Thời gian thanh toán không được ở tương lai.");
 
         if (!_currentUserService.UserId.HasValue)
         {
@@ -123,6 +124,8 @@ public class CreateSupplierPaymentCommandHandler
                         $"Phiếu nhập #{alloc.ReceiptId} không thuộc nhà cung cấp này hoặc chưa hoàn thành.");
                 }
 
+                if (VietnamTime.Before(paymentDate, receipt.ReceivedDate))
+                    return Result.Failure<SupplierPaymentResultDto>("Thời gian thanh toán không được trước lúc nhập hàng.");
                 var remaining = Math.Max(0,
                     SupplierDebtCalculator.ReceiptDebt(receipt, paidByReceipt)
                     - returnOffsets.OffsetByReceipt.GetValueOrDefault(receipt.GrId));
@@ -158,6 +161,8 @@ public class CreateSupplierPaymentCommandHandler
                 var idx = allocations.FindIndex(a => a.ReceiptId == receipt.GrId);
                 var room = remaining - (idx >= 0 ? allocations[idx].Amount : 0);
                 if (room <= 0) continue;
+                if (VietnamTime.Before(paymentDate, receipt.ReceivedDate))
+                    return Result.Failure<SupplierPaymentResultDto>("Không thể tự phân bổ thanh toán cho chứng từ lập sau thời gian thanh toán.");
                 var take = Math.Min(room, leftover);
                 if (idx >= 0) allocations[idx] = new { ReceiptId = receipt.GrId, Amount = allocations[idx].Amount + take };
                 else allocations.Add(new { ReceiptId = receipt.GrId, Amount = take });
@@ -171,7 +176,6 @@ public class CreateSupplierPaymentCommandHandler
         {
             var seq = await _context.GetNextSequenceValueAsync(VoucherSequence, cancellationToken);
             var voucherCode = $"{VoucherPrefix}{seq:D6}";
-            var paymentDate = VietnamTime.From(req.PaymentDate);
             var method = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "CASH" : req.PaymentMethod.Trim().ToUpperInvariant();
             var description = string.IsNullOrWhiteSpace(req.Notes)
                 ? $"Phiếu chi {voucherCode} thanh toán nợ nhà cung cấp {partner.PartnerName}"

@@ -1,9 +1,7 @@
-using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
-using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.DTOs;
 using StockFlow.Domain.Entities;
 
@@ -12,14 +10,6 @@ namespace StockFlow.Application.Features.Customers.Commands;
 /// <summary>Sửa phiếu thu: thời gian, phương thức thanh toán, ghi chú. Phiếu đã hủy không sửa được.</summary>
 public record UpdateCustomerReceiptCommand(int PartnerId, string Code, UpdateCustomerReceiptRequest Request)
     : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
-
-public class UpdateCustomerReceiptCommandValidator : AbstractValidator<UpdateCustomerReceiptCommand>
-{
-    public UpdateCustomerReceiptCommandValidator()
-    {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-    }
-}
 
 public class UpdateCustomerReceiptCommandHandler : IRequestHandler<UpdateCustomerReceiptCommand, Result<bool>>
 {
@@ -47,8 +37,14 @@ public class UpdateCustomerReceiptCommandHandler : IRequestHandler<UpdateCustome
         if (req.TransactionDate.HasValue)
         {
             var date = VietnamTime.From(req.TransactionDate);
-            if (date > VietnamTime.Now.AddMinutes(1))
+            if (VietnamTime.IsFuture(date))
                 return Result.Failure<bool>("Thời gian phiếu thu không được ở tương lai.");
+            var ids = lines.Where(t => t.ReferenceType == "SALES_ORDER" && t.ReferenceId.HasValue)
+                .Select(t => t.ReferenceId!.Value).ToList();
+            var latest = await _context.TrxOrders.Where(o => ids.Contains(o.OrderId))
+                .MaxAsync(o => o.OrderDate, cancellationToken);
+            if (VietnamTime.Before(date, latest))
+                return Result.Failure<bool>("Thời gian phiếu thu không được trước chứng từ được thanh toán.");
             foreach (var t in lines) t.TransactionDate = date;
         }
 

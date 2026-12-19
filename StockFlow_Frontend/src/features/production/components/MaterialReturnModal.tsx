@@ -4,6 +4,7 @@
 // Thừa = Đã xuất − Đã dùng (SL đã sản xuất đạt + lỗi × định mức) − Đã nhập lại; hệ thống điền sẵn, người dùng được giảm.
 // Lưu là chốt toàn bộ số thừa: phần không nhập lại (NVL hỏng / mất) ghi nhận hao hụt thực tế, bắt buộc lý do.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle, Loader2 } from 'lucide-react';
@@ -176,7 +177,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
           <label className={labelCls}>
             Lý do {lessThanLeftover ? <span className="text-[#fb2c36]">* (nhập lại ít hơn số thừa)</span> : '(không bắt buộc)'}
           </label>
-          <textarea
+          <LimitedText as="textarea"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={2}

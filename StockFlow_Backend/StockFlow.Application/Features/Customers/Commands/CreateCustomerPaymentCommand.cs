@@ -24,8 +24,6 @@ public class CreateCustomerPaymentCommandValidator : AbstractValidator<CreateCus
 {
     public CreateCustomerPaymentCommandValidator()
     {
-        RuleFor(x => x.Request.Notes).MustNotExceed(TextLengthRules.Note, "Ghi chú");
-
         RuleFor(x => x.Request.Amount)
             .GreaterThan(0).WithMessage("Số tiền thu phải lớn hơn 0.")
             .MustBeValidPaymentAmount();
@@ -59,6 +57,9 @@ public class CreateCustomerPaymentCommandHandler
         CancellationToken cancellationToken)
     {
         var req = command.Request;
+        var paymentDate = VietnamTime.From(req.PaymentDate);
+        if (VietnamTime.IsFuture(paymentDate))
+            return Result.Failure<CustomerPaymentResultDto>("Thời gian thanh toán không được ở tương lai.");
 
         if (!_currentUserService.UserId.HasValue)
         {
@@ -113,6 +114,8 @@ public class CreateCustomerPaymentCommandHandler
                     $"Hóa đơn #{alloc.OrderId} không thuộc khách hàng này hoặc chưa hoàn thành.");
             }
 
+            if (VietnamTime.Before(paymentDate, order.OrderDate))
+                return Result.Failure<CustomerPaymentResultDto>("Thời gian thanh toán không được trước lúc lập hóa đơn.");
             var remaining = InvoiceReturnOffset.Effective(order.OutstandingAmount, order.OrderId, returnOffsets);
             if (alloc.Amount > remaining)
             {
@@ -140,6 +143,8 @@ public class CreateCustomerPaymentCommandHandler
                 var already = allocations.Where(a => a.OrderId == open.OrderId).Sum(a => a.Amount);
                 var room = Math.Max(0, InvoiceReturnOffset.Effective(open.OutstandingAmount, open.OrderId, returnOffsets) - already);
                 if (room <= 0) continue;
+                if (VietnamTime.Before(paymentDate, open.OrderDate))
+                    return Result.Failure<CustomerPaymentResultDto>("Không thể tự phân bổ thanh toán cho chứng từ lập sau thời gian thanh toán.");
                 var take = Math.Min(room, leftover);
                 var idx = allocations.FindIndex(a => a.OrderId == open.OrderId);
                 if (idx >= 0) allocations[idx] = new { OrderId = open.OrderId, Amount = allocations[idx].Amount + take };
@@ -154,7 +159,6 @@ public class CreateCustomerPaymentCommandHandler
         using var transaction = await _context.BeginTransactionAsync(cancellationToken);
         try
         {
-            var paymentDate = VietnamTime.From(req.PaymentDate);
             var method = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "CASH" : req.PaymentMethod.Trim().ToUpperInvariant();
             var userNotes = string.IsNullOrWhiteSpace(req.Notes) ? null : req.Notes.Trim();
             var userId = _currentUserService.UserId.Value;

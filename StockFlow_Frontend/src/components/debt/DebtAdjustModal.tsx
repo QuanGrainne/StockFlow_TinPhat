@@ -9,10 +9,12 @@
 // - Mở phiếu (bấm mã DC... ở sổ công nợ): xem / sửa giá trị nợ sau phiếu, ngày, mô tả; Xóa phiếu.
 // Các lời gọi API do màn gọi truyền vào (customerService / supplierService).
 
+import LimitedText from '@/components/LimitedText';
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
 import React, { useEffect, useRef, useState } from 'react';
 import { message } from 'antd';
 import { Info, Loader2, X } from 'lucide-react';
-import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { acceptDigits, digitStringExceeds, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
 import type { DebtAdjustApi, DebtAdjustmentDetail, DebtAdjustPayload } from './types';
 
@@ -69,7 +71,7 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
   const [loaded, setLoaded] = useState<DebtAdjustmentDetail | null>(null);
   const [text, setText] = useState('');
   // Giờ mặc định lúc mở form (chỉ đến phút); không đổi thì khi lưu gửi trống để server lấy giờ thật (đến giây)
-  const [initialDate] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [initialDate] = useState(() => vnMinute());
   const [adjustDate, setAdjustDate] = useState(initialDate);
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
@@ -93,7 +95,7 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
         if (!alive) return;
         setLoaded(d);
         setText(toText(d.debtAfter));
-        setAdjustDate(toLocalDatetimeInputString(d.adjustDate ?? new Date()));
+        setAdjustDate(vnMinute(d.adjustDate ?? new Date()));
         setDescription(d.description ?? '');
       })
       .catch((err: unknown) => {
@@ -110,7 +112,7 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
   const value = parseSigned(text);
   /** Công nợ hiện tại thay đổi: tạo mới = giá trị − nợ hiện tại; sửa phiếu = giá trị mới − giá trị đang lưu của phiếu */
   const debtChange = value === null ? 0 : value - (isEdit ? (loaded?.debtAfter ?? 0) : currentDebt);
-  const dateChanged = isEdit && loaded && toLocalDatetimeInputString(loaded.adjustDate ?? new Date()) !== adjustDate;
+  const dateChanged = isEdit && loaded && vnMinute(loaded.adjustDate ?? new Date()) !== adjustDate;
   const descChanged = isEdit && loaded && (loaded.description ?? '') !== description.trim();
   const isOverMax =
     value !== null && digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_UNIT_PRICE_DIGITS);
@@ -130,17 +132,17 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
   };
 
   const submit = async () => {
+    const dateError = actualError(adjustDate, 'Thời gian điều chỉnh');
+    if (dateError) return message.warning(dateError);
     if (value === null) return message.warning('Nhập giá trị nợ điều chỉnh.');
     if (digitStringExceeds(Math.trunc(Math.abs(value)).toString(), MAX_UNIT_PRICE_DIGITS))
       return message.warning(LIMIT_MESSAGE);
     if (!isEdit && debtChange === 0) return message.warning(`Giá trị nợ điều chỉnh bằng ${t.current.toLowerCase()}.`);
-    if (adjustDate && new Date(adjustDate).getTime() > Date.now() + 60_000)
-      return message.warning('Không được điều chỉnh với thời gian trong tương lai.');
     const payload: DebtAdjustPayload = {
       newDebt: value,
       // Không đổi giờ → gửi trống: tạo mới lấy giờ thật lúc lưu, sửa phiếu giữ nguyên giờ cũ (đến giây) để sổ không đổi thứ tự
       adjustDate:
-        !adjustDate || (isEdit ? !dateChanged : adjustDate === initialDate) ? null : new Date(adjustDate).toISOString(),
+        !adjustDate || (isEdit ? !dateChanged : adjustDate === initialDate) ? null : vnIso(adjustDate),
       description: description.trim() || null,
     };
     setBusy(true);
@@ -242,11 +244,8 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
               </div>
 
               <label htmlFor="adjust-date" className="text-[#677484]">Ngày điều chỉnh</label>
-              <input
-                id="adjust-date"
-                type="datetime-local"
+              <BusinessTimeInput label="Thời gian điều chỉnh" id="adjust-date"
                 value={adjustDate}
-                max={toLocalDatetimeInputString(new Date())}
                 onChange={(e) => setAdjustDate(e.target.value)}
                 className={inputCls}
               />
@@ -259,10 +258,9 @@ export default function DebtAdjustModal({ kind, currentDebt, code, api, onClose,
               )}
 
               <label htmlFor="adjust-desc" className="text-[#677484]">Mô tả</label>
-              <input
+              <LimitedText as="input"
                 id="adjust-desc"
                 type="text"
-                maxLength={500}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 className={inputCls}

@@ -78,7 +78,7 @@ public class AdjustCustomerDebtCommandHandler : IRequestHandler<AdjustCustomerDe
 
         var now = VietnamTime.Now;
         var date = req.AdjustDate.HasValue ? VietnamTime.From(req.AdjustDate) : now;
-        if (date > now.AddMinutes(1))
+        if (VietnamTime.IsFuture(date))
             return Result.Failure<AdjustCustomerDebtResultDto>("Không được điều chỉnh công nợ với thời gian trong tương lai.");
 
         using var tx = await _context.BeginTransactionAsync(ct);

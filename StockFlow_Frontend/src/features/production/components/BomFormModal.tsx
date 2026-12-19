@@ -3,6 +3,9 @@
 // Thêm / sửa định mức sản phẩm (BOM; màn 3.2.2.7–3.2.2.8, UC-57 A51.6): chọn thành phẩm, phiên bản, ghi chú kỹ thuật,
 // các dòng NVL với định mức cho 1 đơn vị thành phẩm (đơn vị cơ sở của NVL) và tỷ lệ hao hụt %.
 
+import MasterCodeInput from '@/components/MasterCodeInput';
+import { masterCodeError } from '@/utils/masterCode';
+import LimitedText from '@/components/LimitedText';
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { Trash2 } from 'lucide-react';
@@ -11,8 +14,6 @@ import type { BomDetail, ProductionProductLookup } from '../types';
 import { errorText, fmtNorm, guardQtyInput, parseQty } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
-import { CharCounter } from '@/components/inputs/CharCounter';
-import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface BomFormModalProps {
   /** Sửa BOM / tạo phiên bản mới từ BOM có sẵn; null = tạo mới */
@@ -82,6 +83,8 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
   }
 
   async function submit() {
+    const codeError = masterCodeError(bomCode, 'bom', isEdit ? source?.summary.bomCode : undefined);
+    if (codeError) return message.error(codeError);
     if (!product) {
       message.error('Vui lòng chọn thành phẩm.');
       return;
@@ -166,7 +169,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
         </div>
         <div>
           <label className={labelCls}>Mã định mức</label>
-          <input value={bomCode} onChange={(e) => setBomCode(e.target.value)} maxLength={100} placeholder="Tự sinh nếu để trống" className={inputCls} />
+          <MasterCodeInput kind="bom" original={isEdit ? source?.summary.bomCode : undefined} value={bomCode} onChange={setBomCode} placeholder="Tự sinh nếu để trống" className={inputCls} />
         </div>
         <div>
           <label className={labelCls}>Phiên bản</label>
@@ -265,14 +268,12 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
       </div>
 
       <label className={labelCls}>Ghi chú kỹ thuật / hướng dẫn sản xuất</label>
-      <textarea
+      <LimitedText as="textarea"
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        maxLength={NOTE_MAX_LENGTH}
         rows={3}
         className="w-full px-2.5 py-1.5 text-[13px] border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4]"
       />
-      <CharCounter value={description} max={NOTE_MAX_LENGTH} />
       <p className="mt-2 text-[11px] text-[#677484]">
         Định mức tính theo đơn vị cơ sở của nguyên vật liệu cho 1 đơn vị thành phẩm. Lệnh sản xuất đã lập giữ định mức tại thời điểm lập, sửa định mức sau đó không
         ảnh hưởng lệnh cũ.

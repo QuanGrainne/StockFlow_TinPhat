@@ -201,6 +201,6 @@ public class PurchaseReturnQueryHandler :
             receipt.Partner?.CurrentPayable ?? 0,
             // Trả hàng lỗi chỉ lấy dòng có hàng lỗi
             returnType == PurchaseReturnLogic.TypeDefect ? items.Where(i => i.ReceivedQty > 0).ToList() : items,
-            returnType));
+            returnType, receipt.ReceivedDate));
     }
 }

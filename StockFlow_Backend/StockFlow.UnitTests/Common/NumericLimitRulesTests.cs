@@ -81,21 +81,27 @@ public class NumericLimitRulesTests
         Assert.Single(Errors(profile, new SupplierProfileRequest { MinOrderValue = -1 }));
     }
 
-    [Fact(DisplayName = "Hàng hóa – giá âm, hệ số quy đổi 0 / quá lớn, giá hàng cùng loại quá lớn bị từ chối")]
+    [Fact(DisplayName = "Hàng hóa – giá / tồn âm và số quá 10^12 bị từ chối")]
     public void Product_Limits()
     {
-        Assert.Null(ProductNumericLimits.Validate(Trillion, Trillion, -5, 0, Trillion, 0, 0));
-        Assert.Equal("Giá bán không được âm.", ProductNumericLimits.Validate(0, -1, 0, 0, 0, 0, 0));
-        Assert.Equal("Trọng lượng không được âm.", ProductNumericLimits.Validate(0, 0, 0, 0, 0, 0, -1));
+        Assert.Null(ProductNumericLimits.Validate(Trillion, Trillion, 0, 0, Trillion, 0, 0));
+        Assert.Equal("Giá vốn và giá bán không được âm.", ProductNumericLimits.Validate(0, -1, 0, 0, 0, 0, 0));
+        Assert.Equal("Tồn kho và định mức tồn không được âm.", ProductNumericLimits.Validate(0, 0, -5, 0, 0, 0, 0));
+        Assert.StartsWith("Giá bán không được vượt quá", ProductNumericLimits.Validate(0, Trillion + 1, 0, 0, 0, 0, 0));
+    }
 
-        string? Unit(decimal rate) => ProductNumericLimits.ValidateUnitsAndVariants(
-            [new ProductConversionUnitDto { Name = "Thùng", ConversionRate = rate }], null);
-        Assert.Null(Unit(0.5m));
-        Assert.Contains("phải lớn hơn 0", Unit(0));
-        Assert.Contains("không được vượt quá", Unit(Trillion + 1));
-        Assert.StartsWith("Hàng cùng loại SP-2: Giá bán", ProductNumericLimits.ValidateUnitsAndVariants(
-            null, [new ProductVariantItemDto { Code = "SP-2", SalePrice = Trillion + 1 }]));
-        Assert.Null(ProductNumericLimits.ValidateUnitsAndVariants(null, null));
+    [Fact(DisplayName = "Import hàng hóa – tồn âm từ file KiotViet vẫn nhập được")]
+    public async Task Import_NegativeStock_IsAccepted()
+    {
+        var db = TestStockFlowDbContext.Create();
+        TestData.SeedMasterData(db);
+        var request = new ImportProductsRequest
+        {
+            Products = [new ImportProductItemRequest { Code = "SP-AM", Name = "Hàng âm tồn", StandardPrice = 1_000, StockQuantity = -5 }],
+        };
+        var result = await new ImportProductsCommandHandler(db, new Mock<IImageStorage>(MockBehavior.Strict).Object)
+            .Handle(new ImportProductsCommand(request), CancellationToken.None);
+        Assert.True(result.IsSuccess, result.Error);
     }
 
     [Fact(DisplayName = "Import hàng hóa – giá quá lớn: báo đúng số dòng sai")]
