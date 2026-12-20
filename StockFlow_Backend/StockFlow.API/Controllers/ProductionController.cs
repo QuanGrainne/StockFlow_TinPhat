@@ -43,6 +43,7 @@ public class ProductionController : ControllerBase
     [ProducesResponseType(typeof(List<ProductionOrderSummaryDto>), StatusCodes.Status200OK)]
     [RequirePermission("PROD_READ")]
     [RequireFeature("feat-prod", "feat-prod-plan", "feat-prod-issue", "feat-prod-receipt")]
+    [ValidateListFilters("NOT_STARTED", "IN_PROGRESS", "COMPLETED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetOrders(
         [FromQuery] string? statuses, [FromQuery] DateTime? fromDate, [FromQuery] DateTime? toDate,
         [FromQuery] string? search, [FromQuery] bool needsReviewOnly = false)
@@ -153,6 +154,7 @@ public class ProductionController : ControllerBase
     [ProducesResponseType(typeof(List<MaterialIssueDto>), StatusCodes.Status200OK)]
     [RequirePermission("PROD_READ")]
     [RequireFeature("feat-prod-issue", "feat-prod")]
+    [ValidateListFilters]
     public async Task<IActionResult> GetMaterialIssues(
         [FromQuery] string? warehouseIds, [FromQuery] DateTime? fromDate, [FromQuery] DateTime? toDate,
         [FromQuery] string? search, [FromQuery] bool? isSupplementary)
@@ -179,6 +181,7 @@ public class ProductionController : ControllerBase
     [ProducesResponseType(typeof(List<FinishedGoodsReceiptDto>), StatusCodes.Status200OK)]
     [RequirePermission("PROD_READ")]
     [RequireFeature("feat-prod-receipt", "feat-prod")]
+    [ValidateListFilters]
     public async Task<IActionResult> GetFinishedGoodsReceipts(
         [FromQuery] string? warehouseIds, [FromQuery] DateTime? fromDate, [FromQuery] DateTime? toDate,
         [FromQuery] string? search, [FromQuery] bool needsReviewOnly = false)

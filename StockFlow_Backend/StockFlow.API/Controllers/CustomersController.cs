@@ -28,6 +28,7 @@ public class CustomersController : ControllerBase
     [ProducesResponseType(typeof(List<CustomerDto>), StatusCodes.Status200OK)]
     [RequirePermission("PARTNER_READ")]
     [RequireFeature("feat-customers", "feat-pos", "feat-invoices")]
+    [ValidateListFilters("ACTIVE", "INACTIVE")]
     public async Task<IActionResult> GetCustomers(
         [FromQuery] string? search,
         [FromQuery] string? debtStatus,

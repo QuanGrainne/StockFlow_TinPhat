@@ -121,6 +121,7 @@ export default function OrderFilterSidebar({
               <span>Trạng thái</span>
               <span className="w-1.5 h-1.5 rounded-full bg-[#0070f4]" />
             </label>
+            {!state.statusCompleted && !state.statusCancelled && <p role="status" className="text-xs text-red-600">Vui lòng chọn ít nhất một trạng thái.</p>}
             <Check checked={state.statusCompleted} label="Hoàn thành" onChange={(statusCompleted) => onChange({ statusCompleted })} />
             <Check checked={state.statusCancelled} label="Đã hủy" onChange={(statusCancelled) => onChange({ statusCancelled })} />
           </div>

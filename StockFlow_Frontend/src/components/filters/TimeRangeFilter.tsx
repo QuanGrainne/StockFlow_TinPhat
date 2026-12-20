@@ -4,6 +4,7 @@
 
 'use client';
 
+import RangeCalendarDays from '@/components/filters/RangeCalendarDays';
 import { clampPopoverLeft, DATE_POPOVER_WIDTH } from '@/lib/ui/popover';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -170,7 +171,7 @@ export default function TimeRangeFilter({
   const handleOpenCustom = () => {
     const f = value.dateFrom ? parseISODate(value.dateFrom) : new Date();
     const t = value.dateTo ? parseISODate(value.dateTo) : new Date();
-    onChange({ timeRange: 'custom', dateFrom: toISODate(f), dateTo: toISODate(t) });
+    // Chỉ áp dụng bộ lọc khi người dùng xác nhận.
     setTempFrom(f);
     setTempTo(t);
     setLeftMonth(new Date(f.getFullYear(), f.getMonth(), 1));
@@ -186,8 +187,10 @@ export default function TimeRangeFilter({
   };
 
   const handleApplyCustom = () => {
-    const [f, t] = tempFrom > tempTo ? [tempTo, tempFrom] : [tempFrom, tempTo];
-    onChange({ timeRange: 'custom', dateFrom: toISODate(f), dateTo: toISODate(t) });
+    const from = toISODate(tempFrom);
+    const to = toISODate(tempTo);
+    if (from > to) return;
+    onChange({ timeRange: 'custom', dateFrom: from, dateTo: to });
     setShowCustom(false);
   };
 
@@ -199,54 +202,10 @@ export default function TimeRangeFilter({
     setRightMonth(new Date(today.getFullYear(), today.getMonth(), 1));
   };
 
-  const renderCalendarDays = (monthDate: Date, isLeft: boolean) => {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysInPrevMonth = new Date(year, month, 0).getDate();
-    const startDayIndex = (new Date(year, month, 1).getDay() + 6) % 7; // Thứ 2 là đầu tuần
-
-    const days: { date: Date; dayNum: number; isCurrentMonth: boolean; iso: string }[] = [];
-    for (let i = startDayIndex - 1; i >= 0; i--) {
-      const date = new Date(year, month - 1, daysInPrevMonth - i);
-      days.push({ date, dayNum: daysInPrevMonth - i, isCurrentMonth: false, iso: toISODate(date) });
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      const date = new Date(year, month, d);
-      days.push({ date, dayNum: d, isCurrentMonth: true, iso: toISODate(date) });
-    }
-    let nextDay = 1;
-    while (days.length % 7 !== 0 || days.length < 35) {
-      const date = new Date(year, month + 1, nextDay);
-      days.push({ date, dayNum: nextDay, isCurrentMonth: false, iso: toISODate(date) });
-      nextDay++;
-    }
-
-    const selectedIso = toISODate(isLeft ? tempFrom : tempTo);
-    return (
-      <div className="grid grid-cols-7 gap-y-1 text-center text-xs">
-        {days.map((item, idx) => (
-          <div
-            key={idx}
-            onClick={() => (isLeft ? setTempFrom(item.date) : setTempTo(item.date))}
-            className="h-8 flex items-center justify-center cursor-pointer transition relative"
-          >
-            <span
-              className={`w-7 h-7 flex items-center justify-center rounded-full text-xs transition ${
-                item.iso === selectedIso
-                  ? 'bg-[#0070f4] text-white font-bold shadow-xs'
-                  : item.isCurrentMonth
-                  ? 'text-[#15171a] hover:bg-[#f7f8f9] font-medium'
-                  : 'text-slate-300 hover:bg-[#f7f8f9]'
-              }`}
-            >
-              {item.dayNum}
-            </span>
-          </div>
-        ))}
-      </div>
-    );
-  };
+  const renderCalendarDays = (month: Date, start: boolean) => (
+    <RangeCalendarDays month={month} start={start} from={tempFrom} to={tempTo}
+      onSelect={start ? setTempFrom : setTempTo} />
+  );
 
   const renderCalendar = (monthDate: Date, setMonth: React.Dispatch<React.SetStateAction<Date>>, isLeft: boolean) => (
     <div className={`flex-1 ${isLeft ? '' : 'border-l border-slate-100 pl-6'}`}>
@@ -416,6 +375,7 @@ export default function TimeRangeFilter({
                 </button>
                 <button
                   type="button"
+                  disabled={toISODate(tempFrom) > toISODate(tempTo)}
                   onClick={handleApplyCustom}
                   className="px-4 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
                 >

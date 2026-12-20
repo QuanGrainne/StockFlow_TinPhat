@@ -16,7 +16,9 @@ public record GetSuppliersQuery(
     string? Status = null,
     int? WarehouseId = null,
     DateTime? FromDate = null,
-    DateTime? ToDate = null
+    DateTime? ToDate = null,
+    decimal? MinDebt = null,
+    decimal? MaxDebt = null
 ) : IRequest<Result<List<SupplierDto>>>;
 
 public class GetSuppliersQueryHandler : IRequestHandler<GetSuppliersQuery, Result<List<SupplierDto>>>
@@ -48,6 +50,10 @@ public class GetSuppliersQueryHandler : IRequestHandler<GetSuppliersQuery, Resul
                 (p.Address != null && p.Address.ToLower().Contains(s)));
         }
 
+        // Lọc số dư toàn hệ thống, độc lập với thống kê nhập hàng tại chi nhánh.
+        if (query.MinDebt.HasValue) dbQuery = dbQuery.Where(p => (p.CurrentPayable ?? 0) >= query.MinDebt.Value);
+        if (query.MaxDebt.HasValue) dbQuery = dbQuery.Where(p => (p.CurrentPayable ?? 0) <= query.MaxDebt.Value);
+
         // 3. Lọc theo tình trạng công nợ phải trả
         if (!string.IsNullOrWhiteSpace(query.DebtStatus) && !query.DebtStatus.Equals("ALL", StringComparison.OrdinalIgnoreCase))
         {
@@ -55,6 +61,10 @@ public class GetSuppliersQueryHandler : IRequestHandler<GetSuppliersQuery, Resul
             {
                 dbQuery = dbQuery.Where(p => (p.CurrentPayable ?? 0) > 0);
             }
+            else if (query.DebtStatus.Equals("SETTLED", StringComparison.OrdinalIgnoreCase))
+                dbQuery = dbQuery.Where(p => (p.CurrentPayable ?? 0) == 0);
+            else if (query.DebtStatus.Equals("CREDIT", StringComparison.OrdinalIgnoreCase))
+                dbQuery = dbQuery.Where(p => (p.CurrentPayable ?? 0) < 0);
             else if (query.DebtStatus.Equals("NO_DEBT", StringComparison.OrdinalIgnoreCase))
             {
                 dbQuery = dbQuery.Where(p => (p.CurrentPayable ?? 0) <= 0);

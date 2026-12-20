@@ -15,7 +15,7 @@ public class CreateStaffTests
 {
     private const string Function = "CreateStaff";
 
-    private static CreateStaffRequest Req(string username = "newstaff01", string role = "SALES", string? email = "newstaff01@tinphat.vn",
+    private static  QuantityLimits  Req(string username = "newstaff01", string role = "SALES", string? email = "newstaff01@tinphat.vn",
         string? password = null, string? status = null, List<string>? warehouses = null) =>
         new() { Username = username, Name = "Nhân viên mới", Phone = "0987654321", Email = email, Role = role, Password = password, Status = status, AssignedWarehouses = warehouses };
 

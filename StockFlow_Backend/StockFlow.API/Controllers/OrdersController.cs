@@ -31,6 +31,7 @@ public class OrdersController : ControllerBase
     [ProducesResponseType(typeof(PaginatedResult<PosOrderSummaryDto>), StatusCodes.Status200OK)]
     [RequirePermission("SALES_READ")]
     [RequireFeature("feat-invoices", "feat-pos", "feat-sales-returns")]
+    [ValidateListFilters("COMPLETED", "CANCELLED", "DRAFT", MultipleStatuses = true)]
     public async Task<IActionResult> GetOrders(
         [FromQuery] string? search,
         [FromQuery] string? status,

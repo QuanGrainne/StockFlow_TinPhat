@@ -205,6 +205,7 @@ export const PermissionMatrixScreen: React.FC<PermissionMatrixScreenProps> = ({
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
+            maxLength={255}
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Tìm kiếm"

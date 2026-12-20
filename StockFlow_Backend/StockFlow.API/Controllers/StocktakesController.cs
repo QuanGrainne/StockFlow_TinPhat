@@ -33,6 +33,7 @@ public class StocktakesController : ControllerBase
     [HttpGet]
     [RequirePermission("STOCK_READ")]
     [RequireFeature("feat-stocktake")]
+    [ValidateListFilters("DRAFT", "BALANCED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetList(
         [FromQuery] string? warehouseIds,
         [FromQuery] string? statuses,

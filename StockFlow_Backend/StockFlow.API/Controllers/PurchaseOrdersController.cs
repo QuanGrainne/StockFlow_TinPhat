@@ -23,6 +23,7 @@ public class PurchaseOrdersController : ControllerBase
     [HttpGet]
     [RequirePermission("PURCHASE_READ")]
     [RequireFeature("feat-purchase-orders")]
+    [ValidateListFilters("DRAFT", "ORDERED", "PARTIAL", "COMPLETED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetPurchaseOrders(
         [FromQuery] string? warehouseIds,
         [FromQuery] string? status,

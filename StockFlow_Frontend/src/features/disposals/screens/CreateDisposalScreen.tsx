@@ -411,6 +411,7 @@ export default function CreateDisposalScreen() {
           <input
             ref={searchInputRef}
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
