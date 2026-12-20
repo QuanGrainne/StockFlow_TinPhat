@@ -75,6 +75,8 @@ public class PosOrderResultDto
     public decimal CustomerCurrentDebt { get; set; }
     /// <summary>Tiền khách trả thừa đã dùng trả nợ cũ ("Tính vào công nợ")</summary>
     public decimal DebtPaymentAmount { get; set; }
+    /// <summary>Tiền khách trả thừa còn lại sau khi trả nợ cũ, ghi có cho khách (dư nợ âm) — "Tính vào công nợ"</summary>
+    public decimal CreditAmount { get; set; }
     public string Message { get; set; } = string.Empty;
 }
 

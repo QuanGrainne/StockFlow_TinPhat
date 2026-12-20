@@ -72,6 +72,8 @@ export interface PosSaleResult {
   remainderBookingCode?: string | null;
   /** Tiền thừa đã trừ vào nợ cũ (Tính vào công nợ) và dư nợ khách sau thanh toán */
   debtPaymentAmount?: number;
+  /** Tiền thừa còn lại sau khi trả nợ cũ, ghi có cho khách (dư nợ âm) */
+  creditAmount?: number;
   customerCurrentDebt?: number;
   message?: string;
 }

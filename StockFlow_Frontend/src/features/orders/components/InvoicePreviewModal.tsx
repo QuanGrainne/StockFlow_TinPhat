@@ -174,12 +174,6 @@ export default function InvoicePreviewModal({ orderId, onClose }: InvoicePreview
                     <dt>Khách đã trả</dt>
                     <dd>{money.format(order.paidAmount)}</dd>
                   </div>
-                  {order.outstandingAmount > 0 && (
-                    <div className="flex justify-between font-semibold text-[#fb2c36]">
-                      <dt>Còn nợ</dt>
-                      <dd>{money.format(order.outstandingAmount)}</dd>
-                    </div>
-                  )}
                 </dl>
               </div>
             </div>

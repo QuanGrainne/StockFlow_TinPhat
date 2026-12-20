@@ -887,13 +887,16 @@ export default function PosScreen() {
   const autoPaid = isBooking || isEditingBooking || dueNow > MAX_PAYMENT_AMOUNT ? 0 : dueNow;
   const paid = tab.paid ?? autoPaid;
   const change = paid - dueNow;
-  // Khách trả thừa mà đang nợ cũ: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ (tối đa bằng nợ cũ), phần vượt vẫn trả lại.
+  // Khách (đã chọn khách, không phải khách lẻ) trả thừa: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ trước
+  // (tối đa bằng nợ cũ), phần còn lại ghi có cho khách (dư nợ âm, trừ vào lần mua sau) — như KiotViet.
   // Nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn (khớp CreatePosOrderCommand).
   const oldDebt = Math.max(0, (tab.customer?.currentDebt ?? 0) + depositApplied);
-  const canExcessToDebt = !isBooking && !isEditingBooking && !!tab.customer && change > 0 && oldDebt > 0;
+  const canExcessToDebt = !isBooking && !isEditingBooking && !!tab.customer && change > 0;
   const excessToDebt = canExcessToDebt && !!tab.excessToDebt;
   const debtPayment = excessToDebt ? Math.min(change, oldDebt) : 0;
-  const cashChange = change - debtPayment;
+  const excessCredit = excessToDebt ? change - debtPayment : 0;
+  /** Dư nợ của khách sau khi thanh toán hóa đơn này với "Tính vào công nợ" (âm = cửa hàng đang giữ tiền của khách) */
+  const debtAfterExcess = (tab.customer?.currentDebt ?? 0) + depositApplied - change;
   /** Đặt hàng: tiền đã trả trước (khi sửa đơn) + trả thêm lần này không vượt giá trị đơn */
   const bookingPaidTotal = isBooking ? (tab.bookingPaid ?? 0) + paid : 0;
   /** Số tiền tạo QR payOS: hóa đơn = Khách thanh toán; đặt hàng = tiền trả trước đã nhập, chưa nhập thì phần còn lại của đơn */
@@ -1479,7 +1482,9 @@ export default function PosScreen() {
           `Đã thanh toán hóa đơn ${res.orderCode}`,
           tab.bookingCode ? ` (giao theo đơn ${tab.bookingCode})` : '',
           res.depositAmount ? `. Đã trừ ${fmt(res.depositAmount)} tiền khách trả trước` : '',
-          res.debtPaymentAmount ? `. Đã trừ ${fmt(res.debtPaymentAmount)} vào nợ cũ, dư nợ còn ${fmt(res.customerCurrentDebt ?? 0)}` : '',
+          res.debtPaymentAmount ? `. Đã trừ ${fmt(res.debtPaymentAmount)} vào nợ cũ` : '',
+          res.creditAmount ? `. Đã tính ${fmt(res.creditAmount)} tiền thừa vào công nợ` : '',
+          res.debtPaymentAmount || res.creditAmount ? `, dư nợ còn ${fmt(res.customerCurrentDebt ?? 0)}` : '',
           res.changeAmount > 0 ? `. Tiền thừa trả khách: ${fmt(res.changeAmount)}` : '',
           res.remainderBookingCode ? `. Đã tạo đơn chờ ${res.remainderBookingCode} cho phần khách chưa lấy` : '',
         ].join(''),
@@ -2421,7 +2426,7 @@ export default function PosScreen() {
                     <span className="font-semibold">{fmt(change)}</span>
                   </div>
                 )}
-                {/* Khách trả thừa mà còn nợ cũ → chọn trả lại tiền thừa hoặc tính vào công nợ */}
+                {/* Khách (đã chọn khách) trả thừa → chọn trả lại tiền thừa hoặc tính vào công nợ */}
                 {canExcessToDebt && (
                   <div className="space-y-2.5">
                     <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -2448,24 +2453,26 @@ export default function PosScreen() {
                         />
                         Tính vào công nợ
                       </span>
-                      <span className="text-[13px] text-[#677484]">Nợ cũ {fmt(oldDebt)}</span>
+                      {oldDebt > 0 && <span className="text-[13px] text-[#677484]">Nợ cũ {fmt(oldDebt)}</span>}
                     </label>
                     {excessToDebt && (
                       <div className="rounded-lg bg-[#f7f8fa] px-3 py-2 text-[13px] space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-[#677484]">Trừ vào nợ cũ</span>
-                          <span className="font-semibold text-[#16a34a]">{fmt(debtPayment)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#677484]">Nợ còn lại</span>
-                          <span className="font-semibold">{fmt(oldDebt - debtPayment)}</span>
-                        </div>
-                        {cashChange > 0 && (
+                        {debtPayment > 0 && (
                           <div className="flex justify-between">
-                            <span className="text-[#677484]">Tiền thừa trả khách</span>
-                            <span className="font-semibold">{fmt(cashChange)}</span>
+                            <span className="text-[#677484]">Trừ vào nợ cũ</span>
+                            <span className="font-semibold text-[#16a34a]">{fmt(debtPayment)}</span>
                           </div>
                         )}
+                        {excessCredit > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-[#677484]">Khách trả trước cho lần sau</span>
+                            <span className="font-semibold text-[#16a34a]">{fmt(excessCredit)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between">
+                          <span className="text-[#677484]">Dư nợ sau thanh toán</span>
+                          <span className="font-semibold">{debtAfterExcess < 0 ? `- ${fmt(-debtAfterExcess)}` : fmt(debtAfterExcess)}</span>
+                        </div>
                       </div>
                     )}
                   </div>

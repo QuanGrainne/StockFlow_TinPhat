@@ -62,11 +62,19 @@ public class CancelCustomerReceiptCommandHandler : IRequestHandler<CancelCustome
 
                 var order = t.ReferenceType == "SALES_ORDER" ? orders.FirstOrDefault(o => o.OrderId == t.ReferenceId) : null;
                 if (order == null) continue;
-                order.PaidAmount = Math.Max(0, (order.PaidAmount ?? 0) - amount);
+                var paidBefore = order.PaidAmount ?? 0;
+                order.PaidAmount = Math.Max(0, paidBefore - amount);
+                var orderTotal = order.TotalAmount ?? 0;
                 // Đơn đặt hàng: tiền trả trước không phải công nợ của đơn
                 if (order.OrderType != "BOOKING")
-                    order.OutstandingAmount = (order.OutstandingAmount ?? 0) + amount;
-                order.PaymentStatus = (order.PaidAmount ?? 0) > 0 ? "PARTIAL" : "DEBT";
+                {
+                    // Phiếu thu có phần trả thừa ghi có cho khách: chỉ phần đã trừ vào hóa đơn mới quay lại thành còn nợ
+                    var appliedBack = Math.Min(paidBefore, orderTotal) - Math.Min(order.PaidAmount ?? 0, orderTotal);
+                    order.OutstandingAmount = (order.OutstandingAmount ?? 0) + appliedBack;
+                }
+                order.PaymentStatus = (order.PaidAmount ?? 0) <= 0
+                    ? "DEBT"
+                    : (order.OrderType != "BOOKING" && (order.PaidAmount ?? 0) >= orderTotal ? "PAID" : "PARTIAL");
                 order.UpdatedAt = VietnamTime.Now;
                 order.UpdatedBy = userId;
             }
