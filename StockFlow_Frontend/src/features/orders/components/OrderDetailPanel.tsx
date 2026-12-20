@@ -484,17 +484,14 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                     </div>
                   </div>
                 )}
-                {/* Hàng khách trả được trừ vào công nợ: Còn nợ bên dưới đã trừ phần này (khớp Nợ hiện tại của khách) */}
+                {/* Hàng khách trả được trừ vào công nợ.
+                    Không hiện "Còn nợ" của riêng hóa đơn (như KiotViet): khách có tiền dư (dư nợ âm) từ lần trước thì
+                    công nợ thật của khách đã trừ phần dư, số "Còn nợ" của hóa đơn dễ bị hiểu là khách vẫn nợ.
+                    Xem công nợ ở tab "Nợ cần thu từ khách" của khách hàng. */}
                 {(order.returnDebtOffset ?? 0) > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-[#677484]">Trả hàng trừ công nợ</dt>
                     <dd className="font-mono">{money.format(order.returnDebtOffset ?? 0)}</dd>
-                  </div>
-                )}
-                {order.outstandingAmount > 0 && (
-                  <div className="flex justify-between font-semibold text-[#fb2c36]">
-                    <dt>Còn nợ</dt>
-                    <dd className="font-mono">{money.format(order.outstandingAmount)}</dd>
                   </div>
                 )}
               </dl>

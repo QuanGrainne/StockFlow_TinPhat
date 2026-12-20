@@ -83,8 +83,8 @@ const isWalkIn = (order: OrderDetail) =>
  * Nợ cũ của khách ngay trước hóa đơn này: lấy từ sổ công nợ (dòng SALE của hóa đơn → dư nợ trước = dư nợ sau − phát sinh).
  * Không tìm thấy thì ước lượng = công nợ hiện tại − phần còn nợ của hóa đơn + phần tiền thừa đã trừ nợ cũ.
  */
-async function loadOldDebt(order: OrderDetail, debtPaid: number): Promise<number> {
-  const fallback = (order.customer?.currentDebt || 0) - (order.outstandingAmount || 0) + debtPaid;
+async function loadOldDebt(order: OrderDetail, debtPaid: number, overpaidCredit: number): Promise<number> {
+  const fallback = (order.customer?.currentDebt || 0) - (order.outstandingAmount || 0) + debtPaid + overpaidCredit;
   try {
     const detail = await customerService.getCustomerById(order.customer.partnerId);
     const sale = (detail.debtLedger ?? []).find((l) => l.type === 'SALE' && Number(l.referenceId) === order.orderId);
@@ -100,7 +100,9 @@ export async function printInvoice(order: OrderDetail): Promise<void> {
   // Khách trả thừa, chọn "Tính vào công nợ": các phiếu thu trả nợ cũ gắn hóa đơn cũ (TTHD...) / phiếu PT...
   // không nằm trong "Đã trả" của hóa đơn này → cộng riêng (máy chủ trả về trong excessDebtPayments)
   const debtPaid = walkIn ? 0 : (order.excessDebtPayments ?? []).reduce((s, p) => s + p.amount, 0);
-  const oldDebt = walkIn ? 0 : await loadOldDebt(order, debtPaid);
+  // Khách trả thừa, phần còn lại sau khi trả nợ cũ ghi có cho khách: phiếu thu của hóa đơn lớn hơn hóa đơn
+  const overpaidCredit = walkIn ? 0 : Math.max(0, (order.paidAmount || 0) - (order.totalAmount || 0));
+  const oldDebt = walkIn ? 0 : await loadOldDebt(order, debtPaid, overpaidCredit);
   const goodsTotal = order.items.reduce((s, it) => s + (it.lineTotal || 0), 0);
   // Còn nợ của hóa đơn đã trừ hàng khách trả được trừ vào công nợ (returnDebtOffset) → in thêm dòng này để phép tính khớp
   const outstanding = order.outstandingAmount || 0;
@@ -111,9 +113,9 @@ export async function printInvoice(order: OrderDetail): Promise<void> {
     .map((r) => r.returnCode)
     .join(', ');
   // Khách đã trả = trả cho hóa đơn + phần trả thừa trừ vào nợ cũ;
-  // Tổng nợ = nợ cũ + còn nợ của hóa đơn (đã trừ hàng trả) − phần trả nợ cũ
+  // Tổng nợ = nợ cũ + còn nợ của hóa đơn (đã trừ hàng trả) − phần trả nợ cũ − phần trả thừa ghi có (có thể âm)
   const customerPaid = (order.paidAmount || 0) + debtPaid;
-  const totalDebt = oldDebt + outstanding - debtPaid;
+  const totalDebt = oldDebt + outstanding - debtPaid - overpaidCredit;
 
   const d = order.orderDate ? new Date(order.orderDate) : new Date();
   const day = pad(d.getDate());
@@ -151,8 +153,13 @@ export async function printInvoice(order: OrderDetail): Promise<void> {
       : '',
     walkIn ? sumRow('Còn phải thanh toán', outstanding, true) : sumRow('Nợ cũ', oldDebt),
     walkIn ? '' : sumRow('Tổng nợ', totalDebt, true),
+    // Tổng nợ âm = khách đang dư tiền (trả thừa tính vào công nợ) → ghi rõ "Khách còn dư", không đọc như số nợ
     `<tr class="sum"><td colspan="8"><i>Tổng số tiền (Viết bằng chữ):</i> <b>${escapeHtml(
-      readVietnameseMoney(walkIn ? outstanding : totalDebt)
+      walkIn
+        ? readVietnameseMoney(outstanding)
+        : totalDebt < 0
+          ? `Khách còn dư: ${readVietnameseMoney(-totalDebt)}` // đã ghi "còn dư" → đọc số dương, không thêm chữ "Âm"
+          : readVietnameseMoney(totalDebt)
     )}</b></td></tr>`,
   ].join('');
 

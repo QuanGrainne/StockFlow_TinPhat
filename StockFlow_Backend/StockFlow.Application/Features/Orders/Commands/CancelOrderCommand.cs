@@ -89,7 +89,10 @@ public class CancelOrderCommandHandler : IRequestHandler<CancelOrderCommand, Res
         {
             // Tiền trả trước của đơn đặt đã trừ vào hóa đơn: quay lại thành tiền khách trả trước trong công nợ
             // (cửa hàng đang nợ khách khoản này; đơn đặt gốc không mở lại)
-            order.Partner.CurrentDebt = (order.Partner.CurrentDebt ?? 0) - (order.OutstandingAmount ?? 0) - order.DepositAmount;
+            // Khách trả thừa và chọn "Tính vào công nợ": phiếu thu lớn hơn hóa đơn, phần dư đang ghi có cho khách →
+            // hủy phiếu thu thì bỏ luôn phần ghi có này (dư nợ tăng lại)
+            var overpaidCredit = Math.Max(0, (order.PaidAmount ?? 0) - (order.TotalAmount ?? 0));
+            order.Partner.CurrentDebt = (order.Partner.CurrentDebt ?? 0) - (order.OutstandingAmount ?? 0) - order.DepositAmount + overpaidCredit;
         }
         var receipts = await _context.TrxFinancialTransactions
             .Where(t => t.ReferenceType == "SALES_ORDER" && t.ReferenceId == order.OrderId && t.Status != "CANCELLED")
