@@ -1,13 +1,24 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.WarehousePermissions.DTOs;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.WarehousePermissions.Commands;
 
 public record CreateWarehouseCommand(CreateWarehouseRequest Request) : IRequest<Result<WarehouseFacilityDto>>;
+
+public class CreateWarehouseCommandValidator : AbstractValidator<CreateWarehouseCommand>
+{
+    public CreateWarehouseCommandValidator()
+    {
+        RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ kho");
+        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.ShortText, "Mô tả kho");
+    }
+}
 
 public class CreateWarehouseCommandHandler : IRequestHandler<CreateWarehouseCommand, Result<WarehouseFacilityDto>>
 {
@@ -21,36 +32,30 @@ public class CreateWarehouseCommandHandler : IRequestHandler<CreateWarehouseComm
     public async Task<Result<WarehouseFacilityDto>> Handle(CreateWarehouseCommand command, CancellationToken cancellationToken)
     {
         var req = command.Request;
-        var rawCode = (!string.IsNullOrWhiteSpace(req.WarehouseCode) ? req.WarehouseCode : req.Code)?.Trim();
+        var rawCode = (!string.IsNullOrWhiteSpace(req.WarehouseCode) ? req.WarehouseCode : req.Code);
+        if (MasterCode.Validate(rawCode, CodeKind.Warehouse) is { } codeError)
+            return Result.Failure<WarehouseFacilityDto>(codeError);
         string finalCode;
 
-        if (string.IsNullOrWhiteSpace(rawCode) || rawCode.Equals("Tự động", StringComparison.OrdinalIgnoreCase) || rawCode.Equals("AUTO", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(rawCode))
         {
             var existingCodes = await _context.MstWarehouses
                 .Where(w => w.WarehouseCode != null)
                 .Select(w => w.WarehouseCode!)
                 .ToListAsync(cancellationToken);
 
-            int maxNum = 0;
+            long maxNum = 0;
             foreach (var c in existingCodes)
             {
-                var kMatch = System.Text.RegularExpressions.Regex.Match(c, @"^K(\d+)", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
-                if (kMatch.Success && int.TryParse(kMatch.Groups[1].Value, out var n1))
+                var kMatch = System.Text.RegularExpressions.Regex.Match(c, @"^K([0-9]{3,15})$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                if (kMatch.Success && long.TryParse(kMatch.Groups[1].Value, out var n1))
                 {
                     if (n1 > maxNum) maxNum = n1;
-                }
-                else
-                {
-                    var anyMatch = System.Text.RegularExpressions.Regex.Match(c, @"(\d+)");
-                    if (anyMatch.Success && int.TryParse(anyMatch.Groups[1].Value, out var n2))
-                    {
-                        if (n2 > maxNum) maxNum = n2;
-                    }
                 }
             }
 
             finalCode = $"K{maxNum + 1:D3}";
-            while (await _context.MstWarehouses.AnyAsync(w => w.WarehouseCode == finalCode, cancellationToken))
+            while (await _context.MstWarehouses.AnyAsync(w => w.WarehouseCode != null && w.WarehouseCode.ToUpper() == finalCode, cancellationToken))
             {
                 maxNum++;
                 finalCode = $"K{maxNum + 1:D3}";
@@ -58,9 +63,9 @@ public class CreateWarehouseCommandHandler : IRequestHandler<CreateWarehouseComm
         }
         else
         {
-            finalCode = rawCode.ToUpper();
+            finalCode = rawCode.ToUpperInvariant();
             var codeExists = await _context.MstWarehouses
-                .AnyAsync(w => w.WarehouseCode == finalCode, cancellationToken);
+                .AnyAsync(w => w.WarehouseCode != null && w.WarehouseCode.ToUpper() == finalCode, cancellationToken);
 
             if (codeExists)
             {

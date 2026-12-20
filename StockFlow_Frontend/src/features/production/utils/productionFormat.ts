@@ -1,7 +1,7 @@
 // src/features/production/utils/productionFormat.ts
 // Định dạng số lượng / ngày và nhãn trạng thái dùng chung trong module Sản xuất.
 
-import { MAX_QUANTITY_DIGITS, digitStringExceeds } from '@/lib/utils/money';
+import { decimalTextExceeds, guardDecimalInput } from '@/lib/utils/decimalInput';
 import type { ProductionOrderStatus } from '../types';
 
 /** Số lượng: tối đa 2 chữ số thập phân (khớp numeric(18,2) của tồn kho) */
@@ -46,42 +46,58 @@ export function parseQty(value: string): number {
 }
 
 /**
- * Chuỗi số lượng đang gõ đã vượt mốc số lượng chung 10^12 hay chưa.
- * Ô ở các màn Xuất NVL / Nhập thành phẩm / Định mức nhập số trơn (không có dấu phân cách nghìn),
- * dấu ',' hoặc '.' là phần thập phân — khác ô của Kế hoạch vốn đọc kiểu Việt ("1.000,5").
- * So sánh bằng chuỗi chữ số, không qua Number, để không mất độ chính xác với số lớn.
- * Đúng bằng mốc thì cho qua; thêm phần thập phân khác 0 là vượt.
+ * Chặn ký tự ngay lúc gõ / dán ở ô số lượng, định mức, tỷ lệ của các màn sản xuất (chỉ nhận số, tối đa 10^12).
+ * Ô nhập số trơn, dấu ',' hoặc '.' là phần thập phân — khác ô của Kế hoạch vốn đọc kiểu Việt ("1.000,5").
  */
-export function qtyExceedsMax(text: string): boolean {
-  const s = text.trim().replace(/\s/g, '').replace(',', '.');
-  const dot = s.indexOf('.');
-  const integerDigits = (dot >= 0 ? s.slice(0, dot) : s).replace(/\D/g, '');
-  const decimals = dot >= 0 ? s.slice(dot + 1) : '';
-  if (digitStringExceeds(integerDigits, MAX_QUANTITY_DIGITS)) return true;
-  return integerDigits.replace(/^0+(?=\d)/, '') === MAX_QUANTITY_DIGITS && /[1-9]/.test(decimals);
+type QtyKind = 'quantity' | 'norm' | 'rate';
+
+export function validQtyText(value: string, kind: QtyKind = 'quantity'): boolean {
+  return /^\d*(?:[.,]\d*)?$/.test(value) && /\d/.test(value) && !/\s/.test(value)
+    && (value.split(/[.,]/)[1]?.length ?? 0) <= (kind === 'norm' ? 4 : 2)
+    && !decimalTextExceeds(value, kind === 'rate' ? '100' : undefined);
 }
 
-/**
- * Chặn ký tự ngay lúc gõ / dán ở ô số lượng của các màn sản xuất: vượt mốc 10^12 thì khôi phục
- * chuỗi cũ vào input và đặt lại con trỏ ngay trước ký tự vừa gõ, không gọi `apply`.
- * Cùng cơ chế với `guardNumericKeystroke` của `lib/utils/money.ts`, nhưng giữ nguyên CHUỖI người
- * dùng đang gõ (ô ở đây là ô text có thể đang dở dang) thay vì định dạng lại theo số.
- */
-export function guardQtyInput(input: HTMLInputElement, previous: string, apply: (value: string) => void): void {
-  const next = input.value;
-  if (!qtyExceedsMax(next)) {
-    apply(next);
+export function guardQtyInput(
+  input: HTMLInputElement, previous: string, apply: (value: string) => void, kind: QtyKind = 'quantity'
+): void {
+  if (/\s/.test(input.value)) {
+    input.value = previous;
     return;
   }
-  const caret = Math.max(0, (input.selectionStart ?? next.length) - 1);
-  input.value = previous;
-  requestAnimationFrame(() => {
-    try {
-      input.setSelectionRange(caret, caret);
-    } catch {
-      /* input có thể đã unmount */
-    }
+  guardDecimalInput(input, previous, apply, {
+    decimals: kind === 'norm' ? 4 : 2,
+    maxDigits: kind === 'rate' ? '100' : undefined,
   });
+}
+
+// BR-31. Dùng số nguyên theo đơn vị 0,0001 để giữ đủ chữ số ở sát 10^12.
+export function normUnits(text: string) {
+  const [whole, fraction = ''] = text.split(/[.,]/);
+  return BigInt(whole + fraction.padEnd(4, '0'));
+}
+
+function roundRatio(n: bigint, d: bigint) {
+  return (n + d / BigInt(2)) / d;
+}
+
+function factor(planned: number, rate: number) {
+  return BigInt(Math.round(planned * 100)) * BigInt(10000 + Math.round(rate * 100));
+}
+
+export function calcRequired(planned: number, norm: string, rate: number) {
+  return Number(roundRatio(factor(planned, rate) * normUnits(norm), BigInt(100000000))) / 100;
+}
+
+export function calcNormFromRequired(planned: number, required: number, rate: number) {
+  const denom = factor(planned, rate);
+  if (denom <= BigInt(0)) return '0';
+  const units = roundRatio(BigInt(Math.round(required * 100)) * BigInt(100000000), denom);
+  return normText(units);
+}
+
+export function normText(units: bigint) {
+  const digits = units.toString().padStart(5, '0');
+  return digits.slice(0, -4) + '.' + digits.slice(-4);
 }
 
 export const ORDER_STATUS_LABEL: Record<ProductionOrderStatus, string> = {
@@ -116,7 +132,7 @@ export interface ProducibleMaterial {
 
 /**
  * Số thành phẩm tối đa sản xuất được từ NVL đã xuất: nhỏ nhất của (SL kế hoạch × đã xuất ÷ nhu cầu) trên các NVL
- * của thành phẩm (NVL dùng chung của lệnh cũng tính), làm tròn XUỐNG 2 số lẻ. Null = không có NVL nào (không giới hạn).
+ * của thành phẩm (NVL dùng chung của lệnh cũng tính), làm tròn XUỐNG 2 số lẻ. Null = thiếu định mức hoặc nhu cầu không hợp lệ.
  * - itemId: dòng thành phẩm của lệnh nhiều thành phẩm; null / 0 = lệnh 1 thành phẩm (lấy mọi NVL).
  * - extraIssued: lượng sắp xuất thêm theo requirementId (xem trước trong hộp Xuất NVL).
  */
@@ -124,12 +140,15 @@ export function producibleFromIssued(
   materials: ProducibleMaterial[],
   plannedQty: number,
   itemId: number | null,
-  extraIssued?: Record<number, number>
+  extraIssued?: Record<number, number>,
+  multiItem = false
 ): number | null {
   const relevant = materials.filter(
-    (m) => m.requiredQty > 0 && (!itemId || m.productionOrderItemId === itemId || m.productionOrderItemId == null)
+    (m) => !itemId || m.productionOrderItemId === itemId || m.productionOrderItemId == null
   );
-  if (relevant.length === 0 || plannedQty <= 0) return relevant.length === 0 ? null : 0;
+  if (!relevant.length || relevant.some((m) => !(m.requiredQty > 0)) ||
+      (multiItem && !relevant.some((m) => m.productionOrderItemId === itemId))) return null;
+  if (plannedQty <= 0) return 0;
   return Math.min(
     ...relevant.map((m) => {
       const issued = m.issuedQty + (extraIssued?.[m.requirementId] ?? 0);

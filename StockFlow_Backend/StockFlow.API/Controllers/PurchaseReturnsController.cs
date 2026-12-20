@@ -31,6 +31,7 @@ public class PurchaseReturnsController : ControllerBase
     [ProducesResponseType(typeof(List<PurchaseReturnListDto>), StatusCodes.Status200OK)]
     [RequirePermission("PURCHASE_READ")]
     [RequireFeature("feat-purchase-returns")]
+    [ValidateListFilters("DRAFT", "COMPLETED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetList(
         [FromQuery] string? warehouseIds,
         [FromQuery] string? statuses,

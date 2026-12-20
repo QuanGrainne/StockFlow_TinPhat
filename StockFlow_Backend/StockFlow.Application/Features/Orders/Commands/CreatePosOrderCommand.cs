@@ -112,7 +112,7 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
         {
             // DB lưu giờ Việt Nam (timestamp without time zone) — so sánh theo giờ Việt Nam
             var requested = VietnamTime.From(req.OrderDate);
-            if (requested > VietnamTime.Now.AddMinutes(1))
+            if (VietnamTime.IsFuture(requested))
                 return Result<PosOrderResultDto>.Failure("Không được bán hàng với thời gian trong tương lai.");
         }
 
@@ -442,18 +442,22 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
         decimal actualReceived;
         decimal changeAmount;
         decimal outstanding;
-        // "Tính vào công nợ": phần khách trả thừa dùng trả nợ cũ (như màn Thu nợ), tối đa bằng nợ cũ;
-        // nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn này (phần đó cộng lại vào nợ ở bước 11)
+        // "Tính vào công nợ": phần khách trả thừa dùng trả nợ cũ trước (như màn Thu nợ), tối đa bằng nợ cũ;
+        // nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn này (phần đó cộng lại vào nợ ở bước 11).
+        // Còn thừa sau khi trả hết nợ cũ (hoặc khách không có nợ cũ) → ghi có cho khách (dư nợ âm),
+        // phiếu thu của hóa đơn bằng đúng số tiền khách đưa (như KiotViet).
         decimal oldDebt = Math.Max(0, (customer.CurrentDebt ?? 0) + depositApplied);
         decimal debtPayment = 0;
+        decimal creditAmount = 0;
 
         if (req.PaidAmount >= dueNow)
         {
             if (isRecordDebtExcess && rawChangeAmount > 0 && isCompleted)
             {
                 debtPayment = Math.Min(rawChangeAmount, oldDebt);
-                actualReceived = dueNow; // Phiếu thu của hóa đơn này chỉ đúng số tiền hóa đơn
-                changeAmount = rawChangeAmount - debtPayment; // Thừa cả sau khi trả hết nợ cũ: vẫn thối lại
+                creditAmount = rawChangeAmount - debtPayment; // Thừa sau khi trả hết nợ cũ: khách được ghi có
+                actualReceived = dueNow + creditAmount; // Phiếu thu hóa đơn = tiền hóa đơn + phần ghi có
+                changeAmount = 0; // Không thối tiền: toàn bộ tiền thừa đã tính vào công nợ
                 outstanding = 0;
             }
             else
@@ -535,12 +539,15 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             // Giờ người dùng chọn (ISO UTC từ trình duyệt) → giờ Việt Nam để lưu DB
             finalOrderDate = VietnamTime.From(req.OrderDate);
 
-            // Không cho bán với thời gian trong tương lai (cho lệch 1 phút do đồng hồ máy khách)
-            if (finalOrderDate > VietnamTime.Now.AddMinutes(1))
+            // Không cho bán với thời gian trong tương lai
+            if (VietnamTime.IsFuture(finalOrderDate))
             {
                 return Result<PosOrderResultDto>.Failure("Không được bán hàng với thời gian trong tương lai.");
             }
         }
+
+        if (VietnamTime.Before(finalOrderDate, booking?.OrderDate))
+            return Result<PosOrderResultDto>.Failure("Thời gian bán hàng không được trước thời gian đặt hàng.");
 
         decimal totalPaid = actualReceived + depositApplied;
         string paymentStatus = finalTotal == 0
@@ -548,7 +555,9 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             : (totalPaid >= finalTotal ? "PAID" : (totalPaid > 0 ? "PARTIAL" : "DEBT"));
 
         string clientReqTag = !string.IsNullOrWhiteSpace(req.ClientRequestId) ? $" [REQ:{req.ClientRequestId}]" : "";
-        string finalNotes = $"{req.Notes ?? ""}{clientReqTag}".Trim();
+        string finalNotes = $"{req.Notes?.Trim()}{clientReqTag}".Trim();
+        if (finalNotes.Length > 500)
+            return Result<PosOrderResultDto>.Failure("Ghi chú hóa đơn và mã yêu cầu cộng lại vượt quá 500 ký tự.");
 
         using var transaction = await _context.BeginTransactionAsync(cancellationToken);
 
@@ -689,8 +698,8 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                     // Khách trả thiếu -> Ghi nợ phát sinh
                     debtDelta += outstanding;
                 }
-                // Khách trả thừa và chọn "Tính vào công nợ": phần trả nợ cũ làm giảm dư nợ
-                debtDelta -= debtPayment;
+                // Khách trả thừa và chọn "Tính vào công nợ": phần trả nợ cũ và phần ghi có đều làm giảm dư nợ
+                debtDelta -= debtPayment + creditAmount;
                 if (debtDelta != 0) customer.CurrentDebt = (customer.CurrentDebt ?? 0) + debtDelta;
             }
 
@@ -764,8 +773,13 @@ CreatedBy = currentUserId,
                 await transaction.CommitAsync(cancellationToken);
             }
 
-            string excessNote = debtPayment > 0
-                ? $" (Tiền thừa trả nợ cũ {debtPayment:N0} đ — phiếu thu {string.Join(", ", debtPaymentCodes)}, dư nợ mới: {customer.CurrentDebt:N0} đ)"
+            var excessParts = new List<string>();
+            if (debtPayment > 0)
+                excessParts.Add($"Tiền thừa trả nợ cũ {debtPayment:N0} đ — phiếu thu {string.Join(", ", debtPaymentCodes)}");
+            if (creditAmount > 0)
+                excessParts.Add($"Tiền thừa tính vào công nợ {creditAmount:N0} đ");
+            string excessNote = excessParts.Count > 0
+                ? $" ({string.Join("; ", excessParts)}, dư nợ mới: {customer.CurrentDebt:N0} đ)"
                 : (outstanding > 0 ? $" (Ghi nợ {outstanding:N0} đ, dư nợ mới: {customer.CurrentDebt:N0} đ)" : "");
             string stockIssueMsg = stockIssue != null ? $" kèm phiếu xuất kho {stockIssue.IssueCode}" : "";
 
@@ -793,6 +807,7 @@ CreatedBy = currentUserId,
                 StockIssueCode = stockIssue?.IssueCode,
                 CustomerCurrentDebt = customer.CurrentDebt ?? 0,
                 DebtPaymentAmount = debtPayment,
+                CreditAmount = creditAmount,
                 Message =$"Tạo đơn hàng POS thành công{stockIssueMsg}!{excessNote}"
             });
         }

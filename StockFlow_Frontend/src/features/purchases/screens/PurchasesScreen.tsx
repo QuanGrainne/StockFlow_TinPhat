@@ -1,5 +1,6 @@
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import {
   StarFilled,
   StarOutlined,
@@ -60,7 +61,9 @@ import { supplierService } from '@/features/suppliers/services/supplierService';
 import { Supplier } from '@/features/suppliers/types';
 import { getDateRangeForPreset } from '@/lib/utils/date';
 import PurchaseCostingTable from '@/features/purchases/components/PurchaseCostingTable';
-import { formatMoneyDisplay } from '@/lib/utils/money';
+import { acceptDigits, formatMoneyDisplay, MAX_PAYMENT_AMOUNT } from '@/lib/utils/money';
+import { NumberInput } from '@/components/inputs/NumberInput';
+import { CANCEL_REASON_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 // PurchaseStatus, PurchaseFilterState: xem features/purchases/types/filterTypes.ts
@@ -393,7 +396,15 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
   // ─── 1. Load Data from API ─────────────────────────────────────────────────
 
+  const purchaseRequest = useRef(0);
   const loadPurchases = useCallback(async (isRefresh = false) => {
+    const request = ++purchaseRequest.current;
+    if (!filterState.statuses.length) {
+      setPurchases([]);
+      setRefreshing(false);
+      setLoading(false);
+      return;
+    }
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -428,6 +439,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
       }
 
       const data = await purchaseService.getPurchases(params);
+      if (request !== purchaseRequest.current) return;
       setPurchases(data);
       // Link chỉ có mã, không có id (VD phiếu nhập lại NVL PN... mở từ lệnh sản xuất: id dòng là số âm nên không đặt vào link)
       // → mở sẵn dòng đúng mã một lần
@@ -441,11 +453,14 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
         }
       }
     } catch (err: any) {
+      if (request !== purchaseRequest.current) return;
       console.warn('Lỗi khi tải danh sách phiếu nhập hàng:', err);
       message.error('Không thể tải danh sách phiếu nhập hàng từ máy chủ.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === purchaseRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [
     docLink,
@@ -723,6 +738,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
   // ─── 5. Filtering & Pagination Logic ───────────────────────────────────────
 
   const filtered = useMemo(() => {
+    if (!filterState.statuses.length) return [];
     const q = query.trim().toLowerCase();
     const codeQ = searchCode.trim().toLowerCase();
     const prodQ = searchProduct.trim().toLowerCase();
@@ -742,7 +758,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
       // Status check
       let matchesStatus = true;
-      if (filterState.statuses.length > 0 && filterState.statuses.length < 3) {
+      if (filterState.statuses.length < 3) {
         const norm = p.status?.toUpperCase();
         const allowed: string[] = [];
         if (filterState.statuses.includes('draft')) allowed.push('DRAFT');
@@ -819,6 +835,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
             />
             <input
               type="text"
+              maxLength={255}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -846,8 +863,9 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                   <label className="text-slate-500 block mb-1">Mã phiếu nhập</label>
                   <input
                     type="text"
+                    maxLength={255}
                     value={searchCode}
-                    onChange={(e) => setSearchCode(e.target.value)}
+                    onChange={(e) => { setSearchCode(e.target.value); setPage(1); }}
                     placeholder="PN00..."
                     className="w-full h-7 px-2 border border-slate-200 rounded outline-none focus:border-[#0070f4]"
                   />
@@ -856,8 +874,9 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                   <label className="text-slate-500 block mb-1">Mã hoặc tên NCC</label>
                   <input
                     type="text"
+                    maxLength={255}
                     value={searchSupplier}
-                    onChange={(e) => setSearchSupplier(e.target.value)}
+                    onChange={(e) => { setSearchSupplier(e.target.value); setPage(1); }}
                     placeholder="NCC..."
                     className="w-full h-7 px-2 border border-slate-200 rounded outline-none focus:border-[#0070f4]"
                   />
@@ -866,6 +885,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                   <button
                     type="button"
                     onClick={() => {
+                      setPage(1);
                       setSearchCode('');
                       setSearchProduct('');
                       setSearchSupplier('');
@@ -1588,13 +1608,13 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
             <div>
               <label className="block text-slate-700 font-semibold mb-1">Tiền trả nhà cung cấp (đ)</label>
-              <input
-                type="number"
-                min="0"
-                step="1000"
+              <NumberInput
                 value={completePaidAmount}
-                onChange={(e) => setCompletePaidAmount(Math.max(0, parseInt(e.target.value) || 0))}
-                className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs outline-none focus:border-blue-500 font-medium"
+                onChange={setCompletePaidAmount}
+                max={MAX_PAYMENT_AMOUNT}
+                blockOnExceed
+                errorMessage={`Tiền trả mỗi lần không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} đ`}
+                className="w-full font-medium"
               />
               <p className="text-[11px] text-slate-500 mt-1">
                 Công nợ còn lại sau thanh toán: <strong>{currencyFormatter.format(Math.max(0, completingRecord.totalAmount - completePaidAmount))} đ</strong>
@@ -1643,10 +1663,11 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
             </p>
             <div>
               <label className="block text-slate-700 font-medium mb-1">Lý do hủy (không bắt buộc)</label>
-              <input
+              <LimitedText as="input"
                 type="text"
                 placeholder="Ví dụ: Nhập nhầm mặt hàng, NCC hủy giao..."
                 value={cancelReason}
+                maxLength={CANCEL_REASON_MAX_LENGTH}
                 onChange={(e) => setCancelReason(e.target.value)}
                 className="w-full h-8 px-2.5 border border-slate-300 rounded text-xs outline-none focus:border-red-400"
               />
@@ -1723,11 +1744,14 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                       <td className="px-2 py-2">{currencyFormatter.format(item.lastPurchasePrice)}</td>
                       <td className="py-1.5 pl-2">
                         <input
-                          type="number"
-                          min="0"
-                          value={priceValues[item.id] ?? String(item.salePrice)}
+                          type="text"
+                          inputMode="numeric"
+                          value={currencyFormatter.format(Number(priceValues[item.id] ?? item.salePrice))}
                           onChange={(event) => {
-                            const value = event.target.value;
+                            // Chỉ nhận chữ số, tối đa 10^12 (mốc đơn giá chung)
+                            const price = acceptDigits(event.target.value, item.salePrice);
+                            if (price === null) return;
+                            const value = event.target.value === '' ? '' : String(price);
                             setPriceValues((current) => ({ ...current, [item.id]: value }));
                             setPriceSettingItems((current) =>
                               current.map((priceItem) =>

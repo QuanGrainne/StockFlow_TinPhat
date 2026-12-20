@@ -34,12 +34,17 @@ public static class TransferHelper
     /// <summary>
     /// Tự động sinh mã phiếu chuyển hàng tiếp theo theo định dạng chuẩn hoặc thiết lập cài đặt hệ thống.
     /// </summary>
+    public static async Task<string> GetPrefixAsync(IStockFlowDbContext context, CancellationToken ct)
+    {
+        var settings = await context.MstOrderSettings.FirstOrDefaultAsync(s => s.SettingId == 1, ct);
+        return string.IsNullOrWhiteSpace(settings?.TransferCodePrefix) ? "CK" : settings.TransferCodePrefix.Trim();
+    }
+
     public static async Task<string> GenerateNextTransferCodeAsync(
         IStockFlowDbContext context,
         CancellationToken cancellationToken = default)
     {
-        var settings = await context.MstOrderSettings.FirstOrDefaultAsync(s => s.SettingId == 1, cancellationToken);
-        string prefix = string.IsNullOrWhiteSpace(settings?.TransferCodePrefix) ? "CK" : settings.TransferCodePrefix.Trim();
+        var prefix = await GetPrefixAsync(context, cancellationToken);
         // Mã phiếu chuyển luôn theo số thứ tự (bỏ quy tắc theo ngày giờ / ngẫu nhiên 24/11/2026)
         // Bỏ qua các mã đã có (phiếu nhập mã tay / dữ liệu cũ không làm tăng sequence) để không trùng mã
         for (var attempt = 0; attempt < 10000; attempt++)

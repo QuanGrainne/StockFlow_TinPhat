@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Roles.Common;
 using StockFlow.Application.Features.Roles.DTOs;
 
@@ -70,7 +71,11 @@ public class UpdateRoleCommandHandler : IRequestHandler<UpdateRoleCommand, Resul
             var match = System.Text.RegularExpressions.Regex.Match(role.Description ?? "", @"\[CODE:([^\]]+)\]");
             var prefix = match.Success ? match.Value + " " : "";
             var updatedDesc = $"{prefix}{req.Description.Trim()}".Trim();
-            role.Description = updatedDesc.Length > 255 ? updatedDesc[..255] : updatedDesc;
+            if (updatedDesc.Length > TextLengthRules.ShortText)
+            {
+                return Result.Failure<RoleDto>($"Mô tả vai trò tối đa {TextLengthRules.ShortText - prefix.Length} ký tự.");
+            }
+            role.Description = updatedDesc;
         }
 
         await _context.SaveChangesAsync(cancellationToken);

@@ -744,7 +744,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.LeadTimeDays)
                 .HasColumnName("lead_time_days");
             entity.Property(e => e.Weight)
-                .HasPrecision(18, 2)
+                .HasPrecision(21, 5)
                 .HasColumnName("weight");
             entity.Property(e => e.Dimensions)
                 .HasMaxLength(100)
@@ -966,6 +966,8 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.ToTable("sec_users", "stockflow");
 
+            entity.Property(e => e.StaffCode).HasMaxLength(30).HasColumnName("staff_code");
+            entity.HasIndex(e => e.StaffCode, "uq_sec_users_staff_code").IsUnique();
             entity.HasIndex(e => e.Username, "uq_sec_users_1").IsUnique();
 
             entity.Property(e => e.UserId).HasColumnName("user_id");

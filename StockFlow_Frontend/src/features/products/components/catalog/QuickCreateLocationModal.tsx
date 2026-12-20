@@ -1,5 +1,6 @@
 // src/features/products/components/catalog/QuickCreateLocationModal.tsx
 // Tạo mới vị trí kho nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
+import LimitedText from '@/components/LimitedText';
 import React from 'react';
 import { X, Check, MapPin } from 'lucide-react';
 
@@ -7,8 +8,6 @@ interface QuickCreateLocationModalProps {
   setIsQuickLocationModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   newLocationName: string;
   setNewLocationName: React.Dispatch<React.SetStateAction<string>>;
-  newLocationDesc: string;
-  setNewLocationDesc: React.Dispatch<React.SetStateAction<string>>;
   handleSaveQuickLocation: (e?: React.FormEvent) => void;
 }
 
@@ -16,8 +15,6 @@ export function QuickCreateLocationModal({
   setIsQuickLocationModalOpen,
   newLocationName,
   setNewLocationName,
-  newLocationDesc,
-  setNewLocationDesc,
   handleSaveQuickLocation,
 }: QuickCreateLocationModalProps) {
   return (
@@ -42,7 +39,7 @@ export function QuickCreateLocationModal({
                 <label className="block font-semibold text-slate-700 mb-1.5">
                   Tên vị trí <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
                   autoFocus
                   value={newLocationName}
@@ -50,19 +47,6 @@ export function QuickCreateLocationModal({
                   placeholder="VD: Kệ A-01-T2, Khu Vực B, Dãy C..."
                   required
                   className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Ghi chú / Mô tả vị trí
-                </label>
-                <textarea
-                  rows={2}
-                  value={newLocationDesc}
-                  onChange={(e) => setNewLocationDesc(e.target.value)}
-                  placeholder="Mô tả chi tiết về vị trí này..."
-                  className="w-full p-2.5 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-normal resize-none"
                 />
               </div>
 

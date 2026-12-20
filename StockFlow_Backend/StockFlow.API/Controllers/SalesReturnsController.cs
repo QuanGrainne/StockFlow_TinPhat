@@ -22,6 +22,7 @@ public class SalesReturnsController : ControllerBase
     [HttpGet]
     [RequirePermission("SALES_READ")]
     [RequireFeature("feat-sales-returns")]
+    [ValidateListFilters("COMPLETED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetReturns(
         [FromQuery] string? warehouseIds,
         [FromQuery] string? status,

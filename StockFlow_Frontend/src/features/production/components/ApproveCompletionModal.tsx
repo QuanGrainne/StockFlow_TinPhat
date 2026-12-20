@@ -4,17 +4,20 @@
 // hệ thống TỰ SINH phiếu nhập thành phẩm vào kho đã chọn. Nhập đủ kế hoạch thì lệnh chuyển Hoàn thành;
 // chưa đủ thì lệnh vẫn Đang sản xuất để duyệt nhập tiếp đợt sau (BR-38); tick "Kết thúc lệnh" (bắt buộc lý do)
 // để chuyển Hoàn thành luôn khi không sản xuất bù (vd có thành phẩm lỗi).
-// Vị trí lưu kho: chọn từ trường "Vị trí" của danh mục Hàng hóa, không bắt buộc.
+// Vị trí lưu kho: đã ẩn khỏi form (danh sách cũ lấy "Vị trí" của mọi hàng hóa, không theo kho nhận) → gửi null.
 // Giữ luật của nhập thành phẩm: BR-35 vượt kế hoạch hỏi [Có]/[Không], BR-36 chỉ SL đạt vào tồn,
 // BR-37 cần nhiều NVL hơn số đã xuất → bắt buộc ghi chú (phiếu gắn cờ xem xét).
 
-import React, { useEffect, useMemo, useState } from 'react';
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { vnToday } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
+import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { productionService } from '../services/productionService';
 import type { ProductionOrderDetail } from '../types';
-import { errorText, fmtQty, guardQtyInput, parseQty, producedSoFar, producibleFromIssued, todayIso } from '../utils/productionFormat';
+import { errorText, fmtQty, guardQtyInput, parseQty, validQtyText, producedSoFar, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
@@ -38,26 +41,25 @@ interface LineDraft {
   defectReason: string;
 }
 
+const CONFIRM_WAREHOUSE = '[CONFIRM_WAREHOUSE_CHANGE]';
 const CONFIRM_EXCEED = '[CONFIRM_EXCEED_PLAN]';
 const MATERIAL_WARNING = 'Số thành phẩm cần nhiều NVL hơn số đã xuất';
 const DEFECT_REASONS = ['Trầy xước bề mặt / phồng màng', 'Cong vênh do nhiệt', 'Nứt mối nối', 'Sai độ dày', 'Khác'];
 
 const qtyOrZero = (v: string) => (v.trim() === '' ? 0 : parseQty(v));
-const badQty = (n: number) => Number.isNaN(n) || n < 0 || Math.round(n * 100) !== n * 100;
+const badQty = (text: string) => text !== '' && !validQtyText(text);
 
 export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompletionModalProps) {
   const s = detail.summary;
   const { activeWarehouse, warehouses } = useActiveWarehouse();
   const [warehouseId, setWarehouseId] = useState<number>(activeWarehouse.warehouseId);
-  /** Các vị trí đang dùng trong danh mục Hàng hóa (trường "Vị trí") */
-  const [locations, setLocations] = useState<string[]>([]);
-  const [locationName, setLocationName] = useState('');
   const [lotNumber, setLotNumber] = useState(s.code);
-  const [productionDate, setProductionDate] = useState(todayIso());
+  const [productionDate, setProductionDate] = useState(vnToday);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   // Hỏi xác nhận trước khi duyệt (sinh phiếu nhập thành phẩm, cộng tồn kho)
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [warehouseWarning, setWarehouseWarning] = useState<{ text: string; exceed: boolean } | null>(null);
   const [exceedMsg, setExceedMsg] = useState<string | null>(null);
   const [needReviewNote, setNeedReviewNote] = useState(false);
   const [reviewNote, setReviewNote] = useState('');
@@ -69,15 +71,15 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const [lines, setLines] = useState<LineDraft[]>(() => {
     const items =
       s.items && s.items.length > 0
-        ? s.items.map((it) => ({ ...it, id: it.productionOrderItemId as number | null }))
+        ? s.items.map((it) => ({ ...it, id: it.productionOrderItemId || null }))
         : [{ ...s, id: null, plannedQuantity: s.plannedQuantity, receivedQuantity: s.receivedQuantity }];
     return items.map((it) => {
-      const remaining = Math.max(0, it.plannedQuantity - it.receivedQuantity);
+      const remaining = Math.max(0, Math.round((it.plannedQuantity - it.receivedQuantity) * 100) / 100);
       // Số làm được từ NVL đã xuất − đã nhập (đạt + lỗi) = tối đa duyệt đợt này (backend chặn cùng luật)
-      const producible = producibleFromIssued(detail.materials, it.plannedQuantity, it.id);
+      const producible = producibleFromIssued(detail.materials, it.plannedQuantity, it.id, undefined, items.length > 1);
       const maxApprovable =
         producible == null ? null : Math.max(0, Math.round((producible - producedSoFar(detail.receipts, it.productId)) * 100) / 100);
-      const suggest = maxApprovable == null ? remaining : Math.min(remaining, maxApprovable);
+      const suggest = maxApprovable == null ? 0 : Math.min(remaining, maxApprovable);
       return {
         productionOrderItemId: it.id,
         productCode: it.productCode,
@@ -93,21 +95,6 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     });
   });
 
-  useEffect(() => {
-    let stale = false;
-    productionService
-      .getLocations()
-      .then((items) => {
-        if (!stale) setLocations(items);
-      })
-      .catch(() => {
-        if (!stale) setLocations([]);
-      });
-    return () => {
-      stale = true;
-    };
-  }, []);
-
   const parsed = useMemo(
     () =>
       lines.map((l) => {
@@ -116,13 +103,13 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
         return {
           accepted,
           defect,
-          acceptedBad: badQty(accepted),
-          defectBad: badQty(defect),
-          reasonMissing: !badQty(defect) && defect > 0 && !l.defectReason.trim(),
-          exceeds: !badQty(accepted) && l.received + accepted > l.planned,
+          acceptedBad: badQty(l.accepted),
+          defectBad: badQty(l.defect),
+          reasonMissing: !badQty(l.defect) && defect > 0 && !l.defectReason.trim(),
+          exceeds: !badQty(l.accepted) && Math.round((l.received + accepted) * 100) > Math.round(l.planned * 100),
           // Vượt số làm được từ NVL đã xuất → không cho duyệt
           overMaterial:
-            l.maxApprovable != null && !badQty(accepted) && !badQty(defect) && accepted + defect > l.maxApprovable + 1e-9,
+            l.maxApprovable != null && !badQty(l.accepted) && !badQty(l.defect) && Math.round((accepted + defect) * 100) > Math.round(l.maxApprovable * 100),
         };
       }),
     [lines]
@@ -138,9 +125,18 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   }
 
   function validate(): boolean {
+    if (productionDate && (productionDate > vnToday() || (s.createdDate && productionDate < s.createdDate.slice(0, 10)))) {
+      message.error('Ngày sản xuất phải từ ngày bắt đầu lệnh đến hôm nay.');
+      return false;
+    }
     const badIdx = parsed.findIndex((p) => p.acceptedBad || p.defectBad);
     if (badIdx >= 0) {
       message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải ≥ 0 và tối đa 2 chữ số thập phân.`);
+      return false;
+    }
+    const missing = lines.find((l, i) => l.maxApprovable == null && parsed[i].accepted + parsed[i].defect > 0);
+    if (missing) {
+      message.error('Thành phẩm ' + missing.productCode + ' thiếu định mức hoặc có nhu cầu NVL bằng 0. Vui lòng điều chỉnh trước khi duyệt.');
       return false;
     }
     const overIdx = parsed.findIndex((p) => p.overMaterial);
@@ -167,7 +163,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     return true;
   }
 
-  async function submit(confirmExceed: boolean, note: string | null) {
+  async function submit(confirmExceed: boolean, note: string | null, confirmWarehouseChange = false) {
     if (!validate()) return;
     setBusy(true);
     try {
@@ -181,12 +177,13 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
       const result = await productionService.approveOrder(s.productionOrderId, {
         warehouseId,
         locationId: null,
-        locationName: locationName || null,
+        locationName: null,
         lotNumber: lotNumber.trim() || null,
         productionDate: productionDate || null,
         notes: notes.trim() || null,
         reviewNote: note,
         confirmExceedPlan: confirmExceed,
+        confirmWarehouseChange,
         finishOrder: finishing,
         finishReason: finishing ? finishReason.trim() : null,
         lines: lines.map((l, i) => ({
@@ -207,7 +204,9 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     } catch (err) {
       const msg = errorText(err, 'Không duyệt hoàn thành được lệnh sản xuất');
       if (msg.includes(CONFIRM_EXCEED)) setExceedMsg(msg.replace(CONFIRM_EXCEED, '').trim());
-      else if (msg.startsWith(MATERIAL_WARNING)) setNeedReviewNote(true);
+      else if (msg.includes(CONFIRM_WAREHOUSE)) {
+        setWarehouseWarning({ text: msg.replace(CONFIRM_WAREHOUSE, '').trim(), exceed: confirmExceed });
+      } else if (msg.startsWith(MATERIAL_WARNING)) setNeedReviewNote(true);
       else message.error(msg);
     } finally {
       setBusy(false);
@@ -295,7 +294,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         <td className="py-1.5 px-3 text-right">{fmtQty(l.planned)}</td>
                         <td className="py-1.5 px-3 text-right text-[#16a34a]">{fmtQty(l.received)}</td>
                         <td className={`py-1.5 px-3 text-right font-semibold ${p.overMaterial ? 'text-[#fb2c36]' : 'text-[#0070f4]'}`}>
-                          {l.maxApprovable == null ? '—' : fmtQty(l.maxApprovable)}
+                          {l.maxApprovable == null ? 'Kiểm tra định mức' : fmtQty(l.maxApprovable)}
                         </td>
                         <td className="py-1 px-3">
                           <input
@@ -327,7 +326,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         <tr className="bg-slate-50/60">
                           <td />
                           <td colSpan={6} className="py-1 px-3">
-                            <input
+                            <LimitedText as="input"
                               list="stockflow-approve-defect-reasons"
                               value={l.defectReason}
                               onChange={(e) => updateLine(i, { defectReason: e.target.value })}
@@ -378,7 +377,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
               {finishOrder && (
                 <div>
                   <label className={labelCls}>Lý do kết thúc lệnh *</label>
-                  <textarea
+                  <LimitedText as="textarea"
                     value={finishReason}
                     onChange={(e) => setFinishReason(e.target.value)}
                     maxLength={300}
@@ -409,18 +408,6 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
               </select>
             </div>
             <div>
-              <label className={labelCls}>Vị trí lưu kho</label>
-              {/* Lấy từ trường "Vị trí" của danh mục Hàng hóa; không bắt buộc */}
-              <select value={locationName} onChange={(e) => setLocationName(e.target.value)} className={inputCls}>
-                <option value="">{locations.length === 0 ? 'Danh mục hàng hóa chưa có vị trí' : 'Không chọn vị trí'}</option>
-                {locations.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
               <label className={labelCls}>Số lô thành phẩm</label>
               <input
                 value={lotNumber}
@@ -432,14 +419,14 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             </div>
             <div>
               <label className={labelCls}>Ngày sản xuất</label>
-              <input type="date" value={productionDate} onChange={(e) => setProductionDate(e.target.value)} className={inputCls} />
+              <BusinessTimeInput label="Ngày sản xuất" mode="date" earliest={s.createdDate} value={productionDate} onChange={(e) => setProductionDate(e.target.value)} className={inputCls} />
             </div>
             <div className="md:col-span-2">
               <label className={labelCls}>Ghi chú phiếu nhập</label>
-              <textarea
+              <LimitedText as="textarea"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                maxLength={500}
+                maxLength={400}
                 rows={2}
                 placeholder="Đóng gói, kiểm tra ngoại quan..."
                 className="w-full px-2.5 py-1.5 text-[13px] border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4]"
@@ -448,6 +435,20 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
           </div>
         </div>
       </ProductionDialog>
+
+      {warehouseWarning && (
+        <ConfirmActionDialog
+          title="Kho nhận khác kế hoạch"
+          confirmText="Nhập vào kho đã chọn"
+          onCancel={() => setWarehouseWarning(null)}
+          onConfirm={() => {
+            setWarehouseWarning(null);
+            void submit(warehouseWarning.exceed, currentNote, true);
+          }}
+        >
+          {warehouseWarning.text}
+        </ConfirmActionDialog>
+      )}
 
       {/* BR-35: nhập vượt kế hoạch → [Có] / [Không] */}
       {exceedMsg && (
@@ -515,7 +516,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             </span>
           </div>
           <label className={labelCls}>Ghi chú *</label>
-          <textarea
+          <LimitedText as="textarea"
             value={reviewNote}
             onChange={(e) => setReviewNote(e.target.value)}
             maxLength={500}

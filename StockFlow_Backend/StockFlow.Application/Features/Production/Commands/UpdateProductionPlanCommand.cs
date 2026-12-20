@@ -69,7 +69,10 @@ public class UpdateProductionPlanCommandHandler : IRequestHandler<UpdateProducti
 
         var refError = await ProductionPlanRules.ValidateReferencesAsync(_context, _currentUser, req.Items, ct);
         if (refError != null) return Result.Failure<ProductionPlanDetailDto>(refError);
-        // Chỉ kiểm khi đổi kho xuất NVL: giữ nguyên kho cũ thì vẫn lưu được (VD người lập sau này bị bỏ quyền kho đó)
+        // Kho giữ nguyên vẫn phải hoạt động. Chỉ kiểm lại quyền chọn kho khi đổi kho.
+        if (req.WarehouseId == plan.WarehouseId &&
+            (req.WarehouseId is not int warehouseId || !await ProductionHelper.IsActiveWarehouseAsync(_context, warehouseId, ct)))
+            return Result.Failure<ProductionPlanDetailDto>("Kho xuất nguyên vật liệu chưa được chọn hoặc đã ngừng hoạt động.");
         if (req.WarehouseId != plan.WarehouseId)
         {
             var warehouseError = await ProductionPlanRules.ValidateMaterialWarehouseAsync(
@@ -107,11 +110,8 @@ public class UpdateProductionPlanCommandHandler : IRequestHandler<UpdateProducti
                         $"Số lượng kế hoạch của {codes.GetValueOrDefault(item.ProductId)} không được thấp hơn số đã lập lệnh ({orderedQty:0.##}).");
             }
 
-            var newIds = requestedIds.Where(id => !existingByProduct.ContainsKey(id)).ToList();
-            var withoutBom = await ProductionPlanRules.ProductsWithoutActiveBomAsync(_context, newIds, ct);
-            if (withoutBom.Count > 0)
-                return Result.Failure<ProductionPlanDetailDto>(
-                    $"{ProductionMessages.NoActiveBom} ({string.Join(", ", withoutBom.Select(id => codes.GetValueOrDefault(id)))})");
+            var bomError = await ProductionPlanRules.ValidateActiveBomsAsync(_context, requestedIds.ToList(), ct);
+            if (bomError != null) return Result.Failure<ProductionPlanDetailDto>(bomError);
         }
         else
         {

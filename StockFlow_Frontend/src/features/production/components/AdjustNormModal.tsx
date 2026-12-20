@@ -4,12 +4,13 @@
 // bắt buộc có lý do. Chỉ áp cho lệnh này, BOM gốc không đổi. Nhu cầu mới không thấp hơn số đã xuất;
 // không bỏ được NVL đã xuất.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { Trash2, Undo2 } from 'lucide-react';
 import { productionService } from '../services/productionService';
 import type { AdjustNormLine, ProductionOrderDetail, ProductionProductLookup } from '../types';
-import { errorText, fmtQty, guardQtyInput, parseQty } from '../utils/productionFormat';
+import { calcNormFromRequired, calcRequired, normText, normUnits, errorText, fmtQty, guardQtyInput, parseQty, validQtyText } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
 
@@ -30,28 +31,13 @@ interface Row {
   materialName: string;
   unitName: string;
   issuedQty: number;
-  origNorm: number | null;
+  origNorm: string | null;
   origRate: number | null;
   norm: string;
   rate: string;
   required: string;
   remove: boolean;
 }
-
-/** BR-31: nhu cầu = SL kế hoạch × định mức × (1 + hao hụt%), làm tròn half-up 2 chữ số */
-const calcRequired = (planned: number, norm: number, rate: number) =>
-  Math.round(planned * norm * (1 + rate / 100) * 100 + Number.EPSILON) / 100;
-
-const calcNormFromRequired = (planned: number, required: number, rate: number) => {
-  const denom = planned * (1 + rate / 100);
-  return denom > 0 ? Math.round((required / denom) * 10000 + Number.EPSILON) / 10000 : 0;
-};
-
-/** Số chữ số thập phân người dùng nhập không vượt giới hạn lưu trữ */
-const maxDecimals = (value: string, digits: number) => {
-  const parts = value.trim().replace(',', '.').split('.');
-  return parts.length < 2 || parts[1].length <= digits;
-};
 
 export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProps) {
   const orderItems = useMemo(
@@ -90,7 +76,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
       return {
         key: `r${m.requirementId}`,
         requirementId: m.requirementId,
-        productionOrderItemId: m.productionOrderItemId ?? (matchedItem?.productionOrderItemId || null),
+        productionOrderItemId: m.productionOrderItemId ?? null,
         finishedProductCode: m.finishedProductCode ?? matchedItem?.productCode ?? detail.summary.productCode,
         plannedQty: itemPlanned,
         materialId: m.materialId,
@@ -98,9 +84,9 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         materialName: m.materialName,
         unitName: m.unitName,
         issuedQty: m.issuedQty,
-        origNorm: m.normPerUnit,
+        origNorm: m.normPerUnitText ?? String(m.normPerUnit),
         origRate: m.wastageRate,
-        norm: String(m.normPerUnit),
+        norm: m.normPerUnitText ?? String(m.normPerUnit),
         rate: String(m.wastageRate),
         required: String(m.requiredQty),
         remove: false,
@@ -119,13 +105,15 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         const norm = parseQty(r.norm);
         const rate = r.rate.trim() === '' ? 0 : parseQty(r.rate);
         const reqInput = parseQty(r.required);
-        const normOk = !Number.isNaN(norm) && norm > 0 && maxDecimals(r.norm, 4);
-        const rateOk = !Number.isNaN(rate) && rate >= 0 && rate <= 100 && maxDecimals(r.rate, 2);
-        const required = normOk && rateOk ? calcRequired(r.plannedQty, norm, rate) : !Number.isNaN(reqInput) && reqInput > 0 ? reqInput : null;
-        const belowIssued = required !== null && required < r.issuedQty;
-        const changed =
-          r.remove || r.requirementId === null || (normOk && rateOk && (norm !== r.origNorm || rate !== r.origRate));
-        return { r, norm, rate, normOk, rateOk, required, belowIssued, changed };
+        const normOk = validQtyText(r.norm, 'norm') && norm > 0;
+        const rateOk = r.rate === '' || validQtyText(r.rate, 'rate');
+        const required = normOk && rateOk ? calcRequired(r.plannedQty, r.norm, rate) : null;
+        const requiredOk = validQtyText(r.required) && reqInput > 0 && required === reqInput;
+        const changed = r.remove || r.requirementId === null || (normOk && rateOk &&
+          (r.origNorm === null || normUnits(r.norm) !== normUnits(r.origNorm) || rate !== r.origRate));
+        // Dòng xuất vượt có lý do trước đó chỉ cần kiểm tra lại khi điều chỉnh.
+        const belowIssued = changed && required !== null && required < r.issuedQty;
+        return { r, rate, normOk, rateOk, required, requiredOk, belowIssued, changed };
       }),
     [rows]
   );
@@ -153,8 +141,8 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         const rate = r.rate.trim() === '' ? 0 : parseQty(r.rate);
         const nextReq =
           !Number.isNaN(n) && n > 0 && !Number.isNaN(rate) && rate >= 0
-            ? String(calcRequired(r.plannedQty, n, rate))
-            : r.required;
+            ? String(calcRequired(r.plannedQty, normStr, rate))
+            : '';
         return { ...r, norm: normStr, required: nextReq };
       })
     );
@@ -168,8 +156,8 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         const n = parseQty(r.norm);
         const nextReq =
           !Number.isNaN(n) && n > 0 && !Number.isNaN(rate) && rate >= 0
-            ? String(calcRequired(r.plannedQty, n, rate))
-            : r.required;
+            ? String(calcRequired(r.plannedQty, r.norm, rate))
+            : '';
         return { ...r, rate: rateStr, required: nextReq };
       })
     );
@@ -183,7 +171,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         const rate = r.rate.trim() === '' ? 0 : parseQty(r.rate);
         const nextNorm =
           !Number.isNaN(reqNum) && reqNum > 0 && !Number.isNaN(rate) && rate >= 0
-            ? String(calcNormFromRequired(r.plannedQty, reqNum, rate))
+            ? calcNormFromRequired(r.plannedQty, reqNum, rate)
             : r.norm;
         return { ...r, required: reqStr, norm: nextNorm };
       })
@@ -213,26 +201,38 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         origRate: null,
         norm: '1',
         rate: '0',
-        required: String(calcRequired(itemPlanned, 1, 0)),
+        required: String(calcRequired(itemPlanned, '1', 0)),
         remove: false,
       },
     ]);
   }
 
   async function submit() {
+    const invalid = computed.find((x) => !x.r.remove &&
+      (!x.normOk || !x.rateOk || !x.requiredOk || x.belowIssued));
+    if (invalid) {
+      const { r, normOk, rateOk, required, belowIssued } = invalid;
+      setSelectedItemId(r.productionOrderItemId ?? orderItems[0].productionOrderItemId);
+      const hint = !normOk ? 'Định mức phải lớn hơn 0, tối đa 1.000.000.000.000 và 4 chữ số thập phân.'
+        : !rateOk ? 'Hao hụt từ 0 đến 100%, tối đa 2 chữ số thập phân.'
+        : belowIssued ? 'Nhu cầu không được thấp hơn số lượng đã xuất.'
+        : validQtyText(r.required) && parseQty(r.required) > 0 && required !== null
+          ? 'Nhu cầu theo định mức 4 chữ số thập phân là ' + fmtQty(required) + '. Hãy điều chỉnh lại nhu cầu hoặc định mức.'
+          : 'Nhu cầu phải từ 0,01 đến 1.000.000.000.000, tối đa 2 chữ số thập phân.';
+      message.error(r.finishedProductCode + ' / ' + r.materialCode + ' — ' + hint);
+      return;
+    }
+    const covered = new Set(rows.filter((r) => !r.remove).map((r) => r.productionOrderItemId));
+    const missing = orderItems.find((item) => !covered.has(item.productionOrderItemId) &&
+      !(orderItems.length === 1 && covered.has(null)));
+    if (missing) {
+      setSelectedItemId(missing.productionOrderItemId);
+      message.error('Thành phẩm ' + missing.productCode + ' phải còn ít nhất một nguyên vật liệu.');
+      return;
+    }
     const changedRows = computed.filter((c) => c.changed);
     if (changedRows.length === 0) {
       message.warning('Không có thay đổi định mức nào.');
-      return;
-    }
-    const invalid = changedRows.find((c) => !c.r.remove && (!c.normOk || !c.rateOk));
-    if (invalid) {
-      message.error(`Định mức / hao hụt của ${invalid.r.materialCode} không hợp lệ (định mức > 0, tối đa 4 chữ số thập phân; hao hụt 0–100%).`);
-      return;
-    }
-    const below = changedRows.find((c) => !c.r.remove && c.belowIssued);
-    if (below) {
-      message.error(`Nhu cầu NVL không được thấp hơn số lượng đã xuất (${below.r.materialCode}).`);
       return;
     }
     if (!reason.trim()) {
@@ -244,7 +244,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
       .map((c) => ({
         requirementId: c.r.requirementId,
         materialId: c.r.materialId,
-        normPerUnit: c.r.remove ? 0 : c.norm,
+        normPerUnit: c.r.remove ? 0 : normText(normUnits(c.r.norm)),
         wastageRate: c.r.remove ? 0 : c.rate,
         remove: c.r.remove,
         productionOrderItemId: c.r.productionOrderItemId,
@@ -352,7 +352,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {visibleComputed.map(({ r, normOk, rateOk, belowIssued, changed }) => (
+            {visibleComputed.map(({ r, normOk, rateOk, requiredOk, belowIssued, changed }) => (
               <tr key={r.key} className={r.remove ? 'opacity-50 line-through' : changed ? 'bg-[#fffbeb]/60' : ''}>
                 <td className="py-2 px-3 font-mono font-semibold">
                   {r.materialCode}
@@ -365,7 +365,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                     inputMode="decimal"
                     value={r.norm}
                     disabled={r.remove}
-                    onChange={(e) => guardQtyInput(e.currentTarget, r.norm, (v) => updateNorm(r.key, v))}
+                    onChange={(e) => guardQtyInput(e.currentTarget, r.norm, (v) => updateNorm(r.key, v), 'norm')}
                     className={cellInput(!r.remove && !normOk)}
                     title="Sửa Định mức / 1 đv sẽ tự tính Nhu cầu mới"
                   />
@@ -375,7 +375,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                     inputMode="decimal"
                     value={r.rate}
                     disabled={r.remove}
-                    onChange={(e) => updateRate(r.key, e.target.value)}
+                    onChange={(e) => guardQtyInput(e.currentTarget, r.rate, (v) => updateRate(r.key, v), 'rate')}
                     className={cellInput(!r.remove && !rateOk)}
                   />
                 </td>
@@ -385,7 +385,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                     value={r.required}
                     disabled={r.remove}
                     onChange={(e) => guardQtyInput(e.currentTarget, r.required, (v) => updateRequired(r.key, v))}
-                    className={`${cellInput(!r.remove && belowIssued)} font-semibold`}
+                    className={`${cellInput(!r.remove && (!requiredOk || belowIssued))} font-semibold`}
                     title="Sửa Nhu cầu mới sẽ tự chia ngược lại Định mức / 1 đv"
                   />
                 </td>
@@ -429,7 +429,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         <label className={labelCls}>
           Lý do điều chỉnh <span className="text-[#fb2c36]">*</span>
         </label>
-        <textarea
+        <LimitedText as="textarea"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={300}

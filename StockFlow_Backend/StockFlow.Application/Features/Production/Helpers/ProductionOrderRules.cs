@@ -11,6 +11,8 @@ namespace StockFlow.Application.Features.Production.Helpers;
 /// <summary>Luật dùng chung khi lập / sửa lệnh sản xuất (UC-59, E58.2, BR-31): theo đúng BOM, kiểm tra thiếu NVL tại kho.</summary>
 public static class ProductionOrderRules
 {
+    public static string LockKey(int orderId) => $"production-order:{orderId}";
+
     /// <summary>E58.2: hạn hoàn thành không được ở quá khứ (so theo ngày giờ Việt Nam).</summary>
     public static string? ValidateDeadline(DateTime? deadline)
     {
@@ -101,6 +103,22 @@ public static class ProductionOrderRules
                 return $"{ProductionMessages.NoActiveBom} ({products[it.ProductId].ProductCode})";
         }
 
+        var materialError = await ProductionPlanRules.ValidateMaterialsAsync(context,
+            boms.Values.SelectMany(b => b.DtlBomItems).Select(i => i.MaterialId), ct);
+        if (materialError != null) return materialError;
+
+        foreach (var it in items)
+        {
+            foreach (var line in boms[it.ProductId].DtlBomItems)
+            {
+                if (!ProductionPolicy.TryCalculateRequirement(it.PlannedQuantity, line.Quantity ?? 0, line.WastageRate ?? 0, out var required)
+                    || required > MoneyValidationConstants.MaxQuantity)
+                    return $"Nhu cầu từng nguyên vật liệu của {products[it.ProductId].ProductCode} không được vượt quá 1.000.000.000.000.";
+                if (required <= 0)
+                    return $"Nhu cầu nguyên vật liệu của {products[it.ProductId].ProductCode} sau khi làm tròn phải đạt ít nhất 0,01. Vui lòng kiểm tra số lượng lập lệnh và định mức.";
+            }
+        }
+
         var firstItem = items[0];
         order.ProductId = firstItem.ProductId;
         order.BomId = boms[firstItem.ProductId].BomId;
@@ -119,11 +137,6 @@ public static class ProductionOrderRules
                 Notes = string.IsNullOrWhiteSpace(it.Notes) ? null : it.Notes.Trim(),
             };
             context.DtlProductionOrderItems.Add(orderItem);
-
-            // V-04: nhu cầu tính ra phải lưu được vào numeric(18,2)
-            if (bom.DtlBomItems.Any(b => !ProductionPolicy.TryCalculateRequirement(
-                    it.PlannedQuantity, b.Quantity ?? 0, b.WastageRate ?? 0, out _)))
-                return ProductionMessages.QuantityLimit;
 
             // BR-31: nhu cầu NVL = SL kế hoạch × định mức BOM × (1 + hao hụt %)
             AddRequirementsFromBom(context, order, bom, it.PlannedQuantity, orderItem);

@@ -48,7 +48,7 @@ public class ApproveProductionPlanCommandHandler : IRequestHandler<ApproveProduc
 
         // R-05: chặn duyệt nếu thành phẩm / BOM đã thay đổi sau khi gửi duyệt
         var readyError = await ProductionPlanRules.ValidateReadyForApprovalAsync(
-            _context, plan.DtlProductionPlanItems.Select(i => i.ProductId).ToList(), ct);
+            _context, plan, ct);
         if (readyError != null)
             return Result.Failure<ProductionPlanDetailDto>($"Không duyệt được kế hoạch. {readyError}");
 

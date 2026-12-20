@@ -7,6 +7,8 @@ public partial class SecUser
 {
     public int UserId { get; set; }
 
+    public string? StaffCode { get; set; }
+
     public string? Username { get; set; }
 
     public string? PasswordHash { get; set; }

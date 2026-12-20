@@ -55,6 +55,19 @@ public class ExceptionHandlingMiddleware(RequestDelegate next, ILogger<Exception
                 message = "Tồn kho vừa được người khác cập nhật, vui lòng thử lại."
             }));
         }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException dbEx)
+            when (dbEx.InnerException is Npgsql.PostgresException { SqlState: "22001" })
+        {
+            logger.LogWarning(dbEx, "String length exceeded on {Path}", context.Request.Path);
+            context.Response.StatusCode = (int)HttpStatusCode.BadRequest;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsync(JsonSerializer.Serialize(new
+            {
+                status = 400,
+                code = "VALUE_TOO_LONG",
+                message = "Nội dung nhập vào vượt quá độ dài tối đa cho phép."
+            }));
+        }
         catch (Exception ex) when (ex is OverflowException ||
                                    (ex is Microsoft.EntityFrameworkCore.DbUpdateException dbEx &&
                                     dbEx.InnerException is Npgsql.PostgresException { SqlState: "22003" }))

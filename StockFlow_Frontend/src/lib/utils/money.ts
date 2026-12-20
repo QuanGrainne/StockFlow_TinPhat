@@ -19,6 +19,9 @@ export const MAX_QUANTITY = 1_000_000_000_000;
 /** Chuỗi chữ số thô của mốc số lượng 10^12, dùng cho chặn ký tự ngay lúc gõ */
 export const MAX_QUANTITY_DIGITS = '1000000000000';
 
+/** Trị tuyệt đối tối đa cho ô lọc tiền và số lượng. */
+export const MAX_FILTER_DIGITS = '1000000000000';
+
 /** Chuỗi chữ số thô của mốc đơn giá 10^12, dùng khi cần so sánh dạng chuỗi cho nhất quán */
 export const MAX_UNIT_PRICE_DIGITS = '1000000000000';
 
@@ -138,6 +141,17 @@ export function guardUnitPriceKeystroke(
  * (vd Số lượng, Giảm giá) để tên gọi tại nơi dùng rõ nghĩa hơn. Hành vi và chữ ký giống hệt.
  */
 export const guardNumericKeystroke = guardUnitPriceKeystroke;
+
+/**
+ * Bản gọn cho ô số nguyên có kiểm soát (controlled) không cần giữ con trỏ: bỏ mọi ký tự không phải chữ số rồi trả về
+ * số mới, hoặc null nếu vượt `maxDigits` — nơi gọi bỏ qua thì React tự trả ô về giá trị cũ.
+ * Giá trị đang có đã lớn hơn ngưỡng (dữ liệu cũ) thì vẫn cho giảm dần, không khoá cứng ô.
+ */
+export function acceptDigits(raw: string, previous: number, maxDigits: string = MAX_UNIT_PRICE_DIGITS): number | null {
+  const digits = raw.replace(/\D/g, '');
+  if (digitStringExceeds(digits, maxDigits) && digitStringExceeds(digits, moneyDigits(previous))) return null;
+  return Number(digits) || 0;
+}
 
 // ─── Hiển thị số tiền lớn dạng khoa học (1E+18 … 1E+24) ──────────────────────
 // Chỉ đổi CÁCH HIỂN THỊ, không đổi giá trị thật: giá trị gốc vẫn được giữ nguyên để tính toán

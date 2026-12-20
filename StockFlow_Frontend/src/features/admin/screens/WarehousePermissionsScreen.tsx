@@ -1,6 +1,9 @@
 // src/features/admin/screens/WarehousePermissionsScreen.tsx
 // Màn hình 3.2.1.9: Danh sách phân quyền kho (Data Isolation) theo giao diện AI Studio Ảnh 4
 
+import LimitedText from '@/components/LimitedText';
+import MasterCodeInput from '@/components/MasterCodeInput';
+import { masterCodeError } from '@/utils/masterCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState, useEffect } from 'react';
 import {
@@ -20,6 +23,7 @@ import {
 import { StaffAccount, WarehouseFacility } from '../types';
 import { adminService } from '../services/adminService';
 import { refreshAuthorizedWarehouses } from '@/lib/warehouse/useActiveWarehouse';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 export const getNextWarehouseCode = (list: WarehouseFacility[]): string => {
   let maxNum = 0;
@@ -74,7 +78,6 @@ export const WarehousePermissionsScreen: React.FC = () => {
   const [isUpdatingWh, setIsUpdatingWh] = useState(false);
   const [editWhError, setEditWhError] = useState('');
 
-  const suggestedWhCode = getNextWarehouseCode(facilities);
   const isWhCodeDuplicate = newWhCode.trim()
     ? facilities.some((f) => f.code.toUpperCase() === newWhCode.trim().toUpperCase())
     : false;
@@ -165,7 +168,8 @@ export const WarehousePermissionsScreen: React.FC = () => {
   };
 
   const handleSaveNewWarehouse = async () => {
-    const finalCode = newWhCode.trim() ? newWhCode.trim().toUpperCase() : suggestedWhCode;
+    const codeError = masterCodeError(newWhCode, 'warehouse');
+    if (codeError) return setCreateWhError(codeError);
     if (isWhCodeDuplicate) {
       setCreateWhError('Mã kho đã tồn tại trong hệ thống, vui lòng chọn mã khác');
       return;
@@ -183,13 +187,13 @@ export const WarehousePermissionsScreen: React.FC = () => {
     setCreateWhError('');
     try {
       const created = await adminService.createWarehouseFacility({
-        code: finalCode,
+        code: newWhCode,
         name: newWhName.trim(),
         address: newWhAddress.trim(),
         area: newWhArea.trim(),
       });
       setFacilities((prev) => [created, ...prev]);
-      showToast(`Đã thêm mới cơ sở kho: ${created.name} (${finalCode})`);
+      showToast(`Đã thêm mới cơ sở kho: ${created.name} (${created.code})`);
       setCreateWhModalOpen(false);
       await loadData();
     } catch (err: any) {
@@ -272,8 +276,8 @@ export const WarehousePermissionsScreen: React.FC = () => {
 
   const filteredStaff = staffList.filter((s) => {
     const matchSearch =
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.code.toLowerCase().includes(search.toLowerCase());
+      s.name.toLowerCase().includes(search.trim().toLowerCase()) ||
+      s.code.toLowerCase().includes(search.trim().toLowerCase());
     const matchWh =
       warehouseFilter === 'ALL' ||
       (s.assignedWarehouses && s.assignedWarehouses.includes(warehouseFilter));
@@ -387,6 +391,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm nhân sự theo tên, mã NV..."
@@ -659,13 +664,13 @@ export const WarehousePermissionsScreen: React.FC = () => {
             <div className="space-y-4 mb-6">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
-                  Mã kho <span className="text-red-500">*</span>
+                  Mã kho
                 </label>
-                <input
+                <MasterCodeInput kind="warehouse"
                   type="text"
                   value={newWhCode}
-                  onChange={(e) => {
-                    setNewWhCode(e.target.value);
+                  onChange={(value) => {
+                    setNewWhCode(value);
                     if (createWhError) setCreateWhError('');
                   }}
                   placeholder="Tự động"
@@ -701,9 +706,10 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Địa chỉ kho <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input"
                   type="text"
                   value={newWhAddress}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setNewWhAddress(e.target.value)}
                   placeholder="Vd: Số 10 Duy Tân, Cầu Giấy, Hà Nội"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
@@ -717,6 +723,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <input
                   type="text"
                   value={newWhArea}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setNewWhArea(e.target.value)}
                   placeholder="Vd: 3,500 m²"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
@@ -807,9 +814,10 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Địa chỉ kho <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input"
                   type="text"
                   value={editWhAddress}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setEditWhAddress(e.target.value)}
                   placeholder="Vd: Số 18 Đường Dệt May, Gia Lâm, Hà Nội"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
@@ -823,6 +831,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <input
                   type="text"
                   value={editWhArea}
+                  maxLength={SHORT_TEXT_MAX_LENGTH}
                   onChange={(e) => setEditWhArea(e.target.value)}
                   placeholder="Vd: 8,500 m²"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"

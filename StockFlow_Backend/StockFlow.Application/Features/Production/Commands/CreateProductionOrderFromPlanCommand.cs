@@ -28,7 +28,10 @@ public class CreateProductionOrderFromPlanCommandValidator : AbstractValidator<C
         RuleFor(x => x.Request)
             .Must(r => (r.Items is { Count: > 0 }) || (r.ProductId > 0 && r.PlannedQuantity > 0))
             .WithMessage("Vui lòng chọn ít nhất một thành phẩm và nhập số lượng kế hoạch lớn hơn 0.");
-        RuleFor(x => x.Request.Workshop).MaximumLength(200).WithMessage("Tên xưởng tối đa 200 ký tự.");
+        // Xưởng phụ trách bắt buộc khi lập lệnh (lệnh phải giao cho một xưởng cụ thể)
+        RuleFor(x => x.Request.Workshop)
+            .Must(w => !string.IsNullOrWhiteSpace(w)).WithMessage("Vui lòng nhập xưởng phụ trách.")
+            .MaximumLength(200).WithMessage("Tên xưởng tối đa 200 ký tự.");
         RuleFor(x => x.Request.Notes).MaximumLength(500).WithMessage("Ghi chú tối đa 500 ký tự.");
         RuleFor(x => x.Request.ClientRequestId)
             .MaximumLength(ProductionPlanRules.ClientRequestIdMaxLength).WithMessage("Mã yêu cầu tối đa 64 ký tự.");
@@ -98,6 +101,10 @@ public class CreateProductionOrderFromPlanCommandHandler
         var quantityError = await ProductionPlanRules.ValidateOrderQuantitiesAsync(
             _context, plan.ProductionPlanId, quantities, null, ct);
         if (quantityError != null) return Result.Failure<ProductionOrderDetailDto>(quantityError);
+
+        var warehouseError = await ProductionPlanRules.ValidateActiveWarehousesAsync(_context, plan.WarehouseId,
+            plan.DtlProductionPlanItems.Where(i => quantities.ContainsKey(i.ProductId)).Select(i => i.WarehouseId), ct);
+        if (warehouseError != null) return Result.Failure<ProductionOrderDetailDto>(warehouseError);
 
         var deadline = req.Deadline?.Date
             ?? plan.DtlProductionPlanItems

@@ -84,18 +84,18 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
 
         // 2. Sinh mã phiếu chuyển
         string finalCode;
-        // Mã trống / placeholder / "Copy_CK..." (phiếu sao chép) → tự sinh mã mới
-        if (string.IsNullOrWhiteSpace(req.TransferCode)
-            || req.TransferCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase)
-            || req.TransferCode.Trim().StartsWith("Copy_", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrWhiteSpace(req.TransferCode))
         {
             finalCode = await TransferHelper.GenerateNextTransferCodeAsync(_context, cancellationToken);
         }
         else
         {
-            finalCode = req.TransferCode.Trim().ToUpper();
+            var configuredPrefix = await TransferHelper.GetPrefixAsync(_context, cancellationToken);
+            if (DocumentCode.Validate(req.TransferCode, configuredPrefix, "Mã phiếu chuyển") is { } codeError)
+                return Result.Failure<TransferDetailDto>(codeError);
+            finalCode = req.TransferCode.Trim().ToUpperInvariant();
             var exists = await _context.TrxStockTransfers
-                .AnyAsync(t => t.TransferCode == finalCode, cancellationToken);
+                .AnyAsync(t => t.TransferCode!.Trim().ToUpper() == finalCode, cancellationToken);
             if (exists)
             {
                 return Result.Failure<TransferDetailDto>($"Mã phiếu chuyển '{finalCode}' đã tồn tại trong hệ thống.");
@@ -106,6 +106,8 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
                          string.Equals(req.Status, "COMPLETE", StringComparison.OrdinalIgnoreCase);
 
         var transferDate = TransferHelper.GetVietnamTime(req.TransferDate);
+        if (VietnamTime.IsFuture(transferDate))
+            return Result.Failure<TransferDetailDto>("Thời gian chuyển hàng không được ở tương lai.");
 
         // 3. Luôn lưu phiếu ở trạng thái Phiếu tạm trước; nếu chọn Hoàn thành thì xuất chuyển bằng đúng logic
         //    của bước "Xuất hàng" (kiểm tra đủ tồn, trừ tồn theo giá vốn, ghi thẻ kho) trong cùng 1 giao dịch.

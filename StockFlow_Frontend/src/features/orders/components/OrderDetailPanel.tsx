@@ -8,6 +8,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
@@ -17,7 +18,7 @@ import { CustomerReceiptModal } from '@/features/customers';
 
 import type { OrderDetail } from '../types';
 import { orderService } from '../services/orderService';
-import { exportInvoiceDetailToXLSX, formatDateTime, paymentMethodLabel, printInvoice, stripNoteTags } from '../utils/invoiceUtils';
+import { exportInvoiceDetailToXLSX, formatDateTime, paymentMethodLabel, printInvoice, stripNoteTags, userNoteMaxLength } from '../utils/invoiceUtils';
 import { newPosId, queuePosTab, type PosLine } from '@/features/pos/utils/posTabs';
 import InvoicePreviewModal, { invoiceLinkHref } from './InvoicePreviewModal';
 
@@ -178,6 +179,8 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
   const fetchOrder = () => setReloadTick((t) => t + 1);
 
   const openPos = () => (onOpenPos ? onOpenPos() : router.push('/pos'));
+
+  const notesMax = userNoteMaxLength(order?.notes, salesRep);
 
   const handleSave = async () => {
     if (!order) return;
@@ -425,13 +428,14 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
 
             {/* Ghi chú | Tổng kết */}
             <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-              <textarea
+              <LimitedText as="textarea" wrapperClassName="md:col-span-7"
                 rows={4}
                 value={notes}
+                maxLength={notesMax}
                 onChange={(e) => setNotes(e.target.value)}
                 disabled={isCancelled}
                 placeholder="Ghi chú..."
-                className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9] md:col-span-7"
+                className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9]"
               />
               <dl className="space-y-2 md:col-span-5 text-[13px]">
                 <div className="flex justify-between">
@@ -480,17 +484,14 @@ export const OrderDetailPanel: React.FC<OrderDetailPanelProps> = ({
                     </div>
                   </div>
                 )}
-                {/* Hàng khách trả được trừ vào công nợ: Còn nợ bên dưới đã trừ phần này (khớp Nợ hiện tại của khách) */}
+                {/* Hàng khách trả được trừ vào công nợ.
+                    Không hiện "Còn nợ" của riêng hóa đơn (như KiotViet): khách có tiền dư (dư nợ âm) từ lần trước thì
+                    công nợ thật của khách đã trừ phần dư, số "Còn nợ" của hóa đơn dễ bị hiểu là khách vẫn nợ.
+                    Xem công nợ ở tab "Nợ cần thu từ khách" của khách hàng. */}
                 {(order.returnDebtOffset ?? 0) > 0 && (
                   <div className="flex justify-between">
                     <dt className="text-[#677484]">Trả hàng trừ công nợ</dt>
                     <dd className="font-mono">{money.format(order.returnDebtOffset ?? 0)}</dd>
-                  </div>
-                )}
-                {order.outstandingAmount > 0 && (
-                  <div className="flex justify-between font-semibold text-[#fb2c36]">
-                    <dt>Còn nợ</dt>
-                    <dd className="font-mono">{money.format(order.outstandingAmount)}</dd>
                   </div>
                 )}
               </dl>

@@ -24,6 +24,8 @@ public class CancelProductionOrderCommandHandler : IRequestHandler<CancelProduct
 
     public async Task<Result<ProductionOrderDetailDto>> Handle(CancelProductionOrderCommand command, CancellationToken ct)
     {
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(command.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders.FirstOrDefaultAsync(o => o.ProductionOrderId == command.ProductionOrderId, ct);
         if (order == null) return Result.Failure<ProductionOrderDetailDto>(ProductionMessages.OrderNotFound);
 
@@ -34,6 +36,7 @@ public class CancelProductionOrderCommandHandler : IRequestHandler<CancelProduct
 
         order.MarkCancelled();
         await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var detail = await ProductionReader.OrderDetailAsync(_context, _currentUser, order.ProductionOrderId, null, ct);
         return Result.Success(detail!);

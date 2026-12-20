@@ -1,5 +1,7 @@
 'use client';
 
+import RangeCalendarDays from '@/components/filters/RangeCalendarDays';
+import AmountRange from '@/components/filters/AmountRange';
 import { clampPopoverLeft, DATE_POPOVER_WIDTH, PRESET_POPOVER_WIDTH } from '@/lib/ui/popover';
 import {
   Calendar,
@@ -51,19 +53,12 @@ export type FilterSidebarState = {
   createdDate?: string;
   createdDateFrom?: string;
   createdDateTo?: string;
-  // Attributes matching screenshots
-  attrType: string;
-  attrColor: string;
-  attrSize: string;
-  attrKg?: string;
-  attrKho?: string;
-  attrThung?: string;
+  /** Lọc theo thuộc tính thật của hàng hóa: tên thuộc tính (VD "MÀU SẮC") → giá trị cần tìm */
+  attrValues?: Record<string, string>;
   supplier?: string;
   suppliers?: string[];
   location?: string;
   locations?: string[];
-  productType?: string;
-  productTypes?: string[];
   directSale: DirectSaleType;
   businessStatus: BusinessStatusType;
   channelLinked?: 'all' | 'yes' | 'no';
@@ -74,6 +69,8 @@ type ProductFilterSidebarProps = {
   onChange: (patch: Partial<FilterSidebarState>) => void;
   onCreateCategory: () => void;
   onCreateLocation?: () => void;
+  /** Bút chì cạnh từng vị trí ở bộ lọc: mở hộp Sửa vị trí (đổi tên / xóa) */
+  onEditLocation?: (name: string) => void;
   categoriesList?: string[];
   categoryCounts?: Record<string, number>;
   /** Nhóm hàng thật trong DB: hiện nút bút chì để sửa / xóa (nhóm loại hàng, nhóm mặc định thì không) */
@@ -81,6 +78,8 @@ type ProductFilterSidebarProps = {
   onEditCategory?: (name: string) => void;
   suppliersList?: string[];
   locationsList?: string[];
+  /** Tên thuộc tính đang có trên hàng hóa (lấy từ dữ liệu thật) – mỗi tên một ô lọc */
+  attributeNames?: string[];
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   onResetFilters?: () => void;
@@ -92,12 +91,9 @@ export const INITIAL_FILTER_STATE: FilterSidebarState = {
   stockCriteria: 'all',
   expectedOutOfStockType: 'all',
   createdDateType: 'all',
-  attrType: '',
-  attrColor: '',
-  attrSize: '',
+  attrValues: {},
   suppliers: [],
   locations: [],
-  productTypes: [],
   directSale: 'all',
   // Mặc định chỉ hiện hàng đang kinh doanh
   businessStatus: 'active',
@@ -107,27 +103,6 @@ export const INITIAL_FILTER_STATE: FilterSidebarState = {
 // Không truyền danh sách nhóm thì để trống (không dùng nhóm viết cứng không có trong DB)
 const DEFAULT_CATEGORIES: string[] = [];
 
-const DEFAULT_SUPPLIERS = [
-  'kiểm kho',
-  'tuân xả vải',
-  'xưởng sỉ',
-  'Ba Vì Milk',
-  'Công ty TNHH Tín Phát',
-  'Tập đoàn Hoa Sen',
-  'Thép Hòa Phát',
-  'Sơn AkzoNobel Việt Nam',
-  'Nhà máy Cơ khí Miền Bắc',
-];
-
-const DEFAULT_LOCATIONS = [
-  'Kho thành phẩm',
-  'Kho nguyên vật liệu',
-  'Khu A - Kệ 01',
-  'Khu B - Kệ 02',
-  'Khu C - Kệ 03',
-];
-
-const PRODUCT_TYPES = ['Hàng hóa', 'Dịch vụ', 'Combo - đóng gói'];
 
 const STOCK_CRITERIA_OPTIONS: { label: string; value: StockCriteriaType }[] = [
   { label: 'Tất cả', value: 'all' },
@@ -189,10 +164,8 @@ function CalendarMonth({
   const totalCells = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
 
   // Calculate effective range for continuous selection highlighting
-  const effectiveFrom = range.from;
-  const effectiveTo = range.to || (selecting && hoverDate ? hoverDate : undefined);
-  const start = effectiveFrom && effectiveTo ? (effectiveFrom <= effectiveTo ? effectiveFrom : effectiveTo) : effectiveFrom;
-  const end = effectiveFrom && effectiveTo ? (effectiveFrom <= effectiveTo ? effectiveTo : effectiveFrom) : undefined;
+  const start = range.from;
+  const end = range.to || (selecting && hoverDate ? hoverDate : undefined);
 
   return (
     <div className="min-w-0 flex-1">
@@ -223,7 +196,8 @@ function CalendarMonth({
           const value = toDateKey(new Date(month.getFullYear(), month.getMonth(), dayNum));
           const isPast = minDate ? value < minDate : false;
           const isFuture = maxDate ? value > maxDate : false;
-          const isDisabled = isPast || isFuture;
+          const beforeStart = selecting && range.from && value < range.from;
+          const isDisabled = isPast || isFuture || beforeStart;
 
           const isEndpoint = value === range.from || (range.to && value === range.to);
           const inRange = Boolean(start && end && value >= start && value <= end && !isEndpoint);
@@ -233,7 +207,7 @@ function CalendarMonth({
               <span
                 key={value}
                 className="h-8 w-8 mx-auto flex items-center justify-center text-xs text-slate-300 opacity-30 cursor-not-allowed select-none"
-                title="Ngày đã qua không thể chọn"
+                title={beforeStart ? "Đến ngày không được trước ngày bắt đầu." : "Ngày nằm ngoài phạm vi cho phép."}
               >
                 {dayNum}
               </span>
@@ -386,11 +360,8 @@ function DateRangePopover({
       setHoverDate(null);
     } else {
       // Click 2: Chọn Đến ngày và khóa dải
-      if (draft.from && date < draft.from) {
-        setDraft({ from: date, to: draft.from });
-      } else {
-        setDraft({ from: draft.from, to: date });
-      }
+      if (!draft.from || date < draft.from) return;
+      setDraft({ from: draft.from, to: date });
       setSelecting(false);
       setHoverDate(null);
     }
@@ -407,7 +378,7 @@ function DateRangePopover({
   };
 
   const handleApplyClick = () => {
-    if (!draft.from) return;
+    if (!draft.from || (draft.to && draft.to < draft.from)) return;
     onApply({
       from: draft.from,
       to: draft.to || draft.from,
@@ -885,6 +856,7 @@ function MultiSelectPillBox({
   onToggle,
   onClose,
   onCreateNew,
+  onEditOption,
 }: {
   label: string;
   placeholder?: string;
@@ -895,6 +867,8 @@ function MultiSelectPillBox({
   onToggle: () => void;
   onClose: () => void;
   onCreateNew?: () => void;
+  /** Có thì mỗi lựa chọn có nút bút chì (hiện khi rê chuột) để sửa tên / xóa */
+  onEditOption?: (option: string) => void;
 }) {
   const [search, setSearch] = useState('');
   const boxRef = useRef<HTMLDivElement>(null);
@@ -1000,7 +974,7 @@ function MultiSelectPillBox({
                         onChange([...selected, opt]);
                       }
                     }}
-                    className={`px-3 py-1.5 text-xs cursor-pointer flex items-center justify-between transition ${
+                    className={`group px-3 py-1.5 text-xs cursor-pointer flex items-center justify-between transition ${
                       isChecked ? 'bg-blue-50 text-blue-700 font-semibold' : 'text-slate-700 hover:bg-slate-50'
                     }`}
                   >
@@ -1014,6 +988,21 @@ function MultiSelectPillBox({
                       </div>
                       <span className="truncate">{opt}</span>
                     </div>
+                    {onEditOption && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          // Không tick lựa chọn khi bấm bút chì
+                          e.stopPropagation();
+                          onClose();
+                          onEditOption(opt);
+                        }}
+                        className="ml-1 p-1 rounded text-slate-400 opacity-0 group-hover:opacity-100 hover:text-[#0071BA] hover:bg-blue-50 transition cursor-pointer shrink-0"
+                        title={`Sửa / xóa "${opt}"`}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    )}
                   </div>
                 );
               })
@@ -1076,12 +1065,14 @@ export default function ProductFilterSidebar({
   onChange,
   onCreateCategory,
   onCreateLocation,
+  onEditLocation,
   categoriesList = DEFAULT_CATEGORIES,
   categoryCounts = {},
   editableCategories,
   onEditCategory,
-  suppliersList = DEFAULT_SUPPLIERS,
-  locationsList = DEFAULT_LOCATIONS,
+  suppliersList = [],
+  locationsList = [],
+  attributeNames = [],
   isCollapsed = false,
   onToggleCollapse,
   onResetFilters,
@@ -1140,7 +1131,6 @@ export default function ProductFilterSidebar({
   const [stockOpen, setStockOpen] = useState(false);
   const [supplierOpen, setSupplierOpen] = useState(false);
   const [locationOpen, setLocationOpen] = useState(false);
-  const [typeOpen, setTypeOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
 
   // Popover for Expected Date
@@ -1229,7 +1219,6 @@ export default function ProductFilterSidebar({
       setStockOpen(false);
       setSupplierOpen(false);
       setLocationOpen(false);
-      setTypeOpen(false);
       setStatusOpen(false);
       setExpectedPeriodPopoverOpen(false);
       setExpectedDateRangeOpen(false);
@@ -1274,13 +1263,7 @@ export default function ProductFilterSidebar({
   const handleOpenCreatedCustom = () => {
     const f = state.createdDateFrom ? parseISODate(state.createdDateFrom) : new Date();
     const t = state.createdDateTo ? parseISODate(state.createdDateTo) : new Date();
-
-    onChange({
-      createdDateType: 'custom',
-      createdDateFrom: toISODate(f),
-      createdDateTo: toISODate(t),
-    });
-
+    // Chỉ áp dụng bộ lọc khi người dùng xác nhận.
     setTempFrom(f);
     setTempTo(t);
     setLeftMonth(new Date(f.getFullYear(), f.getMonth(), 1));
@@ -1320,20 +1303,10 @@ export default function ProductFilterSidebar({
   };
 
   const handleApplyCreatedCustom = () => {
-    let f = tempFrom;
-    let t = tempTo;
-    if (f > t) {
-      const tmp = f;
-      f = t;
-      t = tmp;
-    }
-    const fromISO = toISODate(f);
-    const toISO = toISODate(t);
-    onChange({
-      createdDateType: 'custom',
-      createdDateFrom: fromISO,
-      createdDateTo: toISO,
-    });
+    const from = toISODate(tempFrom);
+    const to = toISODate(tempTo);
+    if (from > to) return;
+    onChange({ createdDateType: 'custom', createdDateFrom: from, createdDateTo: to });
     setShowCustomPopover(false);
   };
 
@@ -1345,97 +1318,10 @@ export default function ProductFilterSidebar({
     setRightMonth(new Date(today.getFullYear(), today.getMonth(), 1));
   };
 
-  const renderCreatedCalendarDays = (monthDate: Date, isLeftCalendar: boolean) => {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-
-    const firstDay = new Date(year, month, 1);
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysInPrevMonth = new Date(year, month, 0).getDate();
-
-    const startDayIndex = (firstDay.getDay() + 6) % 7;
-
-    interface DayItem {
-      date: Date;
-      dayNum: number;
-      isCurrentMonth: boolean;
-      iso: string;
-    }
-
-    const days: DayItem[] = [];
-
-    for (let i = startDayIndex - 1; i >= 0; i--) {
-      const d = daysInPrevMonth - i;
-      const date = new Date(year, month - 1, d);
-      days.push({
-        date,
-        dayNum: d,
-        isCurrentMonth: false,
-        iso: toISODate(date),
-      });
-    }
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const date = new Date(year, month, d);
-      days.push({
-        date,
-        dayNum: d,
-        isCurrentMonth: true,
-        iso: toISODate(date),
-      });
-    }
-
-    let nextDay = 1;
-    while (days.length % 7 !== 0 || days.length < 35) {
-      const date = new Date(year, month + 1, nextDay);
-      days.push({
-        date,
-        dayNum: nextDay,
-        isCurrentMonth: false,
-        iso: toISODate(date),
-      });
-      nextDay++;
-    }
-
-    const fromISO = toISODate(tempFrom);
-    const toISO = toISODate(tempTo);
-
-    return (
-      <div className="grid grid-cols-7 gap-y-1 text-center text-xs">
-        {days.map((item, idx) => {
-          const isSelected = isLeftCalendar
-            ? item.iso === fromISO
-            : item.iso === toISO;
-
-          return (
-            <div
-              key={idx}
-              onClick={() => {
-                if (isLeftCalendar) {
-                  setTempFrom(item.date);
-                } else {
-                  setTempTo(item.date);
-                }
-              }}
-              className="h-8 flex items-center justify-center cursor-pointer transition relative"
-            >
-              <span
-                className={`w-7 h-7 flex items-center justify-center rounded-full text-xs transition ${
-                  isSelected
-                    ? 'bg-[#0070f4] text-white font-bold shadow-xs'
-                    : item.isCurrentMonth
-                    ? 'text-[#15171a] hover:bg-[#f7f8f9] font-medium'
-                    : 'text-slate-300 hover:bg-[#f7f8f9]'
-                }`}
-              >
-                {item.dayNum}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
+  const renderCreatedCalendarDays = (month: Date, start: boolean) => (
+    <RangeCalendarDays month={month} start={start} from={tempFrom} to={tempTo}
+      onSelect={start ? setTempFrom : setTempTo} />
+  );
 
   const filteredCategories = categoriesList.filter((cat) =>
     cat.toLowerCase().includes(categorySearch.trim().toLowerCase())
@@ -1510,7 +1396,6 @@ export default function ProductFilterSidebar({
                 setStockOpen(false);
                 setSupplierOpen(false);
                 setLocationOpen(false);
-                setTypeOpen(false);
                 setStatusOpen(false);
                 setShowPresetPopover(false);
                 setShowCustomPopover(false);
@@ -1696,7 +1581,6 @@ export default function ProductFilterSidebar({
                 setCategoryOpen(false);
                 setSupplierOpen(false);
                 setLocationOpen(false);
-                setTypeOpen(false);
                 setStatusOpen(false);
                 setShowPresetPopover(false);
                 setShowCustomPopover(false);
@@ -1744,29 +1628,16 @@ export default function ProductFilterSidebar({
           </div>
 
           {state.stockCriteria === 'custom' && (
-            <div className="mt-2 p-2 bg-slate-50 rounded-md border border-slate-200 flex items-center gap-2">
-              <input
-                type="number"
-                placeholder="Từ"
-                value={state.customStockMin ?? ''}
-                onChange={(e) =>
-                  onChange({
-                    customStockMin: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
-                className="w-1/2 h-7 px-2 text-xs rounded border border-slate-300 bg-white"
-              />
-              <span className="text-xs text-slate-400">-</span>
-              <input
-                type="number"
-                placeholder="Đến"
-                value={state.customStockMax ?? ''}
-                onChange={(e) =>
-                  onChange({
-                    customStockMax: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
-                className="w-1/2 h-7 px-2 text-xs rounded border border-slate-300 bg-white"
+            <div className="mt-2">
+              <AmountRange
+                label="Tồn kho"
+                quantity
+                min={state.customStockMin?.toString() ?? ''}
+                max={state.customStockMax?.toString() ?? ''}
+                onCommit={(min, max) => onChange({
+                  customStockMin: min ? Number(min) : undefined,
+                  customStockMax: max ? Number(max) : undefined,
+                })}
               />
             </div>
           )}
@@ -1958,79 +1829,40 @@ export default function ProductFilterSidebar({
           </div>
         </div>
 
-        {/* 5. Thuộc tính (Matches Screenshot 1) */}
-        <div>
-          <div className="text-[13px] font-semibold text-slate-800 mb-1.5">Thuộc tính</div>
-          <div className="space-y-1.5">
-            {/* Input 1: LOẠI */}
-            <input
-              type="text"
-              placeholder="LOẠI"
-              value={state.attrType}
-              onChange={(e) => onChange({ attrType: e.target.value })}
-              className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-            />
-
-            {/* Input 2: MÀU */}
-            <input
-              type="text"
-              placeholder="MÀU"
-              value={state.attrColor}
-              onChange={(e) => onChange({ attrColor: e.target.value })}
-              className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-            />
-
-            {/* Input 3: SIZE */}
-            <input
-              type="text"
-              placeholder="SIZE"
-              value={state.attrSize}
-              onChange={(e) => onChange({ attrSize: e.target.value })}
-              className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-            />
-
-            {/* Expanded Inputs: KG, KHỔ, THÙNG (THÙNG = 600 VỈ) */}
-            {expandAttributes && (
-              <div className="space-y-1.5 pt-0.5 animate-in fade-in duration-100">
-                {/* Input 4: KG */}
+        {/* 5. Thuộc tính: mỗi thuộc tính đang có trên hàng hóa (VD MÀU SẮC, SIZE) một ô lọc; chưa hàng nào có thuộc tính thì ẩn */}
+        {attributeNames.length > 0 && (
+          <div>
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 mb-1.5">
+              <span>Thuộc tính</span>
+              {Object.values(state.attrValues ?? {}).some((v) => v.trim()) && (
+                <span className="w-1.5 h-1.5 rounded-full bg-blue-600 inline-block" />
+              )}
+            </div>
+            <div className="space-y-1.5">
+              {(expandAttributes ? attributeNames : attributeNames.slice(0, 3)).map((name) => (
                 <input
+                  key={name}
                   type="text"
-                  placeholder="KG"
-                  value={state.attrKg ?? ''}
-                  onChange={(e) => onChange({ attrKg: e.target.value })}
-                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
+                  placeholder={name.toUpperCase()}
+                  value={state.attrValues?.[name] ?? ''}
+                  onChange={(e) => onChange({ attrValues: { ...(state.attrValues ?? {}), [name]: e.target.value } })}
+                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition"
                 />
+              ))}
 
-                {/* Input 5: KHỔ */}
-                <input
-                  type="text"
-                  placeholder="KHỔ"
-                  value={state.attrKho ?? ''}
-                  onChange={(e) => onChange({ attrKho: e.target.value })}
-                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-                />
-
-                {/* Input 6: THÙNG (THÙNG = 600 VỈ) */}
-                <input
-                  type="text"
-                  placeholder="THÙNG (THÙNG = 600 VỈ)"
-                  value={state.attrThung ?? ''}
-                  onChange={(e) => onChange({ attrThung: e.target.value })}
-                  className="w-full h-[34px] px-3 text-[13px] border border-slate-300 rounded-[6px] bg-white text-slate-800 placeholder:text-slate-400 outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition uppercase"
-                />
-              </div>
-            )}
-
-            {/* Nút thu gọn / mở rộng danh sách thuộc tính */}
-            <button
-              type="button"
-              onClick={() => setExpandAttributes(!expandAttributes)}
-              className="text-[13px] font-semibold text-slate-800 hover:text-blue-600 inline-block cursor-pointer pt-1 transition"
-            >
-              {expandAttributes ? 'Thu gọn' : 'Mở rộng'}
-            </button>
+              {/* Nhiều hơn 3 thuộc tính: nút thu gọn / mở rộng */}
+              {attributeNames.length > 3 && (
+                <button
+                  type="button"
+                  onClick={() => setExpandAttributes(!expandAttributes)}
+                  className="text-[13px] font-semibold text-slate-800 hover:text-blue-600 inline-block cursor-pointer pt-1 transition"
+                >
+                  {expandAttributes ? 'Thu gọn' : 'Mở rộng'}
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* 6. Nhà cung cấp (Multi-select có tag theo Ảnh 2) */}
         <MultiSelectPillBox
@@ -2043,7 +1875,6 @@ export default function ProductFilterSidebar({
           onToggle={() => {
             setSupplierOpen(!supplierOpen);
             setLocationOpen(false);
-            setTypeOpen(false);
             setCategoryOpen(false);
             setStatusOpen(false);
           }}
@@ -2059,35 +1890,17 @@ export default function ProductFilterSidebar({
           onChange={(items) => onChange({ locations: items, location: items[0] })}
           isOpen={locationOpen}
           onCreateNew={onCreateLocation}
+          onEditOption={onEditLocation}
           onToggle={() => {
             setLocationOpen(!locationOpen);
             setSupplierOpen(false);
-            setTypeOpen(false);
             setCategoryOpen(false);
             setStatusOpen(false);
           }}
           onClose={() => setLocationOpen(false)}
         />
 
-        {/* 8. Loại hàng (Multi-select có tag theo Ảnh 2) */}
-        <MultiSelectPillBox
-          label="Loại hàng"
-          placeholder="Chọn loại hàng"
-          selected={state.productTypes || (state.productType ? [state.productType] : [])}
-          options={PRODUCT_TYPES}
-          onChange={(items) => onChange({ productTypes: items, productType: items[0] })}
-          isOpen={typeOpen}
-          onToggle={() => {
-            setTypeOpen(!typeOpen);
-            setSupplierOpen(false);
-            setLocationOpen(false);
-            setCategoryOpen(false);
-            setStatusOpen(false);
-          }}
-          onClose={() => setTypeOpen(false)}
-        />
-
-        {/* 9. Bán trực tiếp */}
+        {/* 8. Bán trực tiếp */}
         <div>
           <div className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 mb-1.5">
             <span>Bán trực tiếp</span>
@@ -2131,7 +1944,7 @@ export default function ProductFilterSidebar({
         </div>
 
 
-        {/* 10. Trạng thái kinh doanh Dropdown (Bottom) */}
+        {/* 9. Trạng thái kinh doanh Dropdown (Bottom) */}
         <div className="pt-1">
           <div className="relative">
             <div
@@ -2141,7 +1954,6 @@ export default function ProductFilterSidebar({
                 setStockOpen(false);
                 setSupplierOpen(false);
                 setLocationOpen(false);
-                setTypeOpen(false);
                 setShowPresetPopover(false);
                 setShowCustomPopover(false);
                 setExpectedPeriodPopoverOpen(false);
@@ -2382,6 +2194,7 @@ export default function ProductFilterSidebar({
                 </button>
                 <button
                   type="button"
+                  disabled={toISODate(tempFrom) > toISODate(tempTo)}
                   onClick={handleApplyCreatedCustom}
                   className="px-4 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
                 >

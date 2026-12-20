@@ -7,6 +7,9 @@
 // 3. Ghi chú / lý do (sửa được) + khung tổng (số mặt hàng, SL hủy, giá trị hủy)
 // 4. Thanh nút: Hủy · Sao chép · Xuất file | (Mở phiếu khi là phiếu tạm) · Lưu · In
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle, Copy, ExternalLink, FileDown, Printer, Save, Trash2, X } from 'lucide-react';
@@ -34,18 +37,6 @@ export function DisposalStatusTag({ status }: { status: DisposalStatus }) {
   );
 }
 
-/** ISO (giờ Việt Nam từ server) → giá trị ô datetime-local */
-function toInputValue(value?: string | null): string {
-  if (!value) return '';
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return '';
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-function nowInputValue(): string {
-  return toInputValue(new Date().toISOString());
-}
 
 /** Định dạng thông tin Người tạo: luôn có số điện thoại, không để trống (fallback an toàn) */
 function formatCreatorInfo(s: { createdByName?: string | null; createdByPhone?: string | null; createdBy?: number | null }): string {
@@ -74,7 +65,7 @@ export function DisposalDetailPanel({ detail, onChanged, onCopy, onOpenDraft }: 
   const isCancelled = s.status === 'CANCELLED';
 
   const [processedBy, setProcessedBy] = useState<number>(s.processedBy);
-  const [dateValue, setDateValue] = useState<string>(() => toInputValue(s.disposalDate));
+  const [dateValue, setDateValue] = useState<string>(() => vnMinute(s.disposalDate ?? new Date()));
   const [reason, setReason] = useState<string>(s.reason ?? '');
   const [staff, setStaff] = useState<DisposalStaffOption[]>([]);
   const [saving, setSaving] = useState(false);
@@ -103,12 +94,13 @@ export function DisposalDetailPanel({ detail, onChanged, onCopy, onOpenDraft }: 
   const dirty =
     processedBy !== s.processedBy ||
     (reason.trim() || '') !== (s.reason ?? '') ||
-    (isDraft && dateValue !== toInputValue(s.disposalDate));
+    (isDraft && dateValue !== vnMinute(s.disposalDate ?? new Date()));
 
   async function handleSave() {
     if (!dirty || saving) return;
-    if (isDraft && dateValue && dateValue > nowInputValue()) {
-      message.error('Ngày xuất hủy không được ở tương lai.');
+    const dateError = actualError(dateValue, 'Ngày xuất hủy');
+    if (isDraft && dateError) {
+      message.error(dateError);
       return;
     }
     setSaving(true);
@@ -116,7 +108,7 @@ export function DisposalDetailPanel({ detail, onChanged, onCopy, onOpenDraft }: 
       const updated = await disposalService.updateInfo(s.disposalId, {
         processedBy,
         // Phiếu đã hoàn thành không đổi ngày (đã ghi thẻ kho)
-        disposalDate: isDraft && dateValue ? new Date(dateValue).toISOString() : null,
+        disposalDate: isDraft && dateValue ? vnIso(dateValue) : null,
         reason: reason.trim() || null,
       });
       message.success(`Đã lưu phiếu ${updated.summary.disposalCode}`);
@@ -196,10 +188,8 @@ export function DisposalDetailPanel({ detail, onChanged, onCopy, onOpenDraft }: 
           <div className="flex items-center gap-1.5 min-h-7 min-w-0">
             <span className="text-slate-400 shrink-0">Ngày xuất hủy:</span>
             {isDraft ? (
-              <input
-                type="datetime-local"
+              <BusinessTimeInput label="Ngày xuất hủy"
                 value={dateValue}
-                max={nowInputValue()}
                 onChange={(e) => setDateValue(e.target.value)}
                 title="Ngày xuất hủy"
                 className={`${compactInputCls} flex-1 min-w-0 max-w-56 cursor-pointer`}
@@ -281,7 +271,7 @@ export function DisposalDetailPanel({ detail, onChanged, onCopy, onOpenDraft }: 
       {/* 3. Ghi chú / lý do xuất hủy (sửa được, bấm Lưu) + tổng */}
       <div className="flex flex-col md:flex-row items-start gap-6 mb-4">
         <div className="flex-1 w-full">
-          <textarea
+          <LimitedText as="textarea"
             value={reason}
             maxLength={500}
             disabled={isCancelled}

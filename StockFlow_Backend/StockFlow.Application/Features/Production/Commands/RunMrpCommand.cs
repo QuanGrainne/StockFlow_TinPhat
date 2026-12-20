@@ -70,7 +70,7 @@ public class RunMrpCommandHandler : IRequestHandler<RunMrpCommand, Result<MrpRun
         var whIds = warehouses.Select(w => w.WarehouseId).ToList();
 
         var today = DateOnly.FromDateTime(VietnamTime.Now);
-        var demand = await MrpDemandReader.ReadAsync(_context, req.PeriodEnd, req.IncludePendingPlans, ct);
+        var demand = await MrpDemandReader.ReadAsync(_context, req.PeriodEnd, req.IncludePendingPlans, whIds, ct);
         var supply = await MrpSupplyReader.ReadAsync(
             _context, whIds, demand.Demands.Select(d => d.MaterialId), today, req.PeriodEnd, ct);
 

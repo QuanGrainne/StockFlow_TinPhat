@@ -31,6 +31,7 @@ public class GetStaffListQueryHandler : IRequestHandler<GetStaffListQuery, Resul
         {
             var s = query.Search.ToLower().Trim();
             usersQuery = usersQuery.Where(u =>
+                (u.StaffCode != null && u.StaffCode.ToLower().Contains(s)) ||
                 (u.FullName != null && u.FullName.ToLower().Contains(s)) ||
                 (u.Username != null && u.Username.ToLower().Contains(s)) ||
                 (u.Email != null && u.Email.ToLower().Contains(s)) ||
@@ -82,7 +83,7 @@ public class GetStaffListQueryHandler : IRequestHandler<GetStaffListQuery, Resul
 
             return new StaffDto(
                 Id: u.UserId.ToString(),
-                Code: $"NV-NV{u.UserId:D3}",
+                Code: u.StaffCode ?? $"NV-NV{u.UserId:D3}",
                 Name: u.FullName ?? u.Username ?? "",
                 Title: roleTitle,
                 Email: u.Email ?? "",

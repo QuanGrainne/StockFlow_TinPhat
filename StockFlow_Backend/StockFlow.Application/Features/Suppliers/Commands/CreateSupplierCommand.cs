@@ -4,6 +4,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Application.Features.Suppliers.Helpers;
 using StockFlow.Domain.Entities;
@@ -16,6 +17,17 @@ public class CreateSupplierCommandValidator : AbstractValidator<CreateSupplierCo
 {
     public CreateSupplierCommandValidator()
     {
+        RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ");
+
+        // Công nợ / hạn mức dùng mốc tổng tiền; nợ được phép âm (NCC đang nợ lại công ty)
+        RuleFor(x => x.Request.CreditLimit)
+            .InclusiveBetween(0, MoneyValidationConstants.MaxAggregateAmount).When(x => x.Request.CreditLimit.HasValue)
+            .WithMessage($"Hạn mức công nợ từ 0 đến {MoneyLimits.MaxAmountText}.");
+        RuleFor(x => x.Request.InitialPayable)
+            .InclusiveBetween(-MoneyValidationConstants.MaxAggregateAmount, MoneyValidationConstants.MaxAggregateAmount)
+            .When(x => x.Request.InitialPayable.HasValue)
+            .WithMessage($"Nợ đầu kỳ không được vượt quá {MoneyLimits.MaxAmountText}.");
+
         RuleFor(x => x.Request.Name)
             .NotEmpty().WithMessage("Tên nhà cung cấp không được để trống.")
             .MaximumLength(150).WithMessage("Tên nhà cung cấp tối đa 150 ký tự.");
@@ -59,32 +71,32 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
         var req = command.Request;
 
         string codeNormalized;
-        var rawCode = req.Code?.Trim();
+        var rawCode = req.Code;
+        if (MasterCode.Validate(rawCode, CodeKind.Supplier) is { } codeError)
+            return Result.Failure<SupplierDto>(codeError);
 
-        // 1. Tự động sinh mã NCC kế tiếp nếu để trống hoặc chọn "Tự động"
-        if (string.IsNullOrWhiteSpace(rawCode) || 
-            rawCode.Equals("Tự động", StringComparison.OrdinalIgnoreCase) || 
-            rawCode.Equals("AUTO", StringComparison.OrdinalIgnoreCase))
+        // 1. Tự động sinh mã NCC kế tiếp nếu để trống
+        if (string.IsNullOrWhiteSpace(rawCode))
         {
             var existingCodes = await _context.MstBusinessPartners
                 .Where(p => p.PartnerCode != null && p.PartnerCode.StartsWith("NCC"))
                 .Select(p => p.PartnerCode!)
                 .ToListAsync(cancellationToken);
 
-            int maxNum = 0;
+            long maxNum = 0;
             foreach (var c in existingCodes)
             {
-                var match = Regex.Match(c, @"^NCC(\d+)", RegexOptions.IgnoreCase);
-                if (match.Success && int.TryParse(match.Groups[1].Value, out var n))
+                var match = Regex.Match(c, @"^NCC([0-9]{6,15})$", RegexOptions.IgnoreCase);
+                if (match.Success && long.TryParse(match.Groups[1].Value, out var n))
                 {
                     if (n > maxNum) maxNum = n;
                 }
             }
 
-            int nextNum = maxNum + 1;
+            long nextNum = maxNum + 1;
             codeNormalized = $"NCC{nextNum:D6}";
 
-            while (await _context.MstBusinessPartners.AnyAsync(p => p.PartnerCode == codeNormalized, cancellationToken))
+            while (await _context.MstBusinessPartners.AnyAsync(p => p.PartnerCode != null && p.PartnerCode.ToUpper() == codeNormalized, cancellationToken))
             {
                 nextNum++;
                 codeNormalized = $"NCC{nextNum:D6}";
@@ -92,9 +104,9 @@ public class CreateSupplierCommandHandler : IRequestHandler<CreateSupplierComman
         }
         else
         {
-            codeNormalized = rawCode.ToUpper();
+            codeNormalized = rawCode.ToUpperInvariant();
             var exists = await _context.MstBusinessPartners
-                .AnyAsync(p => p.PartnerCode == codeNormalized, cancellationToken);
+                .AnyAsync(p => p.PartnerCode != null && p.PartnerCode.ToUpper() == codeNormalized, cancellationToken);
 
             if (exists)
             {

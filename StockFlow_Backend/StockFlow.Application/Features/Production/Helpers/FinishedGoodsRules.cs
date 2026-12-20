@@ -89,7 +89,7 @@ public static class FinishedGoodsRules
     /// <summary>
     /// Số thành phẩm tối đa sản xuất được từ NVL ĐÃ XUẤT cho lệnh / dòng thành phẩm:
     /// nhỏ nhất của (SL kế hoạch × đã xuất ÷ nhu cầu) trên các NVL của thành phẩm (NVL dùng chung của lệnh cũng tính).
-    /// Null = thành phẩm không có dòng nhu cầu NVL nào (không giới hạn).
+    /// Null = thiếu định mức hoặc nhu cầu không hợp lệ, phải chặn nhập.
     /// </summary>
     public static async Task<decimal?> ProducibleAsync(
         IStockFlowDbContext context, TrxProductionOrder order, CancellationToken ct,
@@ -101,10 +101,50 @@ public static class FinishedGoodsRules
         if (productionOrderItemId.HasValue)
             q = q.Where(r => r.ProductionOrderItemId == productionOrderItemId.Value || r.ProductionOrderItemId == null);
 
-        var reqs = await q.Select(r => new { Required = r.RequiredQty ?? 0, Issued = r.IssuedQty ?? 0 }).ToListAsync(ct);
-        var relevant = reqs.Where(r => r.Required > 0).ToList();
-        if (relevant.Count == 0) return null;
-        return relevant.Min(r => ProductionPolicy.ProducibleFromIssued(r.Required, r.Issued, planned));
+        var reqs = await q.Select(r => new { r.ProductionOrderItemId, Required = r.RequiredQty ?? 0, Issued = r.IssuedQty ?? 0 }).ToListAsync(ct);
+        if (reqs.Count == 0 || reqs.Any(r => r.Required <= 0) ||
+            (order.DtlProductionOrderItems.Count > 1 && !reqs.Any(r => r.ProductionOrderItemId == productionOrderItemId)))
+            return null;
+        return reqs.Min(r => ProductionPolicy.ProducibleFromIssued(r.Required, r.Issued, planned));
+    }
+
+    // Kiểm tra toàn bộ thành phẩm trước khi tạo phiếu đầu tiên, trong transaction của lệnh.
+    public static async Task<string?> ValidateReceiptAsync(
+        IStockFlowDbContext context, TrxProductionOrder order, IEnumerable<MstProduct> products,
+        int warehouseId, bool confirmWarehouseChange, string lotNumber, DateOnly? date, CancellationToken ct)
+    {
+        var byId = products.ToDictionary(p => p.ProductId);
+        var ids = byId.Keys.OrderBy(id => id).ToList();
+        if (order.ProductionPlanId is int planId && !confirmWarehouseChange)
+        {
+            var changes = await context.DtlProductionPlanItems.AsNoTracking()
+                .Where(i => i.ProductionPlanId == planId && ids.Contains(i.ProductId)
+                    && i.WarehouseId != null && i.WarehouseId != warehouseId)
+                .Select(i => new { i.ProductId, Name = i.Warehouse!.WarehouseName }).ToListAsync(ct);
+            if (changes.Count > 0)
+            {
+                var destination = await context.MstWarehouses.AsNoTracking().Where(w => w.WarehouseId == warehouseId)
+                    .Select(w => w.WarehouseName).FirstOrDefaultAsync(ct);
+                var details = changes.Select(i => $"{byId[i.ProductId].ProductCode} ({i.Name})");
+                return $"[CONFIRM_WAREHOUSE_CHANGE] Kho theo kế hoạch của {string.Join(", ", details)} khác kho đã chọn. Bạn có muốn nhập vào kho {destination}?";
+            }
+        }
+
+        var lot = lotNumber.Trim();
+        foreach (var id in ids)
+            await context.AcquireTransactionLockAsync($"production-lot:{id}:{lot}", ct);
+        // Không chỉ định ngày khi dùng lại lô thì giữ ngày đã ghi trên lô.
+        if (date is not DateOnly requested) return null;
+        var existing = await context.MstInventoryLots.AsNoTracking()
+            .Where(l => ids.Contains(l.ProductId) && l.LotNumber == lot)
+            .Select(l => new { l.ProductId, l.MfgDate }).ToListAsync(ct);
+        foreach (var entry in existing)
+        {
+            if (entry.MfgDate == requested) continue;
+            var recorded = entry.MfgDate?.ToString("dd/MM/yyyy") ?? "chưa có ngày sản xuất";
+            return $"Lô {lot} của {byId[entry.ProductId].ProductCode} đã tồn tại ({recorded}). Vui lòng kiểm tra ngày sản xuất hoặc chọn số lô khác.";
+        }
+        return null;
     }
 
     /// <summary>Thông tin 1 lần nhập thành phẩm (dùng chung cho nhập thủ công và Duyệt hoàn thành).</summary>

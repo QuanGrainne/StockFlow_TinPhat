@@ -22,6 +22,8 @@ public class DeleteBomCommandHandler : IRequestHandler<DeleteBomCommand, Result>
 
     public async Task<Result> Handle(DeleteBomCommand command, CancellationToken ct)
     {
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await BomRules.LockExistingAsync(_context, command.BomId, ct);
         var bom = await _context.MstBoms
             .Include(b => b.DtlBomItems)
             .FirstOrDefaultAsync(b => b.BomId == command.BomId, ct);
@@ -33,6 +35,7 @@ public class DeleteBomCommandHandler : IRequestHandler<DeleteBomCommand, Result>
         _context.DtlBomItems.RemoveRange(bom.DtlBomItems);
         _context.MstBoms.Remove(bom);
         await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
         return Result.Success();
     }
 }

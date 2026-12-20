@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using StockFlow.Application.Features.Products.Commands;
 using StockFlow.Application.Features.Products.DTOs;
+using StockFlow.Application.Features.Products.Helpers;
 using StockFlow.Application.Features.Products.Queries;
 using StockFlow.API.Authorization;
 
@@ -13,6 +14,12 @@ namespace StockFlow.API.Controllers;
 public class ProductsController : ControllerBase
 {
     private readonly IMediator _mediator;
+
+    private async Task<bool> CanWriteStockAsync()
+    {
+        var authorization = HttpContext.RequestServices.GetRequiredService<IAuthorizationService>();
+        return (await authorization.AuthorizeAsync(User, null, new PermissionRequirement("STOCK_UPDATE"))).Succeeded;
+    }
 
     public ProductsController(IMediator mediator)
     {
@@ -26,6 +33,7 @@ public class ProductsController : ControllerBase
     [ProducesResponseType(typeof(List<ProductDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [RequirePermission("GOODS_READ")]
+    [ValidateListFilters("ACTIVE", "INACTIVE", "LOCKED")]
     public async Task<IActionResult> GetProducts(
         [FromQuery] string? search,
         [FromQuery] string? type,
@@ -92,6 +100,8 @@ public class ProductsController : ControllerBase
     [RequireFeature("feat-goods", "feat-purchase", "feat-purchase-orders")]
     public async Task<IActionResult> CreateProduct([FromBody] CreateProductRequest request)
     {
+        if ((request.WarehouseStocks?.Count > 0 || request.InitialStock.HasValue) && !await CanWriteStockAsync())
+            return Forbid();
         var result = await _mediator.Send(new CreateProductCommand(request));
         if (!result.IsSuccess)
         {
@@ -132,6 +142,8 @@ public class ProductsController : ControllerBase
     [RequireFeature("feat-goods")]
     public async Task<IActionResult> UpdateProduct(int id, [FromBody] UpdateProductRequest request)
     {
+        if ((request.WarehouseStocks?.Count > 0 || request.InitialStock.HasValue) && !await CanWriteStockAsync())
+            return Forbid();
         var result = await _mediator.Send(new UpdateProductCommand(id, request));
         if (!result.IsSuccess)
         {
@@ -258,6 +270,60 @@ public class ProductsController : ControllerBase
             return BadRequest(new { message = result.Error });
         }
         return Ok(new { message = "Đã xóa nhóm hàng." });
+    }
+
+    /// <summary>
+    /// Đổi tên vị trí (bút chì trong ô Vị trí ở form Hàng hóa): mọi hàng hóa đang dùng tên cũ chuyển sang tên mới.
+    /// </summary>
+    [HttpPut("locations")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [RequirePermission("GOODS_UPDATE")]
+    [RequireFeature("feat-goods")]
+    public Task<IActionResult> RenameProductLocation([FromBody] RenameProductTextValueRequest request) =>
+        RenameTextValue(ProductTextField.Location, request);
+
+    /// <summary>Xóa vị trí: để trống ô Vị trí ở các hàng hóa đang dùng (không xóa hàng hóa, không đổi tồn kho).</summary>
+    [HttpDelete("locations")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [RequirePermission("GOODS_DELETE")]
+    [RequireFeature("feat-goods")]
+    public Task<IActionResult> DeleteProductLocation([FromQuery] string name) =>
+        DeleteTextValue(ProductTextField.Location, name);
+
+    /// <summary>Đổi tên thương hiệu (bút chì trong ô Thương hiệu): mọi hàng hóa đang dùng tên cũ chuyển sang tên mới.</summary>
+    [HttpPut("brands")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [RequirePermission("GOODS_UPDATE")]
+    [RequireFeature("feat-goods")]
+    public Task<IActionResult> RenameProductBrand([FromBody] RenameProductTextValueRequest request) =>
+        RenameTextValue(ProductTextField.Brand, request);
+
+    /// <summary>Xóa thương hiệu: để trống ô Thương hiệu ở các hàng hóa đang dùng.</summary>
+    [HttpDelete("brands")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [RequirePermission("GOODS_DELETE")]
+    [RequireFeature("feat-goods")]
+    public Task<IActionResult> DeleteProductBrand([FromQuery] string name) =>
+        DeleteTextValue(ProductTextField.Brand, name);
+
+    private async Task<IActionResult> RenameTextValue(ProductTextField field, RenameProductTextValueRequest request)
+    {
+        var result = await _mediator.Send(new RenameProductTextValueCommand(field, request.OldName, request.NewName));
+        return result.IsSuccess
+            ? Ok(new { message = $"Đã đổi tên {ProductTextValues.Label(field)} cho {result.Value} hàng hóa.", count = result.Value })
+            : BadRequest(new { message = result.Error });
+    }
+
+    private async Task<IActionResult> DeleteTextValue(ProductTextField field, string name)
+    {
+        var result = await _mediator.Send(new DeleteProductTextValueCommand(field, name));
+        return result.IsSuccess
+            ? Ok(new { message = $"Đã xóa {ProductTextValues.Label(field)} khỏi {result.Value} hàng hóa.", count = result.Value })
+            : BadRequest(new { message = result.Error });
     }
 
     /// <summary>

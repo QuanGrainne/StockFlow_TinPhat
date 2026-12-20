@@ -4,13 +4,14 @@
 // Thừa = Đã xuất − Đã dùng (SL đã sản xuất đạt + lỗi × định mức) − Đã nhập lại; hệ thống điền sẵn, người dùng được giảm.
 // Lưu là chốt toàn bộ số thừa: phần không nhập lại (NVL hỏng / mất) ghi nhận hao hụt thực tế, bắt buộc lý do.
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
 import type { MaterialLeftover, ProductionOrderDetail } from '../types';
-import { fmtQty } from '../utils/productionFormat';
+import { fmtQty, guardQtyInput, validQtyText, parseQty } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { planErrorText } from '../utils/productionPlanFormat';
 
@@ -48,9 +49,9 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
 
   const lines = state.lines ?? [];
   const parsed = lines.map((l) => {
-    const raw = (qty[l.requirementId] ?? '').replace(',', '.').trim();
-    const value = raw === '' ? 0 : Number(raw);
-    return { l, value, invalid: !Number.isFinite(value) || value < 0 || value > l.leftoverQty + EPS };
+    const raw = qty[l.requirementId] ?? '';
+    const value = parseQty(raw);
+    return { l, value, invalid: !validQtyText(raw) || value < 0 || value > l.leftoverQty + EPS };
   });
   const hasInvalid = parsed.some((p) => p.invalid);
   const lessThanLeftover = parsed.some((p) => !p.invalid && p.value < p.l.leftoverQty - EPS);
@@ -58,7 +59,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
 
   async function submit() {
     if (hasInvalid) {
-      message.error('Số lượng nhập lại phải từ 0 đến số NVL thừa.');
+      message.error('Nhập số lượng từ 0 đến số NVL thừa, tối đa 1.000.000.000.000 và 2 chữ số thập phân.');
       return;
     }
     if (reasonMissing) {
@@ -68,7 +69,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
     setBusy(true);
     try {
       const detail = await productionService.returnMaterials(orderId, {
-        items: parsed.map((p) => ({ requirementId: p.l.requirementId, quantity: Math.round(p.value * 100) / 100 })),
+        items: parsed.map((p) => ({ requirementId: p.l.requirementId, quantity: p.value })),
         reason: reason.trim() || undefined,
       });
       const codes = detail.issues.filter((i) => i.isReturn).slice(0, 3).map((i) => i.issueCode).join(', ');
@@ -151,7 +152,11 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
                     <input
                       inputMode="decimal"
                       value={qty[l.requirementId] ?? ''}
-                      onChange={(e) => setQty((cur) => ({ ...cur, [l.requirementId]: e.target.value }))}
+                      onChange={(e) =>
+                        guardQtyInput(e.currentTarget, qty[l.requirementId] ?? '', (v) =>
+                          setQty((cur) => ({ ...cur, [l.requirementId]: v }))
+                        )
+                      }
                       className={`${inputCls} h-7 text-right ${invalid ? '!border-[#fb2c36]' : ''}`}
                       title={`Tối đa ${fmtQty(l.leftoverQty)} ${l.unitName}`}
                     />
@@ -172,7 +177,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
           <label className={labelCls}>
             Lý do {lessThanLeftover ? <span className="text-[#fb2c36]">* (nhập lại ít hơn số thừa)</span> : '(không bắt buộc)'}
           </label>
-          <textarea
+          <LimitedText as="textarea"
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             rows={2}

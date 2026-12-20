@@ -8,6 +8,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
 import { AlertTriangle, CheckCircle2, Info, Layers, Play, RefreshCcw, RotateCw, Search, ShieldAlert, ShoppingCart, TrendingDown, Warehouse } from 'lucide-react';
+import { MAX_QUANTITY } from '@/lib/utils/money';
+import { useAuthorizedWarehouses } from '@/lib/warehouse/useActiveWarehouse';
 import { mrpService } from '../services/mrpService';
 import { MrpRunDialog } from '../components/MrpRunDialog';
 import { MrpProjectionModal } from '../components/MrpProjectionModal';
@@ -48,14 +50,18 @@ const SUGGESTION_STATUS: Record<string, { label: string; cls: string }> = {
  * Đường dẫn trang đặt hàng nhập điền sẵn từ đề xuất: gộp theo NVL (một NVL có thể có nhiều mốc ngày) rồi làm tròn lên số nguyên
  * (BR-MRP-27), vì đơn đặt chỉ cho mỗi mặt hàng một dòng.
  */
-function purchaseOrderHref(items: MrpPurchaseSuggestion[], runCode: string): string {
+function purchaseOrderHref(items: MrpPurchaseSuggestion[], runCode: string, runId: number, warehouseId: number): string | null {
   const byMaterial = new Map<number, number>();
-  for (const s of items) byMaterial.set(s.materialId, (byMaterial.get(s.materialId) ?? 0) + s.suggestedQty);
+  for (const s of items) {
+    const total = (byMaterial.get(s.materialId) ?? 0) + Math.round(s.suggestedQty * 100);
+    if (!Number.isSafeInteger(total) || total <= 0 || total > MAX_QUANTITY * 100) return null;
+    byMaterial.set(s.materialId, total);
+  }
   const products = Array.from(byMaterial.entries())
-    .map(([id, qty]) => `${id}:${Math.ceil(Number(qty.toFixed(2)))}`)
+    .map(([id, qty]) => `${id}:${Math.ceil(qty / 100)}`)
     .join(',');
   const notes = `Đặt NVL theo đề xuất MRP ${runCode}`;
-  return `/purchase-orders/create?products=${products}&notes=${encodeURIComponent(notes)}`;
+  return `/purchase-orders/create?mrpRunId=${runId}&mrpWarehouseId=${warehouseId}&products=${products}&notes=${encodeURIComponent(notes)}`;
 }
 
 export function MrpScreen() {
@@ -70,6 +76,14 @@ export function MrpScreen() {
   const summaryKey = runId ? `${runId}:${runsTick}` : '';
   const summary = summaryState.key === summaryKey ? summaryState.data : null;
 
+  const { warehouses: authorized } = useAuthorizedWarehouses();
+  const [destination, setDestination] = useState<{ run: number; id: number } | null>(null);
+  const destinations = summary?.warehouses.filter((w) => authorized.some((a) => a.warehouseId === w.warehouseId)) ?? [];
+  const destinationId = summary?.warehouses.length === 1
+    ? destinations[0]?.warehouseId
+    : destination && destination.run === runId && destinations.some((w) => w.warehouseId === destination.id)
+      ? destination.id : undefined;
+
   const [activeTab, setActiveTab] = useState<MrpTab>('summary');
   const [bucket, setBucket] = useState<'month' | 'week'>('month');
   const [lateOnly, setLateOnly] = useState(false);
@@ -79,7 +93,7 @@ export function MrpScreen() {
   const [tabState, setTabState] = useState<{ key: string; data: TabData | null; error: string | null }>({ key: '', data: null, error: null });
   const tabLoading = !!tabKey && tabState.key !== tabKey;
 
-  const [runDialogOpen, setRunDialogOpen] = useState(false);
+  const [runDialog, setRunDialog] = useState<MrpRunSummary | 'new' | null>(null);
   const [projectionMaterialId, setProjectionMaterialId] = useState<number | null>(null);
 
   // Danh sách lần chạy
@@ -158,7 +172,16 @@ export function MrpScreen() {
 
   function openPurchaseOrder(items: MrpPurchaseSuggestion[]) {
     if (!summary || items.length === 0) return;
-    router.push(purchaseOrderHref(items, summary.runCode));
+    if (!destinationId) {
+      message.warning('Vui lòng chọn kho nhận hàng thuộc lần tính MRP và còn quyền truy cập.');
+      return;
+    }
+    const href = purchaseOrderHref(items, summary.runCode, summary.mrpRunId, destinationId);
+    if (!href) {
+      message.error('Tổng đề xuất mỗi NVL phải lớn hơn 0 và không vượt 1.000.000.000.000. Vui lòng kiểm tra trước khi đặt.');
+      return;
+    }
+    router.push(href);
   }
 
   const pageError = runsState.error ?? summaryState.error;
@@ -194,7 +217,7 @@ export function MrpScreen() {
             )}
             <button
               type="button"
-              onClick={() => setRunDialogOpen(true)}
+              onClick={() => setRunDialog('new')}
               className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[#0070f4] px-3.5 text-[13px] font-semibold text-white hover:bg-[#005ac3]"
             >
               <Play size={14} className="fill-white" /> Tính MRP
@@ -225,7 +248,7 @@ export function MrpScreen() {
             </div>
             <button
               type="button"
-              onClick={() => setRunDialogOpen(true)}
+              onClick={() => setRunDialog(summary)}
               className="inline-flex items-center gap-1.5 rounded-[8px] border border-amber-400 bg-white px-3 py-1.5 text-xs font-semibold hover:bg-amber-100"
             >
               <RotateCw size={13} /> Tính lại
@@ -314,7 +337,8 @@ export function MrpScreen() {
                     ))}
                   </div>
                   <p className="md:col-span-2 pt-2 text-[11px] text-[#677484]">
-                    Cách tính: nhu cầu = phần chưa lập lệnh của kế hoạch × BOM đang áp dụng + phần NVL còn phải xuất của lệnh đang mở; nguồn = tồn
+                    Khi tính mới, MRP chỉ lấy kế hoạch và lệnh có kho xuất NVL thuộc nhóm kho đã chọn.
+                    Nhu cầu gồm phần chưa lập lệnh theo BOM và phần NVL còn phải xuất của lệnh đang mở. Nguồn gồm tồn
                     các kho đã chọn (trừ lô hết hạn) + đơn đặt có ngày giao dự kiến. Thời gian giao tính theo ngày lịch, chưa trừ ngày nghỉ; tồn an
                     toàn chưa áp dụng.
                   </p>
@@ -536,12 +560,27 @@ export function MrpScreen() {
                         ))}
                       </select>
                     </label>
+                    {suggestions.length > 0 && summary && (
+                      <label className="flex items-center gap-2 text-xs text-[#677484]">
+                        Kho nhận hàng
+                        <select
+                          value={destinationId ?? ''}
+                          onChange={(e) => setDestination({ run: summary.mrpRunId, id: Number(e.target.value) })}
+                          className="h-8 max-w-64 rounded-[8px] border border-slate-300 bg-white px-2 text-[13px] text-[#15171a]"
+                        >
+                          {!destinationId && <option value="">Chọn kho nhận hàng</option>}
+                          {destinations.map((w) => (
+                            <option key={w.warehouseId} value={w.warehouseId}>{w.warehouseName}</option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
                     {suggestions.length > 0 && (
                       <button
                         type="button"
                         onClick={() => openPurchaseOrder(suggestions)}
                         className="inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-[#0070f4] px-3 text-xs font-semibold text-white hover:bg-[#005ac3]"
-                        title="Mở trang đặt hàng nhập, mỗi NVL một dòng với tổng số đề xuất (làm tròn lên). Đơn đặt vào kho đang làm việc."
+                        title="Mở trang đặt hàng nhập, mỗi NVL một dòng với tổng số đề xuất (làm tròn lên). Đơn đặt vào kho nhận đã chọn."
                       >
                         <ShoppingCart size={14} /> Lập đơn đặt hàng ({suggestionMaterialCount} NVL)
                       </button>
@@ -617,15 +656,17 @@ export function MrpScreen() {
         )}
       </div>
 
-      <MrpRunDialog
-        isOpen={runDialogOpen}
-        onClose={() => setRunDialogOpen(false)}
-        onSuccess={(run) => {
-          message.success(`Đã tính MRP ${run.runCode}.`);
-          setPickedRunId(run.mrpRunId);
-          setRunsTick((t) => t + 1);
-        }}
-      />
+      {runDialog && (
+        <MrpRunDialog
+          previous={runDialog === 'new' ? undefined : runDialog}
+          onClose={() => setRunDialog(null)}
+          onSuccess={(run) => {
+            message.success(`Đã tính MRP ${run.runCode}.`);
+            setPickedRunId(run.mrpRunId);
+            setRunsTick((t) => t + 1);
+          }}
+        />
+      )}
 
       {runId && projectionMaterialId && (
         <MrpProjectionModal runId={runId} materialId={projectionMaterialId} onClose={() => setProjectionMaterialId(null)} />

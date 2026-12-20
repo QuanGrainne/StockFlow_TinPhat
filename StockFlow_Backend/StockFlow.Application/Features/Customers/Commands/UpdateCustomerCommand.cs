@@ -3,6 +3,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.DTOs;
 using StockFlow.Application.Features.Customers.Helpers;
 
@@ -14,6 +15,13 @@ public class UpdateCustomerCommandValidator : AbstractValidator<UpdateCustomerCo
 {
     public UpdateCustomerCommandValidator()
     {
+        RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ");
+        // Nợ được phép âm (công ty đang nợ lại khách)
+        RuleFor(x => x.Request.CurrentDebt)
+            .InclusiveBetween(-MoneyValidationConstants.MaxAggregateAmount, MoneyValidationConstants.MaxAggregateAmount)
+            .When(x => x.Request.CurrentDebt.HasValue)
+            .WithMessage($"Nợ hiện tại không được vượt quá {MoneyLimits.MaxAmountText}.");
+
         RuleFor(x => x.Request.Name)
             .NotEmpty().WithMessage("Tên khách hàng không được để trống.")
             .MaximumLength(150).WithMessage("Tên khách hàng tối đa 150 ký tự.");
@@ -55,6 +63,8 @@ public class UpdateCustomerCommandHandler : IRequestHandler<UpdateCustomerComman
         }
 
         var req = command.Request;
+        if (req.BirthDate?.Date > VietnamTime.Now.Date)
+            return Result.Failure<CustomerDto>("Ngày sinh không được sau hôm nay.");
 
         // VR-05b: sửa sang số điện thoại của khách khác cũng bị chặn (bỏ qua chính khách đang sửa)
         var phoneError = await PartnerPhoneCheck.DuplicateErrorAsync(

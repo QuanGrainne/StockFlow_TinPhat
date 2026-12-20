@@ -5,6 +5,7 @@ using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.CreditRequests.Common;
 using StockFlow.Application.Features.CreditRequests.DTOs;
+using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.CreditRequests.Commands;
@@ -27,6 +28,9 @@ public class ApproveCreditRequestCommandValidator : AbstractValidator<ApproveCre
         RuleFor(x => x.Request.ApprovedLimit)
             .GreaterThan(0).When(x => x.Request.ApprovedLimit.HasValue)
             .WithMessage("Mức duyệt phải lớn hơn 0.");
+        RuleFor(x => x.Request.ApprovedLimit)
+            .LessThanOrEqualTo(CustomerCreditPolicy.MaxCreditLimit).When(x => x.Request.ApprovedLimit.HasValue)
+            .WithMessage(CreditRequestMessages.LimitTooLarge("Mức duyệt"));
 
         RuleFor(x => x.Request.Notes)
             .MaximumLength(500).WithMessage("Ghi chú tối đa 500 ký tự.");

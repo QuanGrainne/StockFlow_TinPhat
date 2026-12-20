@@ -5,6 +5,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
@@ -106,6 +107,9 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
   }
 
   const isReceiveTab = tab === 'receive';
+  // Lý do hủy được nối vào ghi chú chuyển đã lưu.
+  const cancelPrefix = detail.notes?.trim() ? detail.notes + ' | [Lý do hủy]: ' : '[Lý do hủy]: ';
+  const cancelReasonLimit = Math.max(0, 500 - cancelPrefix.length);
   const hasReceived = detail.status === 'RECEIVED';
   const totalQty = detail.items.reduce((s, it) => s + (it.transferQuantity || 0), 0);
   const totalReceived = detail.items.reduce((s, it) => s + (it.receivedQuantity ?? 0), 0);
@@ -338,7 +342,7 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
                 <span>Ghi chú chuyển: {detail.notes || <span className="text-[#677484]">Chưa có ghi chú</span>}</span>
               </div>
               {(hasReceived || detail.status === 'IN_TRANSIT') && (
-                <textarea
+                <LimitedText as="textarea"
                   rows={3}
                   value={receiveNoteValue}
                   onChange={(e) => setNoteEdits((prev) => ({ ...prev, receiveNotes: e.target.value }))}
@@ -349,7 +353,7 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
             </>
           ) : (
             <>
-              <textarea
+              <LimitedText as="textarea"
                 rows={3}
                 value={transferNoteValue}
                 onChange={(e) => setNoteEdits((prev) => ({ ...prev, notes: e.target.value }))}
@@ -497,7 +501,7 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
               </div>
               <div>
                 <label className="text-xs text-[#677484] block mb-1">Lý do hủy</label>
-                <textarea
+                <LimitedText as="textarea" maxLength={cancelReasonLimit}
                   rows={3}
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}

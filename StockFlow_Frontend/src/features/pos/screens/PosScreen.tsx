@@ -8,6 +8,9 @@
 
 'use client';
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, deliveryError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { message, Tag, Tooltip } from 'antd';
@@ -134,8 +137,7 @@ const unitDiscount = (price: number, mode: DiscountMode, value: number) =>
 
 /** Ngày giờ API (giờ VN, không múi giờ) → giá trị ô datetime-local */
 function toLocalInput(value?: string | null): string | null {
-  const m = value?.match(/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/);
-  return m ? `${m[1]}T${m[2]}` : null;
+  return value ? vnMinute(value) : null;
 }
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -335,7 +337,7 @@ function DiscountPopover({
             className="w-full bg-transparent text-right border-b border-slate-300 focus:border-[#0070f4] outline-none py-0.5"
           />
         ) : (
-          <MoneyInput value={Math.max(0, value)} onChange={(v) => onChange('VND', Math.min(v, base))} autoFocus />
+          <MoneyInput value={Math.max(0, value)} onChange={(v) => onChange('VND', Math.min(v, base))} max={MAX_UNIT_PRICE} blockOnExceed autoFocus />
         )}
         <div className="flex shrink-0">
           {(['VND', 'PERCENT'] as DiscountMode[]).map((m) => (
@@ -362,7 +364,7 @@ function DiscountPopover({
         <div className="flex items-center gap-3">
           <span className="w-24 shrink-0">{resultLabel}</span>
           {/* Giá bán được phép cao hơn đơn giá (lưu dạng giảm giá âm) */}
-          <MoneyInput value={sale} onChange={(v) => onChange('VND', base - v)} className="font-semibold" />
+          <MoneyInput value={sale} onChange={(v) => onChange('VND', base - v)} max={MAX_UNIT_PRICE} blockOnExceed className="font-semibold" />
         </div>
       )}
       {belowCost && (
@@ -399,8 +401,6 @@ export default function PosScreen() {
   const [priceBooks, setPriceBooks] = useState<PosPriceBook[]>([]);
   const [priceMatrix, setPriceMatrix] = useState<Record<number, Record<number, number>>>({});
   const [allowNegativeStock, setAllowNegativeStock] = useState(false);
-  /** Ngày giờ bán do người dùng chọn (YYYY-MM-DDTHH:mm); null = bán theo giờ hiện tại */
-  const [saleTime, setSaleTime] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
 
   // Tab đã lưu; mở từ "+ Đặt hàng" (?newBooking=1) thì thêm sẵn 1 tab đặt hàng trống và mở tab đó
@@ -470,6 +470,7 @@ export default function PosScreen() {
   });
 
   const tab = tabs.find((t) => t.id === activeTabId) ?? tabs[0];
+  const saleTime = tab.saleTime ?? null;
   const defaultPriceBookId = priceBooks.find((p) => p.isDefault)?.priceBookId ?? priceBooks[0]?.priceBookId ?? null;
   const priceBookId = tab.priceBookId ?? defaultPriceBookId;
 
@@ -753,9 +754,12 @@ export default function PosScreen() {
                 }))
               : undefined,
           warehouseId: b.warehouseId,
-          deliveryDate: toLocalInput(b.deliveryDate),
+          deliveryDate: copyId && b.deliveryDate && vnMinute(b.deliveryDate) < vnMinute() ? null : toLocalInput(b.deliveryDate),
+          originalDeliveryDate: copyId ? null : toLocalInput(b.deliveryDate),
           orderDate: copyId ? null : toLocalInput(b.orderDate),
         };
+        if (copyId && b.deliveryDate && !tabData.deliveryDate)
+          message.warning('Lịch giao cũ đã quá hạn. Bạn có thể chọn lại thời gian giao hàng.');
         setTabs((prev) => {
           // Đã mở đơn này ở 1 tab cùng loại → thay bằng dữ liệu mới nhất
           const rest = copyId ? prev : prev.filter((t) => !(t.bookingId === b.orderId && (t.kind ?? 'INVOICE') === kind));
@@ -883,13 +887,16 @@ export default function PosScreen() {
   const autoPaid = isBooking || isEditingBooking || dueNow > MAX_PAYMENT_AMOUNT ? 0 : dueNow;
   const paid = tab.paid ?? autoPaid;
   const change = paid - dueNow;
-  // Khách trả thừa mà đang nợ cũ: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ (tối đa bằng nợ cũ), phần vượt vẫn trả lại.
+  // Khách (đã chọn khách, không phải khách lẻ) trả thừa: chọn "Tính vào công nợ" → phần thừa trừ nợ cũ trước
+  // (tối đa bằng nợ cũ), phần còn lại ghi có cho khách (dư nợ âm, trừ vào lần mua sau) — như KiotViet.
   // Nợ cũ tính cả tiền trả trước của đơn đặt sắp trừ vào hóa đơn (khớp CreatePosOrderCommand).
   const oldDebt = Math.max(0, (tab.customer?.currentDebt ?? 0) + depositApplied);
-  const canExcessToDebt = !isBooking && !isEditingBooking && !!tab.customer && change > 0 && oldDebt > 0;
+  const canExcessToDebt = !isBooking && !isEditingBooking && !!tab.customer && change > 0;
   const excessToDebt = canExcessToDebt && !!tab.excessToDebt;
   const debtPayment = excessToDebt ? Math.min(change, oldDebt) : 0;
-  const cashChange = change - debtPayment;
+  const excessCredit = excessToDebt ? change - debtPayment : 0;
+  /** Dư nợ của khách sau khi thanh toán hóa đơn này với "Tính vào công nợ" (âm = cửa hàng đang giữ tiền của khách) */
+  const debtAfterExcess = (tab.customer?.currentDebt ?? 0) + depositApplied - change;
   /** Đặt hàng: tiền đã trả trước (khi sửa đơn) + trả thêm lần này không vượt giá trị đơn */
   const bookingPaidTotal = isBooking ? (tab.bookingPaid ?? 0) + paid : 0;
   /** Số tiền tạo QR payOS: hóa đơn = Khách thanh toán; đặt hàng = tiền trả trước đã nhập, chưa nhập thì phần còn lại của đơn */
@@ -1222,6 +1229,10 @@ export default function PosScreen() {
   // ── Đặt hàng: lưu đơn đặt (không trừ kho), khách có thể trả trước ──
   /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
   const handleSaveBooking = async (confirmed = false) => {
+    const scheduleError = deliveryError(tab.deliveryDate, tab.bookingId ? tab.orderDate : saleTime, tab.originalDeliveryDate);
+    if (scheduleError) return message.error(scheduleError);
+    const notes = buildNotes();
+    if (notes.length > 500) return message.warning('Tổng ghi chú đơn, bảng giá và các dòng hàng không được vượt quá 500 ký tự.');
     if (submitting) return;
     if (!canBooking) return message.error('Vai trò của bạn chưa được phân quyền chức năng Đặt hàng.');
     if (!tab.customer) {
@@ -1236,8 +1247,8 @@ export default function PosScreen() {
     if (tab.warehouseId && tab.warehouseId !== warehouseId)
       return message.error('Đơn thuộc chi nhánh khác — hãy đổi chi nhánh làm việc về chi nhánh xử lý của đơn.');
     if (bookingPaidTotal > due) return message.error(`Tiền khách trả trước (${fmt(bookingPaidTotal)}) vượt quá giá trị đơn (${fmt(due)}).`);
-    if (!tab.bookingId && saleTime && new Date(saleTime).getTime() > Date.now())
-      return message.error('Không được đặt hàng với thời gian trong tương lai.');
+    const saleError = !tab.bookingId && saleTime && actualError(saleTime, 'Thời gian đặt hàng');
+    if (saleError) return message.error(saleError);
     if (!confirmed) {
       setConfirmSubmit('BOOKING');
       return;
@@ -1246,13 +1257,13 @@ export default function PosScreen() {
     const payload: SaveSalesBookingPayload = {
       partnerId: tab.customer.id,
       warehouseId,
-      orderDate: !tab.bookingId && saleTime ? new Date(saleTime).toISOString() : undefined,
-      deliveryDate: tab.deliveryDate ? new Date(tab.deliveryDate).toISOString() : null,
+      orderDate: !tab.bookingId && saleTime ? vnIso(saleTime) : undefined,
+      deliveryDate: tab.deliveryDate ? vnIso(tab.deliveryDate) : null,
       discountType: tab.discountMode === 'PERCENT' ? 'PERCENT' : 'AMOUNT',
       discountValue: tab.discountMode === 'PERCENT' ? tab.discountValue : orderDiscount,
       paidAmount: paid,
       paymentMethod: tab.payMethod,
-      notes: buildNotes() || null,
+      notes: notes || null,
       items: tab.lines.map((l) => {
         const c = lineCalc(l);
         const markup = c.disc < 0; // bán cao hơn đơn giá: gửi giá bán làm đơn giá
@@ -1276,7 +1287,6 @@ export default function PosScreen() {
       message.success(tab.bookingId ? `Đã lưu đơn đặt hàng ${res.orderCode}` : `Đã tạo đơn đặt hàng ${res.orderCode}`);
       if (prefs.autoPrint) printAfterBooking(res.orderId);
       closeTab(tab.id);
-      setSaleTime(null);
       setReloadTick((t) => t + 1); // cập nhật SL khách đặt
     } catch (err) {
       message.error(err instanceof Error ? err.message : 'Không lưu được đơn đặt hàng.');
@@ -1287,6 +1297,10 @@ export default function PosScreen() {
 
   /** Lưu thay đổi vào đơn đặt (hỏi xác nhận) → nạp lại tab hóa đơn theo đơn mới rồi mới thanh toán */
   const handleSaveBookingEdits = async (confirmed = false) => {
+    const scheduleError = deliveryError(tab.deliveryDate, tab.bookingId ? tab.orderDate : saleTime, tab.originalDeliveryDate);
+    if (scheduleError) return message.error(scheduleError);
+    const notes = buildNotes();
+    if (notes.length > 500) return message.warning('Tổng ghi chú đơn, bảng giá và các dòng hàng không được vượt quá 500 ký tự.');
     if (!tab.bookingId || submitting) return;
     if (!tab.customer) {
       customerSearchRef.current?.focus();
@@ -1310,13 +1324,13 @@ export default function PosScreen() {
     const payload: SaveSalesBookingPayload = {
       partnerId: tab.customer.id,
       warehouseId,
-      deliveryDate: tab.deliveryDate ? new Date(tab.deliveryDate).toISOString() : null,
+      deliveryDate: tab.deliveryDate ? vnIso(tab.deliveryDate) : null,
       discountType: tab.discountMode === 'PERCENT' ? 'PERCENT' : 'AMOUNT',
       discountValue: tab.discountMode === 'PERCENT' ? tab.discountValue : orderDiscount,
       // paidAmount của đơn đặt = tiền khách trả THÊM: ghi nhận số đã nhập ở ô "Khách trả trước" khi đang sửa
       paidAmount: Math.max(0, Math.round(paid)),
       paymentMethod: tab.payMethod,
-      notes: buildNotes() || null,
+      notes: notes || null,
       items: tab.lines.map((l) => {
         const c = lineCalc(l);
         const markup = c.disc < 0;
@@ -1368,6 +1382,11 @@ export default function PosScreen() {
       // Xử lý đơn đặt: dòng SL 0 = khách lần này chưa lấy (phần còn lại tách sang đơn chờ)
       if (!tab.lines.some((l) => l.quantity > 0)) return message.warning('Khách cần lấy ít nhất 1 mặt hàng.');
     } else if (tab.lines.some((l) => l.quantity <= 0)) return message.warning('Số lượng hàng hóa phải lớn hơn 0.');
+    const notes = buildNotes();
+    const clientRequestId = `${tab.id}-${tab.lines.length}-${subTotal}`;
+    const notesLimit = 500 - ` [REQ:${clientRequestId}]`.length;
+    if (notes.length > notesLimit)
+      return message.warning(`Tổng ghi chú đơn, bảng giá và các dòng hàng không được vượt quá ${notesLimit} ký tự.`);
     // Tổng tiền lớn: báo ngay thay vì để máy chủ lỗi (nhận xét Hội đồng: đơn giá trị lớn không tạo được, không rõ lý do)
     const invoiceAmountError = documentAmountError(subTotal, 'hóa đơn');
     if (invoiceAmountError) return message.error(invoiceAmountError);
@@ -1383,8 +1402,8 @@ export default function PosScreen() {
       const over = tab.lines.find((l) => (qtyByProduct.get(l.productId) ?? 0) > l.stock);
       if (over) return message.error(`"${over.name}" không đủ tồn kho (tồn ${fmt(over.stock)}). Thiết lập hiện không cho bán âm kho.`);
     }
-    if (saleTime && new Date(saleTime).getTime() > Date.now())
-      return message.error('Không được bán với thời gian trong tương lai.');
+    const saleError = actualError(saleTime || vnMinute(), 'Thời gian bán hàng', tab.orderDate);
+    if (saleError) return message.error(saleError);
     if (tab.warehouseId && tab.warehouseId !== warehouseId)
       return message.error('Hóa đơn của đơn đặt hàng phải xuất từ chi nhánh xử lý của đơn — hãy đổi chi nhánh làm việc.');
     if (!tab.customer && paid < dueNow) return message.error('Khách lẻ phải thanh toán đủ. Chọn khách hàng để ghi nợ phần còn thiếu.');
@@ -1421,8 +1440,6 @@ export default function PosScreen() {
     }
     const createRemainderBooking = remainderChoice === true;
 
-    const notes = buildNotes();
-
     const req: PosSaleRequest = {
       partnerId: tab.customer?.id ?? 0,
       warehouseId,
@@ -1434,8 +1451,8 @@ export default function PosScreen() {
       totalAmount: due,
       paidAmount: paid,
       notes,
-      clientRequestId: `${tab.id}-${tab.lines.length}-${subTotal}`,
-      orderDate: saleTime ? new Date(saleTime).toISOString() : undefined,
+      clientRequestId,
+      orderDate: saleTime ? vnIso(saleTime) : undefined,
       bookingOrderId: tab.bookingId ?? undefined,
       createRemainderBooking,
       excessAction: excessToDebt ? 'RECORD_DEBT' : 'RETURN_CASH',
@@ -1465,7 +1482,9 @@ export default function PosScreen() {
           `Đã thanh toán hóa đơn ${res.orderCode}`,
           tab.bookingCode ? ` (giao theo đơn ${tab.bookingCode})` : '',
           res.depositAmount ? `. Đã trừ ${fmt(res.depositAmount)} tiền khách trả trước` : '',
-          res.debtPaymentAmount ? `. Đã trừ ${fmt(res.debtPaymentAmount)} vào nợ cũ, dư nợ còn ${fmt(res.customerCurrentDebt ?? 0)}` : '',
+          res.debtPaymentAmount ? `. Đã trừ ${fmt(res.debtPaymentAmount)} vào nợ cũ` : '',
+          res.creditAmount ? `. Đã tính ${fmt(res.creditAmount)} tiền thừa vào công nợ` : '',
+          res.debtPaymentAmount || res.creditAmount ? `, dư nợ còn ${fmt(res.customerCurrentDebt ?? 0)}` : '',
           res.changeAmount > 0 ? `. Tiền thừa trả khách: ${fmt(res.changeAmount)}` : '',
           res.remainderBookingCode ? `. Đã tạo đơn chờ ${res.remainderBookingCode} cho phần khách chưa lấy` : '',
         ].join(''),
@@ -1473,7 +1492,6 @@ export default function PosScreen() {
       );
       setShortage(null);
       closeTab(tab.id);
-      setSaleTime(null);
       setReloadTick((t) => t + 1); // tồn kho thay đổi
       if (prefs.autoPrint) printAfterSale(res.orderId);
     } catch (err) {
@@ -1518,8 +1536,7 @@ export default function PosScreen() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const pad = (n: number) => String(n).padStart(2, '0');
-  const nowLocal = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+  const nowLocal = vnMinute(now);
 
   return (
     // Trang toàn màn hình kiểu form tạo phiếu (cùng bố cục màn Tạo chuyển hàng / Nhập hàng)
@@ -2052,7 +2069,7 @@ export default function PosScreen() {
                     </div>
                     {prefs.note && (
                       <div className={`mt-1 ${prefs.image ? 'pl-[160px]' : 'pl-[60px]'}`}>
-                        <input
+                        <LimitedText as="input"
                           value={l.note}
                           onChange={(e) => updateLine(l.key, { note: e.target.value })}
                           placeholder="Ghi chú..."
@@ -2067,13 +2084,13 @@ export default function PosScreen() {
           </div>
 
           {/* Chân giỏ hàng: ghi chú đơn + tổng số lượng */}
-          <div className="shrink-0 border-t border-slate-200 bg-[#fafbfc] px-4 h-12 flex items-center gap-2">
+          <div className="shrink-0 border-t border-slate-200 bg-[#fafbfc] px-4 min-h-12 py-1 flex items-center gap-2">
             <Pencil size={16} className="text-[#677484] shrink-0" />
-            <input
+            <LimitedText as="input" wrapperClassName="flex-1"
               value={tab.notes}
               onChange={(e) => updateTab({ notes: e.target.value })}
               placeholder="Ghi chú đơn hàng"
-              className="flex-1 min-w-0 bg-transparent outline-none placeholder-[#94a3b8]"
+              className="w-full min-w-0 bg-transparent outline-none placeholder-[#94a3b8]"
             />
             {tab.lines.length > 0 && (
               <span className="shrink-0 text-[13px] text-[#677484]">
@@ -2096,17 +2113,11 @@ export default function PosScreen() {
               <ChevronDown size={14} className="text-[#677484] shrink-0" />
             </span>
             {/* Sửa đơn đặt hàng: hiện thời gian đặt của đơn (không đổi được); còn lại: thời gian bán / đặt */}
-            <input
-              type="datetime-local"
+            <BusinessTimeInput label={isBooking ? 'Thời gian đặt hàng' : 'Thời gian bán hàng'} earliest={isBookingInvoice ? tab.orderDate : undefined}
               value={isBooking && tab.bookingId && tab.orderDate ? tab.orderDate : saleTime ?? nowLocal}
-              max={nowLocal}
               disabled={isBooking && !!tab.bookingId}
-              onChange={(e) => {
-                const v = e.target.value;
-                // Không cho bán trong tương lai: chọn quá giờ hiện tại thì lấy giờ hiện tại
-                setSaleTime(!v || v >= nowLocal ? null : v);
-              }}
-              title="Thời gian bán (không được chọn thời gian trong tương lai)"
+              onChange={(e) => updateTab({ saleTime: e.target.value || null })}
+              title={isBooking ? "Thời gian đặt hàng" : "Thời gian bán hàng"}
               className="h-8 px-2 rounded-lg border border-slate-300 text-[14px] text-[#15171a] outline-none focus:border-[#0070f4] disabled:bg-[#f7f8f9] disabled:text-[#677484] disabled:cursor-not-allowed cursor-pointer"
             />
           </div>
@@ -2399,8 +2410,7 @@ export default function PosScreen() {
                 {/* Thời gian giao hàng dự kiến */}
                 <div className="flex items-center justify-between gap-3">
                   <span>Thời gian giao hàng</span>
-                  <input
-                    type="datetime-local"
+                  <BusinessTimeInput label="Thời gian giao hàng" mode="delivery" original={tab.originalDeliveryDate} earliest={tab.bookingId ? tab.orderDate : saleTime}
                     value={tab.deliveryDate ?? ''}
                     onChange={(e) => updateTab({ deliveryDate: e.target.value || null })}
                     className="h-8 px-2 rounded-lg border border-slate-300 text-[14px] text-[#15171a] outline-none focus:border-[#0070f4] cursor-pointer"
@@ -2416,7 +2426,7 @@ export default function PosScreen() {
                     <span className="font-semibold">{fmt(change)}</span>
                   </div>
                 )}
-                {/* Khách trả thừa mà còn nợ cũ → chọn trả lại tiền thừa hoặc tính vào công nợ */}
+                {/* Khách (đã chọn khách) trả thừa → chọn trả lại tiền thừa hoặc tính vào công nợ */}
                 {canExcessToDebt && (
                   <div className="space-y-2.5">
                     <label className="flex items-center justify-between gap-2 cursor-pointer">
@@ -2443,24 +2453,26 @@ export default function PosScreen() {
                         />
                         Tính vào công nợ
                       </span>
-                      <span className="text-[13px] text-[#677484]">Nợ cũ {fmt(oldDebt)}</span>
+                      {oldDebt > 0 && <span className="text-[13px] text-[#677484]">Nợ cũ {fmt(oldDebt)}</span>}
                     </label>
                     {excessToDebt && (
                       <div className="rounded-lg bg-[#f7f8fa] px-3 py-2 text-[13px] space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-[#677484]">Trừ vào nợ cũ</span>
-                          <span className="font-semibold text-[#16a34a]">{fmt(debtPayment)}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-[#677484]">Nợ còn lại</span>
-                          <span className="font-semibold">{fmt(oldDebt - debtPayment)}</span>
-                        </div>
-                        {cashChange > 0 && (
+                        {debtPayment > 0 && (
                           <div className="flex justify-between">
-                            <span className="text-[#677484]">Tiền thừa trả khách</span>
-                            <span className="font-semibold">{fmt(cashChange)}</span>
+                            <span className="text-[#677484]">Trừ vào nợ cũ</span>
+                            <span className="font-semibold text-[#16a34a]">{fmt(debtPayment)}</span>
                           </div>
                         )}
+                        {excessCredit > 0 && (
+                          <div className="flex justify-between">
+                            <span className="text-[#677484]">Khách trả trước cho lần sau</span>
+                            <span className="font-semibold text-[#16a34a]">{fmt(excessCredit)}</span>
+                          </div>
+                        )}
+                        <div className="flex justify-between">
+                          <span className="text-[#677484]">Dư nợ sau thanh toán</span>
+                          <span className="font-semibold">{debtAfterExcess < 0 ? `- ${fmt(-debtAfterExcess)}` : fmt(debtAfterExcess)}</span>
+                        </div>
                       </div>
                     )}
                   </div>

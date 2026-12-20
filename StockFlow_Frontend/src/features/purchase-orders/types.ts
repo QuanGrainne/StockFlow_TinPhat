@@ -86,6 +86,7 @@ export interface PurchaseOrderLinePayload {
 }
 
 export interface SavePurchaseOrderPayload {
+  mrpRunId?: number;
   warehouseId?: number;
   partnerId: number;
   orderDate?: string;

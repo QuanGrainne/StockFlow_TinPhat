@@ -7,6 +7,11 @@
 // - ?edit=<id>  : mở lại phiếu tạm để sửa / hoàn thành
 // - không tham số: trả hàng tự do (chọn NCC + tìm hàng hóa trong kho làm việc)
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
+import DocumentCodeInput from '@/components/DocumentCodeInput';
+import { documentCodeError } from '@/utils/documentCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -32,7 +37,6 @@ import { supplierService } from '@/features/suppliers/services/supplierService';
 import type { Supplier } from '@/features/suppliers/types';
 import { purchaseReturnService } from '@/features/purchase-returns/services/purchaseReturnService';
 import type { PurchaseReturnType, ReturnSource, SavePurchaseReturnPayload } from '@/features/purchase-returns/types';
-import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
@@ -108,7 +112,7 @@ export default function CreatePurchaseReturnScreen() {
 
   // ─── Form ───────────────────────────────────────────────────────────────────
   const [returnCode, setReturnCode] = useState('');
-  const [returnDateTime, setReturnDateTime] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [returnDateTime, setReturnDateTime] = useState(() => vnMinute());
   const [partner, setPartner] = useState<SelectedPartner | null>(null);
   const [rows, setRows] = useState<ReturnRow[]>([]);
   const [discountValue, setDiscountValue] = useState(0);
@@ -197,7 +201,7 @@ export default function CreatePurchaseReturnScreen() {
           setReturnCode(detail.returnCode);
           const detailType: PurchaseReturnType = detail.returnType === 'DEFECT' ? 'DEFECT' : 'STOCK';
           setReturnType(detailType);
-          if (detail.returnDate) setReturnDateTime(toLocalDatetimeInputString(detail.returnDate));
+          if (detail.returnDate) setReturnDateTime(vnMinute(detail.returnDate));
           setDiscountType('VND');
           setDiscountValue(detail.discountAmount || 0);
           setDiscountTouched(true);
@@ -427,13 +431,20 @@ export default function CreatePurchaseReturnScreen() {
   };
 
   const save = async (status: 'DRAFT' | 'COMPLETED') => {
+    const dateError = actualError(returnDateTime, 'Thời gian trả hàng', source?.receivedDate);
+    if (dateError) return showToast(dateError, 'error');
+    const codeError = editId ? null : documentCodeError(returnCode, 'THN');
+    if (codeError) {
+      showToast(codeError, 'error');
+      return;
+    }
     if (!validate() || !partner) return;
     const payload: SavePurchaseReturnPayload = {
       partnerId: partner.id,
       warehouseId: effectiveWarehouseId ?? undefined,
       grId: source?.grId ?? null,
-      returnCode: returnCode.trim() || null,
-      returnDate: returnDateTime ? new Date(returnDateTime).toISOString() : new Date().toISOString(),
+      returnCode: returnCode.trim().toUpperCase() || null,
+      returnDate: returnDateTime ? vnIso(returnDateTime) : new Date().toISOString(),
       status,
       // Trả hàng lỗi: không tính tiền (hàng lỗi chưa trả tiền NCC)
       discountAmount: isDefect ? 0 : orderDiscount,
@@ -789,8 +800,7 @@ export default function CreatePurchaseReturnScreen() {
                   <CircleUserRound size={16} className="shrink-0" />
                   <span className="truncate">{userDisplay}</span>
                 </div>
-                <input
-                  type="datetime-local"
+                <BusinessTimeInput label="Thời gian trả hàng" earliest={source?.receivedDate}
                   value={returnDateTime}
                   onChange={(e) => setReturnDateTime(e.target.value)}
                   className="h-8 px-2 rounded-[8px] border border-slate-300 text-[12px] text-[#677484] bg-white hover:border-[#0070f4] focus:border-[#0070f4] focus:outline-none cursor-pointer"
@@ -872,13 +882,11 @@ export default function CreatePurchaseReturnScreen() {
               {/* Mã trả hàng nhập */}
               <div className="flex items-center justify-between gap-3">
                 <span>Mã trả hàng nhập</span>
-                <input
-                  type="text"
+                <DocumentCodeInput
+                  prefix={'THN'}
                   value={returnCode}
-                  onChange={(e) => setReturnCode(e.target.value)}
+                  onChange={setReturnCode}
                   readOnly={Boolean(editId)}
-                  placeholder="Mã phiếu tự động"
-                  className="w-44 h-8 px-2.5 rounded-[8px] border border-slate-300 placeholder-[#677484] focus:outline-none focus:border-[#0070f4] bg-white"
                 />
               </div>
 
@@ -1005,7 +1013,7 @@ export default function CreatePurchaseReturnScreen() {
                   Lý do / tình trạng lỗi <span className="text-[#fb2c36]">*</span>
                 </label>
               )}
-              <textarea
+              <LimitedText as="textarea"
                 id="defect-notes"
                 ref={notesRef}
                 value={notes}

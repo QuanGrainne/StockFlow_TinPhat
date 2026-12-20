@@ -10,6 +10,9 @@ public static class MoneyValidationConstants
     /// <summary>Giới hạn tối đa cho đơn giá (giá nhập, giá bán, giá vốn...) — 10^12.</summary>
     public const decimal MaxUnitPrice = 1_000_000_000_000m;
 
+    /// <summary>Giới hạn trị tuyệt đối khi lọc số tiền, độc lập với số dư lưu trữ.</summary>
+    public const decimal MaxFilterAmount = 1_000_000_000_000m;
+
     /// <summary>Giới hạn tối đa cho tổng tiền/aggregate (thành tiền, tổng đơn, tổng công nợ...) — 10^24.</summary>
     public const decimal MaxAggregateAmount = 1_000_000_000_000_000_000_000_000m;
 

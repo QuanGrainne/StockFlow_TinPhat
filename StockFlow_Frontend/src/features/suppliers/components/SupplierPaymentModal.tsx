@@ -2,11 +2,14 @@
 
 // Modal "Thanh toán" nợ nhà cung cấp: tạo phiếu chi PC..., phân bổ vào các phiếu nhập còn nợ.
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useMemo, useState } from 'react';
 import { Info, Loader2, X } from 'lucide-react';
 import { NumberInput } from '@/components/inputs/NumberInput';
-import { formatDateTimeVN, toLocalDatetimeInputString } from '@/lib/utils/date';
+import { formatDateTimeVN } from '@/lib/utils/date';
 import { digitStringExceeds, formatMoneyDisplay, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS } from '@/lib/utils/money';
 import { supplierService } from '../services/supplierService';
 import { Supplier, SupplierOpenReceipt, SupplierPaymentResult } from '../types';
@@ -55,7 +58,7 @@ export default function SupplierPaymentModal({
   onClose,
   onSuccess,
 }: SupplierPaymentModalProps) {
-  const [paymentDateTime, setPaymentDateTime] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [paymentDateTime, setPaymentDateTime] = useState(() => vnMinute());
   const [method, setMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [amount, setAmount] = useState(0);
   const [notes, setNotes] = useState('');
@@ -85,7 +88,13 @@ export default function SupplierPaymentModal({
     setAllocations((prev) => ({ ...prev, [receipt.receiptId]: Math.min(v, receipt.remainingAmount) }));
   };
 
+  const paymentMin = allocate ? openReceipts
+    .filter((r) => (allocations[r.receiptId] || 0) > 0 && r.receiptDate)
+    .map((r) => vnMinute(r.receiptDate!)).sort().pop() : undefined;
+
   const handleSubmit = async () => {
+    const dateError = actualError(paymentDateTime, 'Thời gian thanh toán', paymentMin);
+    if (dateError) return setError(dateError);
     if (amount <= 0) {
       setError('Số tiền thanh toán phải lớn hơn 0.');
       return;
@@ -108,7 +117,7 @@ export default function SupplierPaymentModal({
     try {
       const result = await supplierService.createSupplierPayment(supplier.partnerId, {
         amount,
-        paymentDate: paymentDateTime ? new Date(paymentDateTime).toISOString() : undefined,
+        paymentDate: paymentDateTime ? vnIso(paymentDateTime) : undefined,
         paymentMethod: method,
         notes: notes.trim() || undefined,
         allocations: allocate
@@ -163,8 +172,7 @@ export default function SupplierPaymentModal({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-3">
             <div>
               <label className={labelCls}>Thời gian</label>
-              <input
-                type="datetime-local"
+              <BusinessTimeInput label="Thời gian thanh toán" earliest={paymentMin}
                 value={paymentDateTime}
                 onChange={(e) => setPaymentDateTime(e.target.value)}
                 className={fieldCls}
@@ -196,7 +204,7 @@ export default function SupplierPaymentModal({
                 max={MAX_PAYMENT_AMOUNT}
               blockOnExceed
               maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
-                errorMessage="Số tiền thanh toán không được vượt quá 10^24 VNĐ."
+                errorMessage={`Số tiền thanh toán không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} VNĐ.`}
                 className="w-full h-9"
               />
             </div>
@@ -214,7 +222,7 @@ export default function SupplierPaymentModal({
 
           <div>
             <label className={labelCls}>Ghi chú</label>
-            <textarea
+            <LimitedText as="textarea"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Nhập ghi chú"

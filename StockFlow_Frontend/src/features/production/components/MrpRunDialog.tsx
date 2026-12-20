@@ -22,34 +22,39 @@ function addDaysIso(iso: string, days: number): string {
 }
 
 interface MrpRunDialogProps {
-  isOpen: boolean;
+  previous?: MrpRunSummary;
   onClose: () => void;
   onSuccess: (summary: MrpRunSummary) => void;
 }
 
-export function MrpRunDialog({ isOpen, onClose, onSuccess }: MrpRunDialogProps) {
+export function MrpRunDialog({ previous, onClose, onSuccess }: MrpRunDialogProps) {
   const { activeWarehouse } = useActiveWarehouse();
   const { warehouses } = useAuthorizedWarehouses();
 
   // Mặc định kết thúc kỳ sau 30 ngày
-  const [periodEnd, setPeriodEnd] = useState<string>(() => addDaysIso(todayIso(), 30));
+  const [periodEnd, setPeriodEnd] = useState<string>(() => previous ? (previous.periodEnd < todayIso() ? '' : previous.periodEnd) : addDaysIso(todayIso(), 30));
   const [selectedWarehouseIds, setSelectedWarehouseIds] = useState<number[]>(() => {
+    if (previous) return previous.warehouses.map((w) => w.warehouseId);
     return activeWarehouse?.warehouseId ? [activeWarehouse.warehouseId] : [];
   });
-  const [includePendingPlans, setIncludePendingPlans] = useState(false);
+  const [includePendingPlans, setIncludePendingPlans] = useState(previous?.includePendingPlans ?? false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!isOpen) return null;
-
   const toggleWarehouse = (id: number) => {
+    if (!selectedWarehouseIds.includes(id) && selectedWarehouseIds.length >= 20) {
+      setError('Chọn tối đa 20 kho xuất nguyên vật liệu.');
+      return;
+    }
+    setError(null);
     setSelectedWarehouseIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
   };
 
   const selectAllWarehouses = () => {
-    if (selectedWarehouseIds.length === warehouses.length) {
+    setError(null);
+    if (selectedWarehouseIds.length === warehouses.length || warehouses.length > 20) {
       setSelectedWarehouseIds([]);
     } else {
       setSelectedWarehouseIds(warehouses.map((w) => w.warehouseId));
@@ -62,11 +67,21 @@ export function MrpRunDialog({ isOpen, onClose, onSuccess }: MrpRunDialogProps) 
     setError(null);
 
     const todayStr = todayIso();
-    if (!periodEnd || periodEnd < todayStr || periodEnd > addDaysIso(todayStr, MAX_PERIOD_DAYS)) {
+    if (!periodEnd || periodEnd.length !== 10 || periodEnd < todayStr || periodEnd > addDaysIso(todayStr, MAX_PERIOD_DAYS)) {
       setError('Ngày cuối kỳ phải từ hôm nay và không quá 366 ngày.');
       return;
     }
 
+    if (selectedWarehouseIds.length > 20) {
+      setError('Chọn tối đa 20 kho xuất nguyên vật liệu.');
+      return;
+    }
+    if (selectedWarehouseIds.some((id) => !warehouses.some((w) => w.warehouseId === id))) {
+      setSelectedWarehouseIds(selectedWarehouseIds.filter((id) => warehouses.some((w) => w.warehouseId === id)));
+      setError('Có kho không còn khả dụng. Vui lòng kiểm tra lại các kho đã chọn.');
+
+      return;
+    }
     if (selectedWarehouseIds.length === 0) {
       setError('Vui lòng chọn ít nhất một kho áp dụng tính toán.');
       return;
@@ -133,7 +148,13 @@ export function MrpRunDialog({ isOpen, onClose, onSuccess }: MrpRunDialogProps) 
                   min={todayIso()}
                   max={addDaysIso(todayIso(), MAX_PERIOD_DAYS)}
                   value={periodEnd}
-                  onChange={(e) => setPeriodEnd(e.target.value)}
+                  onChange={(e) => {
+                    setPeriodEnd(e.target.value);
+                    setError(null);
+                  }}
+                  onBlur={(e) => {
+                    if (!e.currentTarget.validity.valid) setError('Ngày cuối kỳ phải từ hôm nay và không quá 366 ngày.');
+                  }}
                   className="block w-full rounded-lg border border-gray-300 py-2 pl-9 pr-3 text-sm shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
                 />
               </div>
@@ -144,19 +165,23 @@ export function MrpRunDialog({ isOpen, onClose, onSuccess }: MrpRunDialogProps) 
             <div>
               <div className="flex items-center justify-between">
                 <label className="block text-sm font-medium text-gray-700">
-                  Kho áp dụng <span className="text-red-500">*</span>
+                  Kho xuất NVL <span className="text-red-500">*</span>
                 </label>
-                {warehouses.length > 1 && (
+                {(warehouses.length > 1 || selectedWarehouseIds.length > 0) && (
                   <button
                     type="button"
                     onClick={selectAllWarehouses}
                     className="text-xs font-medium text-blue-600 hover:text-blue-700"
                   >
-                    {selectedWarehouseIds.length === warehouses.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
+                    {selectedWarehouseIds.length === warehouses.length || warehouses.length > 20 ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
                   </button>
                 )}
               </div>
 
+              <p className="mt-2 text-xs text-gray-600">
+                Chọn tối đa 20 kho. MRP gộp nhu cầu, tồn và đơn đặt của các kho đã chọn.
+                Kế hoạch chưa có kho xuất NVL và lệnh không gắn với kế hoạch có kho xuất sẽ không được tính.
+              </p>
               <div className="mt-2 max-h-44 space-y-2 overflow-y-auto rounded-lg border border-gray-200 p-2.5">
                 {warehouses.map((w) => {
                   const isChecked = selectedWarehouseIds.includes(w.warehouseId);

@@ -6,14 +6,13 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Loader2, Send, X } from 'lucide-react';
 import { creditRequestService } from '@/features/credit-requests/services/creditRequestService';
 import type { CreditRequest } from '@/features/credit-requests/types';
 import { formatCreditVnd as fmt, msg22CreditExceeded } from '@/features/credit-requests';
-
-/** Chỉ lấy chữ số từ chuỗi đã định dạng (1.000.000 → 1000000) */
-const parseMoney = (s: string): number => Number(s.replace(/\D/g, '')) || 0;
+import { acceptDigits, MAX_AGGREGATE_AMOUNT_DIGITS } from '@/lib/utils/money';
 
 interface Props {
   customer: { partnerId: number; code: string; name: string; creditLimit: number; currentDebt: number };
@@ -132,7 +131,7 @@ export function CreditRequestDialog({ customer, expectedNewDebt, minLimitFromBlo
             <div className="mb-1 font-semibold">
               Lý do <span className="text-[#fb2c36]">*</span>
             </div>
-            <textarea
+            <LimitedText as="textarea"
               value={reason}
               maxLength={500}
               rows={2}
@@ -155,7 +154,8 @@ export function CreditRequestDialog({ customer, expectedNewDebt, minLimitFromBlo
               value={requestedLimit ? requestedLimit.toLocaleString('vi-VN') : ''}
               disabled={busy}
               onChange={(e) => {
-                const v = parseMoney(e.target.value);
+                const v = acceptDigits(e.target.value, requestedLimit ?? 0, MAX_AGGREGATE_AMOUNT_DIGITS);
+                if (v === null) return; // vượt 10^24: giữ giá trị cũ
                 setRequestedLimit(v > 0 ? v : null);
               }}
               placeholder={fmt(minLimit)}

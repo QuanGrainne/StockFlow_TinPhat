@@ -3,10 +3,11 @@
 // Sidebar bộ lọc Khách hàng — cùng giao diện với SupplierFilterSidebar / TransferFilterSidebar:
 // Chi nhánh tạo, Ngày tạo, Giới tính, Tổng bán (giá trị + thời gian), Nợ hiện tại, Trạng thái.
 
-import React, { useState } from 'react';
+import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import TimeRangeFilter from '@/components/filters/TimeRangeFilter';
 import WarehouseMultiSelect from '@/components/filters/WarehouseMultiSelect';
+import AmountRange from '@/components/filters/AmountRange';
 import { CustomerFilterState } from '../types';
 
 interface CustomerFilterSidebarProps {
@@ -60,47 +61,6 @@ function Chips<T extends string>({
           </button>
         );
       })}
-    </div>
-  );
-}
-
-/** Ô nhập số "Từ / Tới": chỉ áp dụng khi rời ô hoặc Enter (tránh tải lại liên tục khi gõ) */
-function AmountInput({
-  prefix,
-  value,
-  onCommit,
-}: {
-  prefix: string;
-  value: string;
-  onCommit: (v: string) => void;
-}) {
-  const [draft, setDraft] = useState(value);
-  const [synced, setSynced] = useState(value);
-  // Bộ lọc bị đặt lại từ ngoài (VD Xóa bộ lọc) → đồng bộ lại ô nhập
-  if (value !== synced) {
-    setSynced(value);
-    setDraft(value);
-  }
-  const commit = () => {
-    const clean = draft.replace(/[^\d]/g, '');
-    setDraft(clean ? Number(clean).toLocaleString('vi-VN') : '');
-    if (clean !== value) onCommit(clean);
-  };
-  return (
-    <div className="flex items-center h-8 rounded-[8px] border border-slate-300 bg-white overflow-hidden focus-within:border-[#0070f4]">
-      <span className="h-full px-2.5 flex items-center bg-[#f7f8f9] border-r border-slate-200 text-[12px] text-[#677484] shrink-0 w-11 justify-center">
-        {prefix}
-      </span>
-      <input
-        type="text"
-        inputMode="numeric"
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => e.key === 'Enter' && commit()}
-        placeholder="Nhập giá trị"
-        className="flex-1 min-w-0 h-full px-2.5 text-[12px] text-[#15171a] placeholder-[#677484]/70 focus:outline-none"
-      />
     </div>
   );
 }
@@ -159,10 +119,8 @@ export default function CustomerFilterSidebar({
           <div>
             <label className={labelCls}>Tổng bán</label>
             <span className={subLabelCls}>Giá trị</span>
-            <div className="space-y-1.5">
-              <AmountInput prefix="Từ" value={state.minSales} onCommit={(minSales) => onChange({ minSales })} />
-              <AmountInput prefix="Tới" value={state.maxSales} onCommit={(maxSales) => onChange({ maxSales })} />
-            </div>
+            <AmountRange label="Tổng bán" min={state.minSales} max={state.maxSales}
+              onCommit={(minSales, maxSales) => onChange({ minSales, maxSales })} />
             <div className="mt-2.5">
               <TimeRangeFilter
                 allowAllTime
@@ -176,10 +134,8 @@ export default function CustomerFilterSidebar({
           {/* 5. Nợ hiện tại */}
           <div>
             <label className={labelCls}>Nợ hiện tại</label>
-            <div className="space-y-1.5">
-              <AmountInput prefix="Từ" value={state.minDebt} onCommit={(minDebt) => onChange({ minDebt })} />
-              <AmountInput prefix="Tới" value={state.maxDebt} onCommit={(maxDebt) => onChange({ maxDebt })} />
-            </div>
+            <AmountRange label="Nợ hiện tại" signed min={state.minDebt} max={state.maxDebt}
+              onCommit={(minDebt, maxDebt) => onChange({ minDebt, maxDebt })} />
           </div>
 
           {/* 6. Trạng thái */}

@@ -1562,8 +1562,8 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnName("variants_json");
 
                     b.Property<decimal?>("Weight")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)")
+                        .HasPrecision(21, 5)
+                        .HasColumnType("numeric(21,5)")
                         .HasColumnName("weight");
 
                     b.HasKey("ProductId")
@@ -1958,6 +1958,11 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<string>("StaffCode")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("staff_code");
+
                     b.Property<string>("Username")
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
@@ -1965,6 +1970,9 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
 
                     b.HasKey("UserId")
                         .HasName("sec_users_pkey");
+
+                    b.HasIndex(new[] { "StaffCode" }, "uq_sec_users_staff_code")
+                        .IsUnique();
 
                     b.HasIndex(new[] { "Username" }, "uq_sec_users_1")
                         .IsUnique();

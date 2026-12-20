@@ -64,8 +64,15 @@ public class SavePurchaseReturnHandler :
         if (!prepared.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(prepared.Error!);
         var p = prepared.Value!;
+        var returnedAt = VietnamTime.From(req.ReturnDate);
+        if (VietnamTime.IsFuture(returnedAt) || VietnamTime.Before(returnedAt, p.Receipt?.ReceivedDate))
+            return Result.Failure<PurchaseReturnDetailDto>("Thời gian trả không được trước lúc nhập hàng hoặc sau hiện tại.");
 
-        var code = await PurchaseReturnLogic.ResolveCodeAsync(_context, req.ReturnCode ?? ret?.ReturnCode, id, ct);
+        if (ret != null && DocumentCode.Changed(req.ReturnCode, ret.ReturnCode))
+            return Result.Failure<PurchaseReturnDetailDto>("Không được đổi mã phiếu đã lập.");
+        var code = ret == null
+            ? await PurchaseReturnLogic.ResolveCodeAsync(_context, req.ReturnCode, ct)
+            : Result.Success(ret.ReturnCode!);
         if (!code.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(code.Error!);
 
@@ -88,7 +95,7 @@ public class SavePurchaseReturnHandler :
             ret.WarehouseId = p.WarehouseId;
             ret.PartnerId = p.Partner.PartnerId;
             // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
-            ret.ReturnDate = VietnamTime.From(req.ReturnDate);
+            ret.ReturnDate = returnedAt;
             ret.Status = p.Status;
             ret.ReturnType = p.ReturnType;
             ret.DiscountAmount = p.Discount;

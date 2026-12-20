@@ -94,8 +94,20 @@ function DateRange({
 }) {
   return (
     <FilterCard title="Thời gian">
-      <input type="date" value={from} max={to || undefined} onChange={(e) => onChange({ from: e.target.value, to })} className={`${fieldCls} cursor-pointer`} title="Từ ngày" />
-      <input type="date" value={to} min={from || undefined} onChange={(e) => onChange({ from, to: e.target.value })} className={`${fieldCls} cursor-pointer`} title="Đến ngày" />
+      <input type="date" value={from} max={to || undefined} title="Từ ngày"
+        className={`${fieldCls} cursor-pointer`}
+        onChange={(e) => {
+          const date = e.target.value;
+          if (!date || !to || date <= to) onChange({ from: date, to });
+        }}
+      />
+      <input type="date" value={to} min={from || undefined} title="Đến ngày"
+        className={`${fieldCls} cursor-pointer`}
+        onChange={(e) => {
+          const date = e.target.value;
+          if (!date || !from || date >= from) onChange({ from, to: date });
+        }}
+      />
     </FilterCard>
   );
 }
