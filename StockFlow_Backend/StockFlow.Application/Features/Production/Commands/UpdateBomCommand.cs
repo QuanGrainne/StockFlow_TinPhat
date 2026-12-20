@@ -20,7 +20,8 @@ public class UpdateBomCommandValidator : AbstractValidator<UpdateBomCommand>
     {
         RuleFor(x => x.Request.ProductId).GreaterThan(0).WithMessage("Vui lòng chọn thành phẩm.");
         RuleFor(x => x.Request.BomCode).MaximumLength(100).WithMessage("Mã định mức tối đa 100 ký tự.");
-        RuleFor(x => x.Request.Version).MaximumLength(20).WithMessage("Phiên bản tối đa 20 ký tự.");
+        RuleFor(x => x.Request.Version).Must(v => string.IsNullOrEmpty(v) || BomRules.IsValidVersion(v))
+            .WithMessage(BomRules.VersionError);
         RuleFor(x => x.Request.Description).MaximumLength(500).WithMessage("Ghi chú kỹ thuật tối đa 500 ký tự.");
     }
 }
@@ -49,7 +50,8 @@ public class UpdateBomCommandHandler : IRequestHandler<UpdateBomCommand, Result<
         var (error, product, lines) = await BomRules.ValidateAsync(_context, req, ct);
         if (error != null) return Result.Failure<BomDetailDto>(error);
 
-        var version = string.IsNullOrWhiteSpace(req.Version) ? bom.Version ?? "1" : req.Version.Trim();
+        var version = string.IsNullOrEmpty(req.Version) ? bom.Version ?? "1" : req.Version;
+        if (!BomRules.IsValidVersion(version)) return Result.Failure<BomDetailDto>(BomRules.VersionError);
         if (await _context.MstBoms.AnyAsync(b => b.BomId != bom.BomId && b.ProductId == req.ProductId && b.Version == version, ct))
             return Result.Failure<BomDetailDto>($"Thành phẩm đã có định mức phiên bản {version}.");
 
