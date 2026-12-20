@@ -10,8 +10,13 @@ namespace StockFlow.Application.Features.Production.Helpers;
 public static class BomRules
 {
     /// <summary>Định mức lưu numeric(18,4); hao hụt lưu numeric(5,2), theo phần trăm 0–100.</summary>
+    public const decimal MaxQuantityPerUnit = MoneyValidationConstants.MaxQuantity;
     public const int QuantityScale = 4;
     public const int WastageScale = 2;
+    public const string VersionError = "Phiên bản chỉ nhận số nguyên dương, tối đa 20 chữ số và không bắt đầu bằng 0.";
+
+    public static bool IsValidVersion(string? version) =>
+        version is { Length: > 0 and <= 20 } && version[0] != '0' && version.All(char.IsAsciiDigit);
 
     /// <summary>
     /// Kiểm tra thành phẩm và các dòng NVL; trả về lỗi đầu tiên hoặc danh sách NVL (đã tải) theo thứ tự dòng.
@@ -25,6 +30,9 @@ public static class BomRules
         var product = await context.MstProducts.FirstOrDefaultAsync(p => p.ProductId == req.ProductId, ct);
         if (product == null || product.IsActive == false)
             return ("Vui lòng chọn thành phẩm đang hoạt động.", null, empty);
+        // Cùng quy ước với SearchProductionProductsQuery: hàng chưa gán loại được coi là thành phẩm.
+        if (product.ProductType != null && product.ProductType.ToUpperInvariant() is not ("FINISHED" or "SEMI_FINISHED"))
+            return ("Chỉ được lập định mức cho thành phẩm hoặc bán thành phẩm.", product, empty);
 
         if (req.Items == null || req.Items.Count == 0)
             return ("Định mức phải có ít nhất một nguyên vật liệu.", product, empty);
@@ -35,14 +43,14 @@ public static class BomRules
         {
             var i = req.Items[idx];
             var row = idx + 1;
+            if (i == null || i.MaterialId <= 0)
+                return ($"Dòng {row}: vui lòng chọn nguyên vật liệu.", product, empty);
             if (i.MaterialId == req.ProductId)
                 return ($"Dòng {row}: thành phẩm không được là nguyên vật liệu trong định mức của chính nó.", product, empty);
             if (!firstSeen.TryAdd(i.MaterialId, row))
                 return ($"Dòng {row}: nguyên vật liệu trùng với dòng {firstSeen[i.MaterialId]}, một nguyên vật liệu chỉ được xuất hiện một lần trong định mức.", product, empty);
-            if (i.Quantity <= 0 || !ProductionHelper.HasMaxScale(i.Quantity, QuantityScale))
-                return ($"Dòng {row}: định mức phải lớn hơn 0 và có tối đa {QuantityScale} chữ số thập phân.", product, empty);
-            if (i.Quantity > MoneyValidationConstants.MaxQuantity)
-                return ($"Dòng {row}: định mức không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.", product, empty);
+            if (i.Quantity <= 0 || i.Quantity > MaxQuantityPerUnit || !ProductionHelper.HasMaxScale(i.Quantity, QuantityScale))
+                return ($"Dòng {row}: định mức phải lớn hơn 0, không vượt quá {MaxQuantityPerUnit:N4} và có tối đa {QuantityScale} chữ số thập phân.", product, empty);
             if (i.WastageRate < 0 || i.WastageRate > 100 || !ProductionHelper.HasMaxScale(i.WastageRate, WastageScale))
                 return ($"Dòng {row}: tỷ lệ hao hụt phải từ 0 đến 100% và có tối đa {WastageScale} chữ số thập phân.", product, empty);
         }

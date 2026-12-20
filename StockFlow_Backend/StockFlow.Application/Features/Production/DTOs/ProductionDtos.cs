@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Text.Json.Serialization;
+
 namespace StockFlow.Application.Features.Production.DTOs;
 
 // DTO module Sản xuất (UC-44–50, UC-57–61). Không có trường giá/giá vốn (BR-39).
@@ -30,11 +33,18 @@ public record BomItemDto(
     decimal WastageRate,
     /// <summary>Định mức sau hao hụt cho 1 đơn vị thành phẩm</summary>
     decimal TotalPerUnit
-);
+)
+{
+    // Giữ đủ 4 chữ số thập phân khi trình duyệt mở lại định mức lớn.
+    public string QuantityText => Quantity.ToString("0.####", CultureInfo.InvariantCulture);
+}
 
 public record BomDetailDto(BomSummaryDto Summary, List<BomItemDto> Items);
 
-public record SaveBomItemRequest(int MaterialId, decimal Quantity, decimal WastageRate);
+public record SaveBomItemRequest(
+    int MaterialId,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal Quantity,
+    decimal WastageRate);
 
 public record SaveBomRequest(
     int ProductId,

@@ -26,6 +26,7 @@ export interface BomItem {
   materialName: string;
   unitName: string;
   quantity: number;
+  quantityText?: string;
   wastageRate: number;
   totalPerUnit: number;
 }
@@ -40,7 +41,7 @@ export interface SaveBomPayload {
   bomCode?: string | null;
   version?: string | null;
   description?: string | null;
-  items: { materialId: number; quantity: number; wastageRate: number }[];
+  items: { materialId: number; quantity: string | number; wastageRate: number }[];
   activate: boolean;
 }
 
