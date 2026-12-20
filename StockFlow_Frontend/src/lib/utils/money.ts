@@ -19,6 +19,9 @@ export const MAX_QUANTITY = 1_000_000_000_000;
 /** Chuỗi chữ số thô của mốc số lượng 10^12, dùng cho chặn ký tự ngay lúc gõ */
 export const MAX_QUANTITY_DIGITS = '1000000000000';
 
+/** Trị tuyệt đối tối đa cho ô lọc tiền và số lượng. */
+export const MAX_FILTER_DIGITS = '1000000000000';
+
 /** Chuỗi chữ số thô của mốc đơn giá 10^12, dùng khi cần so sánh dạng chuỗi cho nhất quán */
 export const MAX_UNIT_PRICE_DIGITS = '1000000000000';
 

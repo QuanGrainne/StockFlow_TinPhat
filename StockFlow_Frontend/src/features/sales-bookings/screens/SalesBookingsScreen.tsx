@@ -213,6 +213,7 @@ export default function SalesBookingsScreen() {
             )}
             <input
               type="text"
+              maxLength={255}
               value={searchInput}
               onChange={(e) => {
                 setSearchInput(e.target.value);

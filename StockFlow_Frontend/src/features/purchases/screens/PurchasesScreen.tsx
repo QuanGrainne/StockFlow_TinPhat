@@ -396,7 +396,15 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
   // ─── 1. Load Data from API ─────────────────────────────────────────────────
 
+  const purchaseRequest = useRef(0);
   const loadPurchases = useCallback(async (isRefresh = false) => {
+    const request = ++purchaseRequest.current;
+    if (!filterState.statuses.length) {
+      setPurchases([]);
+      setRefreshing(false);
+      setLoading(false);
+      return;
+    }
     try {
       if (isRefresh) setRefreshing(true);
       else setLoading(true);
@@ -431,6 +439,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
       }
 
       const data = await purchaseService.getPurchases(params);
+      if (request !== purchaseRequest.current) return;
       setPurchases(data);
       // Link chỉ có mã, không có id (VD phiếu nhập lại NVL PN... mở từ lệnh sản xuất: id dòng là số âm nên không đặt vào link)
       // → mở sẵn dòng đúng mã một lần
@@ -444,11 +453,14 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
         }
       }
     } catch (err: any) {
+      if (request !== purchaseRequest.current) return;
       console.warn('Lỗi khi tải danh sách phiếu nhập hàng:', err);
       message.error('Không thể tải danh sách phiếu nhập hàng từ máy chủ.');
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === purchaseRequest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, [
     docLink,
@@ -726,6 +738,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
   // ─── 5. Filtering & Pagination Logic ───────────────────────────────────────
 
   const filtered = useMemo(() => {
+    if (!filterState.statuses.length) return [];
     const q = query.trim().toLowerCase();
     const codeQ = searchCode.trim().toLowerCase();
     const prodQ = searchProduct.trim().toLowerCase();
@@ -745,7 +758,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
       // Status check
       let matchesStatus = true;
-      if (filterState.statuses.length > 0 && filterState.statuses.length < 3) {
+      if (filterState.statuses.length < 3) {
         const norm = p.status?.toUpperCase();
         const allowed: string[] = [];
         if (filterState.statuses.includes('draft')) allowed.push('DRAFT');
@@ -822,6 +835,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
             />
             <input
               type="text"
+              maxLength={255}
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -849,8 +863,9 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                   <label className="text-slate-500 block mb-1">Mã phiếu nhập</label>
                   <input
                     type="text"
+                    maxLength={255}
                     value={searchCode}
-                    onChange={(e) => setSearchCode(e.target.value)}
+                    onChange={(e) => { setSearchCode(e.target.value); setPage(1); }}
                     placeholder="PN00..."
                     className="w-full h-7 px-2 border border-slate-200 rounded outline-none focus:border-[#0070f4]"
                   />
@@ -859,8 +874,9 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                   <label className="text-slate-500 block mb-1">Mã hoặc tên NCC</label>
                   <input
                     type="text"
+                    maxLength={255}
                     value={searchSupplier}
-                    onChange={(e) => setSearchSupplier(e.target.value)}
+                    onChange={(e) => { setSearchSupplier(e.target.value); setPage(1); }}
                     placeholder="NCC..."
                     className="w-full h-7 px-2 border border-slate-200 rounded outline-none focus:border-[#0070f4]"
                   />
@@ -869,6 +885,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                   <button
                     type="button"
                     onClick={() => {
+                      setPage(1);
                       setSearchCode('');
                       setSearchProduct('');
                       setSearchSupplier('');

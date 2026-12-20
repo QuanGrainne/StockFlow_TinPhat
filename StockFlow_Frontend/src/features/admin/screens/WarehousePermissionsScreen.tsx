@@ -276,8 +276,8 @@ export const WarehousePermissionsScreen: React.FC = () => {
 
   const filteredStaff = staffList.filter((s) => {
     const matchSearch =
-      s.name.toLowerCase().includes(search.toLowerCase()) ||
-      s.code.toLowerCase().includes(search.toLowerCase());
+      s.name.toLowerCase().includes(search.trim().toLowerCase()) ||
+      s.code.toLowerCase().includes(search.trim().toLowerCase());
     const matchWh =
       warehouseFilter === 'ALL' ||
       (s.assignedWarehouses && s.assignedWarehouses.includes(warehouseFilter));
@@ -391,6 +391,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm nhân sự theo tên, mã NV..."

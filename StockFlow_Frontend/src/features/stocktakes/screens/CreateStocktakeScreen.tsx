@@ -527,6 +527,7 @@ export default function CreateStocktakeScreen() {
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
           <input
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);

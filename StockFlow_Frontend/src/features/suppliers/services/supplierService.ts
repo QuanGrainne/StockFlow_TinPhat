@@ -45,6 +45,8 @@ export const supplierService = {
   async getSuppliers(params?: {
     search?: string;
     debtStatus?: string;
+    minDebt?: string;
+    maxDebt?: string;
     status?: string;
     warehouseId?: number | string;
     fromDate?: string;
@@ -55,6 +57,8 @@ export const supplierService = {
       if (params?.search && params.search.trim()) {
         query.append('search', params.search.trim());
       }
+      if (params?.minDebt) query.append('minDebt', params.minDebt);
+      if (params?.maxDebt) query.append('maxDebt', params.maxDebt);
       if (params?.debtStatus && params.debtStatus !== 'ALL') {
         query.append('debtStatus', params.debtStatus);
       }

@@ -3087,6 +3087,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             />
             <input
               type="text"
+              maxLength={255}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
