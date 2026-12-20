@@ -222,7 +222,9 @@ export interface SupplierSuggestion {
 
 export interface SupplierFilterState {
   search: string;
-  debtStatus: 'ALL' | 'HAS_DEBT' | 'NO_DEBT';
+  debtStatus: 'ALL' | 'HAS_DEBT' | 'NO_DEBT' | 'SETTLED' | 'CREDIT' | 'CUSTOM';
+  minDebt?: string;
+  maxDebt?: string;
   status: 'ALL' | 'ACTIVE' | 'INACTIVE';
   warehouseId: number | 'ALL';
   /** Lọc theo thời gian phát sinh nhập hàng: preset (all_time, this_month...) hoặc 'custom' */

@@ -57,6 +57,9 @@ public class GetPriceBookMatrixQueryHandler : IRequestHandler<GetPriceBookMatrix
             .AsNoTracking()
             .ToDictionaryAsync(b => b.PriceBookId, cancellationToken);
 
+        if (targetBooks.Count != targetBookIds.Count)
+            return Result.Failure<PriceBookMatrixResultDto>("Bảng giá đã chọn không còn tồn tại.");
+
         // 2. Query cơ bản danh sách sản phẩm
         var query = _context.MstProducts
             .Include(p => p.Category)

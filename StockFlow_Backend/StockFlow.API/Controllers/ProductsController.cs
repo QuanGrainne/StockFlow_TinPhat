@@ -33,6 +33,7 @@ public class ProductsController : ControllerBase
     [ProducesResponseType(typeof(List<ProductDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [RequirePermission("GOODS_READ")]
+    [ValidateListFilters("ACTIVE", "INACTIVE", "LOCKED")]
     public async Task<IActionResult> GetProducts(
         [FromQuery] string? search,
         [FromQuery] string? type,

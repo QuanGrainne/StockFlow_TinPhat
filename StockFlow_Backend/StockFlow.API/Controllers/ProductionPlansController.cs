@@ -45,6 +45,7 @@ public class ProductionPlansController : ControllerBase
     [ProducesResponseType(typeof(List<ProductionPlanSummaryDto>), StatusCodes.Status200OK)]
     [RequirePermission("PROD_READ")]
     [RequireFeature(Plans, Approval, CreateOrders)]
+    [ValidateListFilters("DRAFT", "PENDING_APPROVAL", "APPROVED", "REJECTED", "CLOSED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetPlans(
         [FromQuery] string? statuses, [FromQuery] DateTime? fromDate, [FromQuery] DateTime? toDate, [FromQuery] string? search)
     {

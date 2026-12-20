@@ -81,6 +81,7 @@ export default function PurchaseOrderFilterSidebar({
 
           <div>
             <label className={labelCls}>Trạng thái</label>
+            {state.statuses.length === 0 && <p role="status" className="text-xs text-red-600">Vui lòng chọn ít nhất một trạng thái.</p>}
             {PO_STATUS_OPTIONS.map((s) => (
               <label key={s} className="flex items-center gap-2 py-1 text-[13px] cursor-pointer">
                 <input

@@ -44,6 +44,7 @@ public class TransfersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [RequirePermission("STOCK_READ")]
     [RequireFeature("feat-transfers")]
+    [ValidateListFilters("DRAFT", "IN_TRANSIT", "RECEIVED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetTransfers(
         [FromQuery] int? sourceWarehouseId,
         [FromQuery] int? destWarehouseId,

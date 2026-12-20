@@ -52,6 +52,7 @@ export default function CustomersScreen({ }: CustomersScreenProps = {}) {
   const searchParams = useSearchParams();
   const [custLink] = useState(() => readDocumentLink(searchParams));
 
+  const [filterReset, setFilterReset] = useState(0);
   const [filter, setFilter] = useState<CustomerFilterState>(() =>
     custLink ? { ...DEFAULT_FILTER, search: custLink.code, status: 'ALL' } : DEFAULT_FILTER
   );
@@ -278,6 +279,7 @@ export default function CustomersScreen({ }: CustomersScreenProps = {}) {
             <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
             <input
               type="text"
+              maxLength={255}
               value={filter.search}
               onChange={(e) => changeFilter({ search: e.target.value })}
               placeholder="Theo mã, tên, số điện thoại"
@@ -333,6 +335,7 @@ export default function CustomersScreen({ }: CustomersScreenProps = {}) {
       {/* 2. Bộ lọc + bảng */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
         <CustomerFilterSidebar
+          key={filterReset}
           state={filter}
           warehousesList={warehouses}
           onChange={changeFilter}
@@ -403,6 +406,7 @@ export default function CustomersScreen({ }: CustomersScreenProps = {}) {
                             type="button"
                             onClick={() => {
                               setFilter(DEFAULT_FILTER);
+                              setFilterReset((n) => n + 1);
                               setPage(1);
                             }}
                             className="text-[#0070f4] font-semibold hover:underline cursor-pointer"
