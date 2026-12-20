@@ -74,6 +74,8 @@ public class CreateFinishedGoodsReceiptCommandHandler
         if (_currentUser.UserId is not int userId)
             return Result.Failure<FinishedGoodsReceiptDto>("Không xác định được người dùng đăng nhập.");
 
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(req.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders
             .Include(o => o.DtlProductionOrderItems)
             .FirstOrDefaultAsync(o => o.ProductionOrderId == req.ProductionOrderId, ct);
@@ -95,6 +97,8 @@ public class CreateFinishedGoodsReceiptCommandHandler
                 l => l.LocationId == req.LocationId && l.WarehouseId == req.WarehouseId && l.IsActive != false, ct))
             return Result.Failure<FinishedGoodsReceiptDto>("Vị trí lưu kho không thuộc kho thành phẩm đã chọn.");
 
+        if (order.DtlProductionOrderItems.Count > 1 && !req.ProductionOrderItemId.HasValue)
+            return Result.Failure<FinishedGoodsReceiptDto>("Vui lòng chọn thành phẩm cần nhập của lệnh.");
         var targetItem = req.ProductionOrderItemId.HasValue
             ? order.DtlProductionOrderItems.FirstOrDefault(i => i.ProductionOrderItemId == req.ProductionOrderItemId.Value)
             : order.DtlProductionOrderItems.OrderBy(i => i.ProductionOrderItemId).FirstOrDefault();
@@ -102,7 +106,9 @@ public class CreateFinishedGoodsReceiptCommandHandler
             return Result.Failure<FinishedGoodsReceiptDto>("Dòng thành phẩm không thuộc lệnh sản xuất.");
 
         var targetProductId = targetItem?.ProductId ?? order.ProductId;
-        var product = await _context.MstProducts.FirstAsync(p => p.ProductId == targetProductId, ct);
+        var product = await _context.MstProducts.FirstOrDefaultAsync(p => p.ProductId == targetProductId, ct);
+        if (product == null || product.IsActive == false)
+            return Result.Failure<FinishedGoodsReceiptDto>("Thành phẩm không tồn tại hoặc đã ngừng hoạt động.");
 
         // BR-35: kiểm tra vượt SL kế hoạch — nếu chưa xác nhận thì trả thông báo để FE hiện Popup [Có] / [Không]
         var planned = targetItem?.PlannedQuantity ?? order.PlannedQuantity ?? 0;
@@ -121,15 +127,14 @@ public class CreateFinishedGoodsReceiptCommandHandler
 
         // Cùng luật với Duyệt hoàn thành (17/11/2026): không nhập quá số thành phẩm làm được từ NVL đã xuất
         var producible = await FinishedGoodsRules.ProducibleAsync(_context, order, ct, targetItem?.ProductionOrderItemId, planned);
-        if (producible is decimal maxProducible)
-        {
-            var room = Math.Max(0, maxProducible - acceptedSoFar - defectSoFar);
-            if (req.AcceptedQuantity + req.DefectQuantity > room)
-                return Result.Failure<FinishedGoodsReceiptDto>(
-                    $"Thành phẩm {product.ProductCode}: NVL đã xuất chỉ đủ sản xuất tối đa {maxProducible:0.##}, "
-                    + $"đã nhập {acceptedSoFar + defectSoFar:0.##} (đạt + lỗi) nên phiếu này nhập được tối đa {room:0.##}. "
-                    + "Vui lòng Xuất bổ sung NVL trước.");
-        }
+        if (producible is not decimal maxProducible)
+            return Result.Failure<FinishedGoodsReceiptDto>("Thiếu định mức hoặc nhu cầu NVL bằng 0. Vui lòng điều chỉnh định mức trước khi nhập.");
+        var room = Math.Max(0, maxProducible - acceptedSoFar - defectSoFar);
+        if (req.AcceptedQuantity + req.DefectQuantity > room)
+            return Result.Failure<FinishedGoodsReceiptDto>(
+                $"Thành phẩm {product.ProductCode}: NVL đã xuất chỉ đủ sản xuất tối đa {maxProducible:0.##}, "
+                + $"đã nhập {acceptedSoFar + defectSoFar:0.##} (đạt + lỗi) nên phiếu này nhập được tối đa {room:0.##}. "
+                + "Vui lòng Xuất bổ sung NVL trước.");
 
         var warnings = await FinishedGoodsRules.MaterialWarningsAsync(
             _context, order, acceptedSoFar + defectSoFar + req.AcceptedQuantity + req.DefectQuantity, ct,
@@ -140,7 +145,10 @@ public class CreateFinishedGoodsReceiptCommandHandler
 
         var now = VietnamTime.Now;
 
-        await using var tx = await _context.BeginTransactionAsync(ct);
+
+        var receiptError = await FinishedGoodsRules.ValidateReceiptAsync(_context, order, new[] { product },
+            req.WarehouseId, req.ConfirmWarehouseChange, req.LotNumber!, req.ProductionDate, ct);
+        if (receiptError != null) return Result.Failure<FinishedGoodsReceiptDto>(receiptError);
 
         // Lô, báo cáo sản xuất, phiếu nhập, cộng tồn kho (BR-36) và luỹ kế SL thực tế — dùng chung với Duyệt hoàn thành
         var receipt = await FinishedGoodsRules.ReceiveAsync(_context, _codeGenerator, _ledger,

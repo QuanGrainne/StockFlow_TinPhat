@@ -50,6 +50,8 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
         if (_currentUser.UserId is not int userId)
             return Result.Failure<ProductionOrderDetailDto>("Không xác định được người dùng đăng nhập.");
 
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(command.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders
             .Include(o => o.DtlProductionOrderItems)
             .Include(o => o.TrxProductionMaterialRequirements).ThenInclude(r => r.Material)
@@ -66,6 +68,7 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
         var removedIds = new HashSet<int>();
         var addedMaterialKeys = new HashSet<(int? OrderItemId, int MaterialId)>();
         var changed = 0;
+        var seen = new HashSet<int>();
 
         foreach (var line in req.Lines)
         {
@@ -85,6 +88,9 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
             {
                 if (!requirements.TryGetValue(reqId, out var r))
                     return Result.Failure<ProductionOrderDetailDto>("Không tìm thấy dòng nguyên vật liệu của lệnh.");
+                if (!seen.Add(reqId) || line.MaterialId != r.MaterialId ||
+                    (r.ProductionOrderItemId.HasValue && line.ProductionOrderItemId.HasValue && r.ProductionOrderItemId != line.ProductionOrderItemId))
+                    return Result.Failure<ProductionOrderDetailDto>("Dòng nguyên vật liệu bị trùng hoặc không khớp với lệnh sản xuất.");
                 var issued = r.IssuedQty ?? 0;
                 var code = r.Material.ProductCode;
 
@@ -106,6 +112,8 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
                     ? oi.PlannedQuantity
                     : planned;
                 var required = ProductionPolicy.CalculateRequirement(itemPlanned, line.NormPerUnit, line.WastageRate);
+                if (required <= 0)
+                    return Result.Failure<ProductionOrderDetailDto>("Nhu cầu sau khi làm tròn phải đạt ít nhất 0,01.");
                 if (required > MoneyValidationConstants.MaxQuantity)
                     return Result.Failure<ProductionOrderDetailDto>(RequirementTooLarge(code));
                 if (required < issued)
@@ -121,6 +129,8 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
             else if (!line.Remove)
             {
                 // Thêm NVL mới vào lệnh (gắn theo dòng thành phẩm đang chọn)
+                if (line.ProductionOrderItemId is int id ? !orderItems.ContainsKey(id) : orderItems.Count > 1)
+                    return Result.Failure<ProductionOrderDetailDto>("Vui lòng chọn đúng thành phẩm của lệnh để thêm nguyên vật liệu.");
                 var targetItem = line.ProductionOrderItemId.HasValue && orderItems.TryGetValue(line.ProductionOrderItemId.Value, out var ti)
                     ? ti
                     : defaultOrderItem;
@@ -139,6 +149,8 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
                     return Result.Failure<ProductionOrderDetailDto>("Nguyên vật liệu không tồn tại hoặc đã ngừng kinh doanh.");
 
                 var required = ProductionPolicy.CalculateRequirement(itemPlanned, line.NormPerUnit, line.WastageRate);
+                if (required <= 0)
+                    return Result.Failure<ProductionOrderDetailDto>("Nhu cầu sau khi làm tròn phải đạt ít nhất 0,01.");
                 if (required > MoneyValidationConstants.MaxQuantity)
                     return Result.Failure<ProductionOrderDetailDto>(RequirementTooLarge(material.ProductCode));
                 var added = new TrxProductionMaterialRequirement
@@ -163,10 +175,20 @@ public class AdjustMaterialNormCommandHandler : IRequestHandler<AdjustMaterialNo
 
         if (changed == 0) return Result.Failure<ProductionOrderDetailDto>("Không có thay đổi định mức nào.");
 
-        if (requirements.Count - removedIds.Count + addedMaterialKeys.Count == 0)
-            return Result.Failure<ProductionOrderDetailDto>("Lệnh sản xuất phải còn ít nhất một nguyên vật liệu.");
+        var retained = requirements.Values.Where(r => !removedIds.Contains(r.RequirementId)).ToList();
+        if (retained.Any(r => (r.RequiredQty ?? 0) <= 0))
+            return Result.Failure<ProductionOrderDetailDto>("Nhu cầu từng nguyên vật liệu sau khi làm tròn phải đạt ít nhất 0,01.");
+        if (retained.Any(r => r.Material.IsActive == false))
+            return Result.Failure<ProductionOrderDetailDto>("Định mức còn nguyên vật liệu đã ngừng hoạt động.");
+        var covered = retained.Select(r => r.ProductionOrderItemId)
+            .Concat(addedMaterialKeys.Select(k => k.OrderItemId)).ToHashSet();
+        // Dòng dùng chung của lệnh cũ chỉ thay thế được định mức riêng khi lệnh có một thành phẩm.
+        if (covered.Count == 0 || orderItems.Keys.Any(id => !covered.Contains(id) &&
+            !(orderItems.Count == 1 && covered.Contains(null))))
+            return Result.Failure<ProductionOrderDetailDto>("Mỗi thành phẩm của lệnh phải còn ít nhất một nguyên vật liệu.");
 
         await _context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
 
         var detail = await ProductionReader.OrderDetailAsync(_context, _currentUser, order.ProductionOrderId, null, ct);
         return Result.Success(detail!);

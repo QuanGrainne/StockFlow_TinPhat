@@ -11,7 +11,9 @@ import { message } from 'antd';
 import { Trash2 } from 'lucide-react';
 import { productionService } from '../services/productionService';
 import type { BomDetail, ProductionProductLookup } from '../types';
-import { errorText, fmtNorm, guardQtyInput, parseQty } from '../utils/productionFormat';
+import { errorText, fmtNorm, parseQty } from '../utils/productionFormat';
+import { decimalTextExceeds } from '@/lib/utils/decimalInput';
+import { MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
 
@@ -33,10 +35,27 @@ interface Line {
   wastageRate: string;
 }
 
-const maxDecimals = (value: string, digits: number) => {
-  const parts = value.trim().replace(',', '.').split('.');
-  return parts.length < 2 || parts[1].length <= digits;
-};
+type NumericField = 'quantity' | 'wastageRate';
+const versionPattern = /^[1-9][0-9]*(?:\.[0-9]+)?$/;
+const versionTypingPattern = /^[1-9][0-9]*(?:\.[0-9]*)?$/;
+const versionHint = 'Phiên bản có dạng 1 hoặc 1.0, tối đa 20 ký tự và không bắt đầu bằng 0.';
+const validVersion = (value: string) => value.length <= 20 && versionPattern.test(value);
+const limits = {
+  quantity: { max: MAX_QUANTITY_DIGITS, digits: 4, hint: 'Định mức từ 0,0001 đến 1.000.000.000.000,0000, tối đa 4 chữ số thập phân.' },
+  wastageRate: { max: '100', digits: 2, hint: 'Hao hụt từ 0 đến 100%, tối đa 2 chữ số thập phân.' },
+} as const;
+
+function allowedInput(value: string, field: NumericField) {
+  return /^\d*(?:[.,]\d*)?$/.test(value) && !/\s/.test(value)
+    && (value.split(/[.,]/)[1]?.length ?? 0) <= limits[field].digits
+    && !decimalTextExceeds(value, limits[field].max);
+}
+
+// Không chuyển qua Number khi định dạng hoặc lưu vì có thể mất chữ số cuối gần 10^12.
+function fixedQuantity(value: string) {
+  const [integer, fraction = ''] = value.split(',');
+  return (integer.replace(/^0+(?=\d)/, '') || '0') + '.' + fraction.padEnd(4, '0');
+}
 
 export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormModalProps) {
   const isEdit = !!source && !asNewVersion;
@@ -44,7 +63,9 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
     source ? { productId: source.summary.productId, productCode: source.summary.productCode, productName: source.summary.productName } : null
   );
   const [bomCode, setBomCode] = useState(isEdit ? source!.summary.bomCode : '');
-  const [version, setVersion] = useState(isEdit ? source!.summary.version : '');
+  const originalVersion = isEdit ? source!.summary.version : '';
+  const needsNewVersion = !!originalVersion && !validVersion(originalVersion);
+  const [version, setVersion] = useState(needsNewVersion ? '' : originalVersion);
   const [description, setDescription] = useState(source?.summary.description ?? '');
   const [activate, setActivate] = useState(!isEdit);
   const [lines, setLines] = useState<Line[]>(() =>
@@ -53,8 +74,8 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
       materialCode: i.materialCode,
       materialName: i.materialName,
       unitName: i.unitName,
-      quantity: String(i.quantity),
-      wastageRate: String(i.wastageRate),
+      quantity: (i.quantityText ?? String(i.quantity)).replace('.', ','),
+      wastageRate: String(i.wastageRate).replace('.', ','),
     }))
   );
   const [busy, setBusy] = useState(false);
@@ -64,12 +85,24 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
       lines.map((l) => {
         const q = parseQty(l.quantity);
         const w = l.wastageRate.trim() === '' ? 0 : parseQty(l.wastageRate);
-        const qtyOk = !Number.isNaN(q) && q > 0 && maxDecimals(l.quantity, 4);
-        const rateOk = !Number.isNaN(w) && w >= 0 && w <= 100 && maxDecimals(l.wastageRate, 2);
+        const qtyOk = q > 0 && allowedInput(l.quantity, 'quantity');
+        const rateOk = w >= 0 && allowedInput(l.wastageRate, 'wastageRate');
         return { l, q, w, qtyOk, rateOk, total: qtyOk && rateOk ? q * (1 + w / 100) : null };
       }),
     [lines]
   );
+
+  function changeNumber(line: Line, field: NumericField, value: string) {
+    if (field === 'quantity' && /^\d{1,3}(?:\.\d{3})+,\d{1,4}$/.test(value)) {
+      value = value.replace(/\./g, '');
+    }
+    if (!allowedInput(value, field)) {
+      message.warning({ key: 'bom-number', content: limits[field].hint });
+      return;
+    }
+    const normalized = value.replace('.', ',');
+    setLines((prev) => prev.map((x) => x.materialId === line.materialId ? { ...x, [field]: normalized } : x));
+  }
 
   function addMaterial(p: ProductionProductLookup) {
     if (product && p.productId === product.productId) {
@@ -83,6 +116,10 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
   }
 
   async function submit() {
+    if ((version && !validVersion(version)) || (needsNewVersion && !version)) {
+      message.error(versionHint);
+      return;
+    }
     const codeError = masterCodeError(bomCode, 'bom', isEdit ? source?.summary.bomCode : undefined);
     if (codeError) return message.error(codeError);
     if (!product) {
@@ -95,11 +132,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
     }
     const bad = checked.find((c) => !c.qtyOk || !c.rateOk);
     if (bad) {
-      message.error(
-        !bad.qtyOk
-          ? `Định mức của ${bad.l.materialCode} phải lớn hơn 0 và có tối đa 4 chữ số thập phân.`
-          : `Tỷ lệ hao hụt của ${bad.l.materialCode} phải từ 0 đến 100% và có tối đa 2 chữ số thập phân.`
-      );
+      message.error(`${bad.l.materialCode}: ${bad.qtyOk ? limits.wastageRate.hint : limits.quantity.hint}`);
       return;
     }
     const payload = {
@@ -107,7 +140,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
       bomCode: bomCode.trim() || null,
       version: version.trim() || null,
       description: description.trim() || null,
-      items: checked.map((c) => ({ materialId: c.l.materialId, quantity: c.q, wastageRate: c.w })),
+      items: checked.map((c) => ({ materialId: c.l.materialId, quantity: fixedQuantity(c.l.quantity), wastageRate: c.w })),
       activate,
     };
     setBusy(true);
@@ -172,8 +205,34 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
           <MasterCodeInput kind="bom" original={isEdit ? source?.summary.bomCode : undefined} value={bomCode} onChange={setBomCode} placeholder="Tự sinh nếu để trống" className={inputCls} />
         </div>
         <div>
-          <label className={labelCls}>Phiên bản</label>
-          <input value={version} onChange={(e) => setVersion(e.target.value)} maxLength={20} placeholder="Tự tăng nếu để trống" className={inputCls} />
+          <label className={labelCls} htmlFor="bom-version">Phiên bản</label>
+          <input
+            id="bom-version"
+            type="text"
+            inputMode="decimal"
+            value={version}
+            title={versionHint}
+            onChange={(e) => {
+              const next = e.target.value;
+              if (next === '' || (next.length <= 20 && versionTypingPattern.test(next))) setVersion(next);
+              else message.warning({ key: 'bom-version', content: versionHint });
+            }}
+            onPaste={(e) => {
+              const input = e.currentTarget;
+              const next = version.slice(0, input.selectionStart ?? 0) + e.clipboardData.getData('text') +
+                version.slice(input.selectionEnd ?? version.length);
+              if (!validVersion(next)) {
+                e.preventDefault();
+                message.warning({ key: 'bom-version', content: versionHint });
+              }
+            }}
+            maxLength={20}
+            placeholder={needsNewVersion ? 'Nhập phiên bản hợp lệ' : isEdit ? 'Giữ bản cũ nếu để trống' : 'VD 1, 1.0, 2.1 hoặc để trống để tự tăng'}
+            className={inputCls}
+          />
+          {needsNewVersion && !version && (
+            <p role="alert" className="mt-1 text-xs text-red-600">Phiên bản cũ “{originalVersion}” không hợp lệ. Vui lòng nhập phiên bản dạng 1 hoặc 1.0.</p>
+          )}
         </div>
         <div className="flex items-end">
           <label className="flex items-center gap-2 text-xs h-8 cursor-pointer">
@@ -196,6 +255,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
           />
         </div>
       </div>
+      <p className="mb-2 text-xs text-slate-600">{limits.quantity.hint} {limits.wastageRate.hint}</p>
       <div className="border border-slate-200 rounded-[8px] overflow-x-auto mb-3">
         <table className="w-full text-left border-collapse text-xs min-w-[720px]">
           <thead className="bg-[#f7f8f9] border-b border-slate-200 font-semibold text-[#677484]">
@@ -204,7 +264,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
               <th className="py-2 px-3 w-32">Mã nguyên vật liệu</th>
               <th className="py-2 px-3">Tên nguyên vật liệu</th>
               <th className="py-2 px-3 w-24 text-center">Đơn vị tính</th>
-              <th className="py-2 px-3 w-32 text-right">Định mức cho 1 thành phẩm</th>
+              <th className="py-2 px-3 min-w-[190px] text-right">Định mức cho 1 thành phẩm</th>
               <th className="py-2 px-3 w-24 text-right">Hao hụt %</th>
               <th className="py-2 px-3 w-28 text-right">Sau hao hụt</th>
               <th className="py-2 px-3 w-10" />
@@ -228,11 +288,12 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
                     <input
                       inputMode="decimal"
                       value={l.quantity}
-                      onChange={(e) =>
-                        guardQtyInput(e.currentTarget, l.quantity, (v) =>
-                          setLines((prev) => prev.map((x) => (x.materialId === l.materialId ? { ...x, quantity: v } : x)))
-                        )
-                      }
+                      aria-label={`Định mức ${l.materialCode}`}
+                      aria-invalid={!qtyOk}
+                      onChange={(e) => changeNumber(l, 'quantity', e.target.value)}
+                      onBlur={() => {
+                        if (qtyOk) changeNumber(l, 'quantity', fixedQuantity(l.quantity));
+                      }}
                       placeholder="0,0000"
                       className={cellInput(l.quantity.trim() !== '' && !qtyOk)}
                     />
@@ -241,11 +302,12 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
                     <input
                       inputMode="decimal"
                       value={l.wastageRate}
-                      onChange={(e) =>
-                        guardQtyInput(e.currentTarget, l.wastageRate, (v) =>
-                          setLines((prev) => prev.map((x) => (x.materialId === l.materialId ? { ...x, wastageRate: v } : x)))
-                        )
-                      }
+                      aria-label={`Hao hụt % ${l.materialCode}`}
+                      aria-invalid={!rateOk}
+                      onChange={(e) => changeNumber(l, 'wastageRate', e.target.value)}
+                      onBlur={() => {
+                        if (rateOk) changeNumber(l, 'wastageRate', (parseQty(l.wastageRate) || 0).toFixed(2));
+                      }}
                       className={cellInput(!rateOk)}
                     />
                   </td>

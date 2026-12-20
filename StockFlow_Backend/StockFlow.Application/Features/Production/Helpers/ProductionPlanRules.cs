@@ -380,21 +380,61 @@ public static class ProductionPlanRules
             .Distinct()
             .ToListAsync(ct);
 
+    // Gửi duyệt và duyệt chỉ kiểm tra trạng thái kho. Quyền xuất/nhập kiểm tra khi lập phiếu.
+    public static async Task<string?> ValidateActiveWarehousesAsync(
+        IStockFlowDbContext context, int? source, IEnumerable<int?> destinations, CancellationToken ct)
+    {
+        if (source is not int id || !await ProductionHelper.IsActiveWarehouseAsync(context, id, ct))
+            return "Kho xuất nguyên vật liệu chưa được chọn hoặc đã ngừng hoạt động.";
+        var ids = destinations.Distinct().ToList();
+        if (ids.Contains(null) || await context.MstWarehouses.AsNoTracking()
+            .CountAsync(w => ids.Contains(w.WarehouseId) && w.IsActive != false, ct) != ids.Count)
+            return "Có thành phẩm chưa chọn kho nhận hoặc kho nhận đã ngừng hoạt động.";
+        return null;
+    }
+
+    public static async Task<string?> ValidateMaterialsAsync(
+        IStockFlowDbContext context, IEnumerable<int> materialIds, CancellationToken ct)
+    {
+        var ids = materialIds.Distinct().ToList();
+        var products = await context.MstProducts.AsNoTracking().Where(p => ids.Contains(p.ProductId))
+            .Select(p => new { p.ProductId, p.ProductCode, p.IsActive }).ToListAsync(ct);
+        if (products.Count != ids.Count) return "Có nguyên vật liệu không còn tồn tại. Vui lòng kiểm tra lại định mức.";
+        var inactive = products.Where(p => p.IsActive == false).Select(p => p.ProductCode).ToList();
+        return inactive.Count == 0 ? null : $"Nguyên vật liệu đã ngừng hoạt động ({string.Join(", ", inactive)}).";
+    }
+
     /// <summary>
     /// Kế hoạch đủ điều kiện chuyển bước (gửi duyệt, duyệt): có ít nhất một dòng; thành phẩm còn hoạt động, đúng loại
     /// (V-08, Q-V2); mọi thành phẩm có BOM đang áp dụng (BR-PP-09). Dùng chung cho gửi duyệt và duyệt (R-05) để
     /// kế hoạch đã duyệt luôn lập lệnh được. Trả về thông báo lỗi (nêu mã hàng) hoặc null.
     /// </summary>
     public static async Task<string?> ValidateReadyForApprovalAsync(
-        IStockFlowDbContext context, IReadOnlyCollection<int> productIds, CancellationToken ct)
+        IStockFlowDbContext context, TrxProductionPlan plan, CancellationToken ct)
     {
+        var productIds = plan.DtlProductionPlanItems.Select(i => i.ProductId).Distinct().ToList();
+        var warehouseError = await ValidateActiveWarehousesAsync(context, plan.WarehouseId,
+            plan.DtlProductionPlanItems.Select(i => i.WarehouseId), ct);
+        if (warehouseError != null) return warehouseError;
         if (productIds.Count == 0) return "Kế hoạch phải có ít nhất một thành phẩm.";
 
         var productError = await ValidatePlanProductsAsync(context, productIds, ct);
         if (productError != null) return productError;
 
+        return await ValidateActiveBomsAsync(context, productIds, ct);
+    }
+
+    public static async Task<string?> ValidateActiveBomsAsync(
+        IStockFlowDbContext context, List<int> productIds, CancellationToken ct)
+    {
         var withoutBom = await ProductsWithoutActiveBomAsync(context, productIds, ct);
-        if (withoutBom.Count == 0) return null;
+        if (withoutBom.Count == 0)
+        {
+            var materials = await context.MstBoms.AsNoTracking()
+                .Where(b => productIds.Contains(b.ProductId) && b.IsActive == true)
+                .SelectMany(b => b.DtlBomItems).Select(i => i.MaterialId).Distinct().ToListAsync(ct);
+            return await ValidateMaterialsAsync(context, materials, ct);
+        }
         var ids = withoutBom.ToList();
         var codes = await context.MstProducts.AsNoTracking()
             .Where(p => ids.Contains(p.ProductId))

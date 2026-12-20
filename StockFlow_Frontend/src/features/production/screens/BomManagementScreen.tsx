@@ -54,6 +54,7 @@ export default function BomManagementScreen() {
   const [form, setForm] = useState<{ source: BomDetail | null; asNewVersion: boolean } | null>(null);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const [result, setResult] = useState<{ key: number; data: BomSummary[] }>({ key: -1, data: [] });
   const loading = result.key !== reloadTick;
@@ -79,7 +80,8 @@ export default function BomManagementScreen() {
     const q = query.trim().toLowerCase();
     return result.data.filter((b) => {
       if (!filter.statuses.includes(b.isActive ? 'ACTIVE' : 'INACTIVE')) return false;
-      if (filter.timeRange !== 'all' && b.createdAt) {
+      if (filter.timeRange !== 'all' && (filter.dateFrom || filter.dateTo)) {
+        if (!b.createdAt) return false;
         const d = b.createdAt.slice(0, 10);
         if (filter.dateFrom && d < filter.dateFrom) return false;
         if (filter.dateTo && d > filter.dateTo) return false;
@@ -135,10 +137,26 @@ export default function BomManagementScreen() {
   }
 
   async function exportList() {
+    if (exporting || loading || !filtered.length) return;
+    setExporting(true);
+    try {
+      await writeList();
+    } catch (err) {
+      message.error(errorText(err, 'Không thể xuất đầy đủ danh sách định mức.'));
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function writeList() {
     const rows: Record<string, string | number>[] = [];
     for (const b of filtered) {
-      const d = details[b.bomId] ?? (await productionService.getBom(b.bomId).catch(() => null));
-      for (const it of d?.items ?? []) {
+      const d = details[b.bomId] ?? await productionService.getBom(b.bomId);
+      if (!d?.items.length || d.items.length !== b.materialCount) {
+        message.error(`Không xuất file vì thiếu dữ liệu định mức ${b.bomCode}. Vui lòng tải lại danh sách.`);
+        return;
+      }
+      for (const it of d.items) {
         rows.push({
           'Mã định mức': b.bomCode,
           'Phiên bản': b.version,
@@ -196,11 +214,12 @@ export default function BomManagementScreen() {
           )}
           <button
             type="button"
+            disabled={loading || exporting || !filtered.length}
             onClick={() => void exportList()}
             className="inline-flex items-center gap-1 px-3 h-8 rounded-[8px] border border-slate-300 hover:bg-[#f7f8f9] font-medium text-[13px] bg-white cursor-pointer"
           >
             <FileDown size={14} className="text-[#677484]" />
-            <span>Xuất file</span>
+            <span>{exporting ? 'Đang xuất...' : 'Xuất file'}</span>
           </button>
         </div>
       </header>

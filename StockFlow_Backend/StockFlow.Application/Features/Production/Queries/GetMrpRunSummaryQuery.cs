@@ -41,7 +41,15 @@ public class GetMrpRunSummaryQueryHandler : IRequestHandler<GetMrpRunSummaryQuer
 
         var reasons = new List<string>();
 
-        var plans = await _context.TrxProductionPlans.AsNoTracking()
+        // Tính cả kế hoạch từng có trong lần chạy nhưng sau đó chuyển sang kho khác.
+        var sources = _context.DtlMrpRunDemands.Where(d => d.MrpRunId == run.MrpRunId);
+        var scopedPlans = _context.TrxProductionPlans.AsNoTracking()
+            .Where(p => p.WarehouseId.HasValue && whIds.Contains(p.WarehouseId.Value));
+        var scopedIds = scopedPlans.Select(p => p.ProductionPlanId);
+        if (await sources.AnyAsync(d => !d.ProductionPlanId.HasValue || !scopedIds.Contains(d.ProductionPlanId.Value), ct))
+            reasons.Add("Có nhu cầu không còn thuộc kho xuất NVL đã chọn. Hãy tính lại MRP trước khi đặt hàng.");
+
+        var plans = await scopedPlans
             .Where(p => p.PeriodStart <= run.PeriodEnd && p.UpdatedAt > run.RunAt)
             .OrderBy(p => p.UpdatedAt)
             .Select(p => new { p.PlanCode, p.UpdatedAt })
@@ -50,7 +58,7 @@ public class GetMrpRunSummaryQueryHandler : IRequestHandler<GetMrpRunSummaryQuer
         reasons.AddRange(plans.Select(p => $"Kế hoạch {p.PlanCode} được cập nhật lúc {p.UpdatedAt:dd/MM/yyyy HH:mm}"));
 
         var orders = await _context.TrxProductionOrders.AsNoTracking()
-            .Where(o => o.StartDate > run.RunAt)
+            .Where(o => o.StartDate > run.RunAt && o.ProductionPlanId.HasValue && scopedIds.Contains(o.ProductionPlanId.Value))
             .OrderBy(o => o.StartDate)
             .Select(o => new { o.ProductionOrderCode, o.StartDate })
             .Take(MaxReasonsPerKind)

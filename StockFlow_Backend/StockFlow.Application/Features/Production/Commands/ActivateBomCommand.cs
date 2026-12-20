@@ -23,19 +23,27 @@ public class ActivateBomCommandHandler : IRequestHandler<ActivateBomCommand, Res
 
     public async Task<Result<BomDetailDto>> Handle(ActivateBomCommand command, CancellationToken ct)
     {
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await BomRules.LockExistingAsync(_context, command.BomId, ct);
         var bom = await _context.MstBoms.FirstOrDefaultAsync(b => b.BomId == command.BomId, ct);
         if (bom == null) return Result.Failure<BomDetailDto>(ProductionMessages.BomNotFound);
 
-        if (!await _context.DtlBomItems.AnyAsync(i => i.BomId == bom.BomId, ct))
-            return Result.Failure<BomDetailDto>("Định mức phải có ít nhất một nguyên vật liệu.");
+        // Kiểm tra cả dữ liệu cũ trước khi thay thế phiên bản đang áp dụng.
+        var items = await _context.DtlBomItems
+            .Where(i => i.BomId == bom.BomId)
+            .OrderBy(i => i.BomItemId)
+            .Select(i => new SaveBomItemRequest(i.MaterialId, i.Quantity ?? 0m, i.WastageRate ?? 0m))
+            .ToListAsync(ct);
+        var request = new SaveBomRequest(bom.ProductId, bom.BomName, bom.Version, bom.Description, items, true);
+        var (error, _, _) = await BomRules.ValidateAsync(_context, request, ct);
+        if (error != null) return Result.Failure<BomDetailDto>(error);
 
         if (bom.IsActive != true)
         {
-            await using var tx = await _context.BeginTransactionAsync(ct);
             await BomRules.ActivateAsync(_context, bom, ct);
-            await tx.CommitAsync(ct);
         }
 
+        await tx.CommitAsync(ct);
         var detail = await ProductionReader.BomDetailAsync(_context, bom.BomId, ct);
         return Result.Success(detail!);
     }
