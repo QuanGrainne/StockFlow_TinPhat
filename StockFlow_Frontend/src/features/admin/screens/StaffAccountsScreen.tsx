@@ -1,6 +1,8 @@
 // src/features/admin/screens/StaffAccountsScreen.tsx
 // Màn hình 3.2.1.3: Danh sách tài khoản nhân viên (User Accounts) theo giao diện AI Studio Ảnh 2
 
+import MasterCodeInput from '@/components/MasterCodeInput';
+import { masterCodeError } from '@/utils/masterCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState, useEffect } from 'react';
 import {
@@ -29,19 +31,6 @@ import { PASSWORD_RULES, firstPasswordViolation, passwordRuleMessage } from '@/l
 /** Số tài khoản mỗi trang (theo chuẩn màn Hàng hóa) */
 const STAFF_PAGE_SIZE = 15;
 
-const getNextStaffCode = (list: StaffAccount[]): string => {
-  let maxId = 0;
-  for (const s of list) {
-    const match = s.code.match(/NV-NV(\d+)/i) || s.code.match(/(\d+)/);
-    if (match) {
-      const num = parseInt(match[1], 10);
-      if (!isNaN(num) && num > maxId) {
-        maxId = num;
-      }
-    }
-  }
-  return `NV-NV${String(maxId + 1).padStart(3, '0')}`;
-};
 
 export const isTargetAdmin = (staff: StaffAccount | null | undefined): boolean => {
   if (!staff) return false;
@@ -313,8 +302,8 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
       }
     }
 
-    const autoCode = getNextStaffCode(staffList);
-    const finalCode = formCode.trim() || autoCode;
+    const codeError = !editingStaff && masterCodeError(formCode, 'staff');
+    if (codeError) return alert(codeError);
 
     if (isCodeDuplicate) {
       alert(`Mã nhân viên "${formCode.trim()}" đã tồn tại trong hệ thống. Vui lòng nhập mã khác.`);
@@ -356,7 +345,6 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
     try {
       if (editingStaff) {
         await adminService.updateStaff(editingStaff.id, {
-          code: finalCode,
           name: trimmedName,
           username: trimmedUsername,
           email: formEmail.trim(),
@@ -403,7 +391,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
         }
       } else {
         await adminService.createStaff({
-          code: finalCode,
+          code: formCode,
           name: trimmedName,
           username: trimmedUsername,
           email: formEmail.trim(),
@@ -515,6 +503,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
           <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Tìm theo tên, mã nv, email..."
@@ -865,12 +854,12 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
               <div className="grid grid-cols-2 gap-3.5">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Mã nhân viên <span className="text-rose-500">*</span>
+                    Mã nhân viên
                   </label>
-                  <input
+                  <MasterCodeInput kind="staff" disabled={!!editingStaff}
                     type="text"
                     value={formCode}
-                    onChange={(e) => setFormCode(e.target.value)}
+                    onChange={setFormCode}
                     placeholder="Tự động"
                     className={`w-full h-10 px-3.5 rounded-xl border text-xs font-mono font-bold shadow-xs transition ${
                       isCodeDuplicate
@@ -885,7 +874,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                     </span>
                   ) : (
                     <span className="text-[10px] text-slate-400 mt-1 block">
-                      Để trống hệ thống sẽ tự động tạo mã
+                      {editingStaff ? 'Mã nhân viên không thể thay đổi' : 'Để trống hệ thống sẽ tự động tạo mã'}
                     </span>
                   )}
                 </div>

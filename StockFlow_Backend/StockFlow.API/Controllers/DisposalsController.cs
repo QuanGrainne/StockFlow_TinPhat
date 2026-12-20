@@ -33,6 +33,7 @@ public class DisposalsController : ControllerBase
     [HttpGet]
     [RequirePermission("STOCK_READ")]
     [RequireFeature("feat-disposal")]
+    [ValidateListFilters("DRAFT", "COMPLETED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetList(
         [FromQuery] string? warehouseIds,
         [FromQuery] string? statuses,

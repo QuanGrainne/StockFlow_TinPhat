@@ -3,6 +3,11 @@
 
 'use client';
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
+import DocumentCodeInput from '@/components/DocumentCodeInput';
+import { documentCodeError } from '@/utils/documentCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
@@ -37,7 +42,6 @@ import { purchaseService } from '@/features/purchases/services/purchaseService';
 import { purchaseOrderService } from '@/features/purchase-orders/services/purchaseOrderService';
 import type { PurchaseOrderItem } from '@/features/purchase-orders/types';
 import { PO_STATUS } from '@/features/purchase-orders/utils/purchaseOrderUtils';
-import { toLocalDatetimeInputString } from '@/lib/utils/date';
 import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, MAX_QUANTITY_DIGITS, exceedsMaxAggregateAmount, formatMoneyDisplay, formatMoneyFull } from '@/lib/utils/money';
 import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddSupplierModal';
 import { SupplierPickerDropdown } from '@/features/purchases/components/SupplierPickerDropdown';
@@ -76,7 +80,6 @@ export interface CreatePurchaseItemRow {
   /** % giảm quy đổi — gửi lên backend (DtlGoodsReceiptItem dùng DiscountPercent) */
   discountPercent: number;
   lineTotal: number;
-  notes?: string;
   lotNumber?: string;
   /**
    * Phiếu nhập: quantity = SL nhập kho (vào tồn, tính tiền), defectQuantity = SL lỗi (trả lại NCC,
@@ -123,6 +126,22 @@ const numCellCls = 'text-right pr-2 pt-1.5 min-w-0 overflow-hidden whitespace-no
 /** Hiển thị tiền VND: làm tròn về đồng, phân cách hàng nghìn bằng dấu chấm */
 const formatVnd = (n: number) => formatMoneyDisplay(n || 0);
 
+/**
+ * Cột số co giãn: màn rộng thì rộng `max` (đủ cho mốc 10^12), màn hẹp thì co lại vừa số dài nhất đang có trong cột
+ * (không nhỏ hơn `min` = đủ cho tiêu đề cột) để bảng không bị cuộn ngang khi số còn ngắn.
+ */
+function numberColumn(texts: string[], min: number, max: number): [string, number] {
+  const widest = texts.reduce((w, text) => {
+    const digits = text.replace(/\D/g, '').length;
+    return Math.max(w, digits * 8 + (text.length - digits) * 5 + 32); // chữ số ~8px, dấu phân cách ~5px, 32px lề ô
+  }, 0);
+  const width = Math.min(max, Math.max(min, widest));
+  return [`minmax(${width}px,${max}px)`, width];
+}
+
+// Khớp giới hạn cột DB (trx_goods_receipts / trx_purchase_orders: notes varchar(500), code varchar(30))
+const MAX_NOTES_LENGTH = 500;
+
 /** Tạo dòng phiếu nhập mới từ hàng hóa (SL 1, đơn giá mặc định = giá vốn, nếu chưa có thì giá bán) */
 function buildRowFromProduct(prod: BackendProduct): CreatePurchaseItemRow {
   // Giá vốn bình quân có thể lẻ (VD 19.999,99) → đơn giá nhập mặc định làm tròn về đồng
@@ -168,7 +187,6 @@ function changeRowUnit(row: CreatePurchaseItemRow, unit: SaleUnitOption): Create
 const toBaseQty = (row: CreatePurchaseItemRow, qty: number) => qty * (row.rate ?? 1);
 const toBasePrice = (row: CreatePurchaseItemRow, price: number) => Math.round((price / (row.rate ?? 1)) * 10000) / 10000;
 
-const COPY_CODE_PREFIX = 'Copy_';
 const MAX_PURCHASE_QTY = MAX_QUANTITY; // 10^12 — mốc số lượng dùng chung
 
 /**
@@ -205,6 +223,9 @@ function buildRowFromOrderItem(
 }
 
 const formatQty = (n: number) => (n || 0).toLocaleString('vi-VN');
+
+/** SL giao (NCC giao tới) = SL nhập kho + SL lỗi */
+const deliveredOf = (it: CreatePurchaseItemRow) => it.quantity + (it.defectQuantity ?? 0);
 
 interface CreatePurchaseScreenProps {
   /** receipt = phiếu nhập hàng (mặc định); order = phiếu đặt hàng nhập (không nhập kho, không thanh toán) */
@@ -283,7 +304,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
   // ─── Header Form State ───────────────────────────────────────────────────────
   const [purchaseCode, setPurchaseCode] = useState('');
-  const [purchaseDateTime, setPurchaseDateTime] = useState(() => toLocalDatetimeInputString(new Date()));
+  const [purchaseDateTime, setPurchaseDateTime] = useState(() => vnMinute());
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [selectedSupplier, setSelectedSupplier] = useState<Supplier | null>(null);
   const [supplierSearchKeyword, setSupplierSearchKeyword] = useState('');
@@ -301,7 +322,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [poDeposit, setPoDeposit] = useState(0);
   // Phiếu nhập đã hoàn thành: phần trả trước theo phiếu đặt đã trừ vào phiếu này (chỉ hiển thị)
   const [receiptDeposit, setReceiptDeposit] = useState(0);
-  const [notes, setNotes] = useState(() => prefillNotes?.slice(0, 500) ?? '');
+  const [notes, setNotes] = useState(() => prefillNotes?.slice(0, MAX_NOTES_LENGTH) ?? '');
   // Phiếu đặt hàng nhập: ngày hàng dự kiến về kho (yyyy-MM-dd), '' = chưa rõ
   const [expectedDate, setExpectedDate] = useState('');
   const [status, setStatus] = useState<'DRAFT' | 'COMPLETED'>('DRAFT');
@@ -317,6 +338,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   // Phiếu nhập theo phiếu đặt (tạo mới ?po= hoặc sửa phiếu nhập có liên kết): mã phiếu đặt.
   // Khi có: không thêm/xoá hàng, không sửa đơn giá / giảm giá; SL giao ≤ SL còn phải nhập.
   // Muốn đổi thì quay về sửa phiếu đặt rồi nhập lại.
+  const [receiptOrderDate, setReceiptOrderDate] = useState<string | null>(null);
   const [lockedPoCode, setLockedPoCode] = useState<string | null>(null);
   // Sửa phiếu đặt ngay trong màn Nhập hàng (chỉ khi phiếu đặt chưa có phiếu nhập nào — quy tắc sửa phiếu đặt ở backend):
   // mở khóa hàng hóa / SL đặt / giá; phải "Lưu phiếu đặt" (xác nhận) rồi mới Hoàn thành phiếu nhập.
@@ -336,6 +358,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const { columns, toggle: toggleColumn } = usePurchaseColumnVisibility();
   const paidInputRef = useRef<HTMLInputElement>(null);
+  const codeInputRef = useRef<HTMLInputElement>(null);
+  const notesRef = useRef<HTMLTextAreaElement>(null);
 
   // Bố cục cột bảng hàng hóa theo các cột tùy chọn đang bật
   const { gridTemplate, tableMinWidth } = useMemo(() => {
@@ -346,23 +370,29 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       ['110px', 110], // Mã hàng
       ['minmax(170px,1fr)', 170], // Tên hàng
       ['70px', 70], // ĐVT
-      // Cột chỉ hiển thị cũng phải đủ rộng cho mốc 10^12; dài hơn thì cắt gọn + rê chuột xem đủ (numCellCls)
-      ...(columns.stock ? ([['130px', 130]] as [string, number][]) : []),
-      ...(columns.costPrice ? ([['150px', 150]] as [string, number][]) : []),
-      ...(columns.salePrice ? ([['150px', 150]] as [string, number][]) : []),
-      ...(isFromPo ? ([['130px', 130]] as [string, number][]) : []), // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
-      // Các cột số: đủ rộng cho mốc tối đa 10^12 ("1.000.000.000.000" – 17 ký tự) để không cắt mất đầu số
-      ['150px', 150], // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
-      ...(isOrder ? [] : ([['120px', 120], ['120px', 120]] as [string, number][])), // SL lỗi, SL nhập kho
-      ['150px', 150], // Đơn giá
-      ['130px', 130], // Giảm giá
-      ['180px', 180], // Thành tiền (đủ cho dạng mũ không làm tròn, vd 9,876533923921E+24)
+      // Các cột số: tối đa đủ rộng cho mốc 10^12 ("1.000.000.000.000" – 17 ký tự), thiếu chỗ thì co theo số đang có
+      ...(columns.stock ? [numberColumn(items.map((i) => formatQty(i.currentStock)), 90, 130)] : []),
+      ...(columns.costPrice ? [numberColumn(items.map((i) => formatCost(i.costPrice)), 90, 150)] : []),
+      ...(columns.salePrice ? [numberColumn(items.map((i) => formatVnd(i.salePrice)), 90, 150)] : []),
+      // Còn phải nhập / SL đặt (nhập theo phiếu đặt)
+      ...(isFromPo ? [numberColumn(items.map((i) => formatQty(i.remainingQty ?? 0)), 110, 130)] : []),
+      // SL đặt (phiếu đặt) / SL giao (phiếu nhập)
+      numberColumn(items.map((i) => formatQty(isOrder ? i.quantity : deliveredOf(i))), 90, 150),
+      ...(isOrder
+        ? []
+        : [
+            numberColumn(items.map((i) => formatQty(i.defectQuantity ?? 0)), 85, 120), // SL lỗi
+            numberColumn(items.map((i) => formatQty(i.quantity)), 100, 120), // SL nhập kho
+          ]),
+      numberColumn(items.map((i) => formatVnd(i.unitPrice)), 95, 150), // Đơn giá
+      numberColumn(items.map((i) => formatVnd(discountPerUnit(i))), 90, 130), // Giảm giá
+      numberColumn(items.map((i) => formatVnd(i.lineTotal)), 115, 180), // Thành tiền
     ];
     return {
       gridTemplate: cols.map((c) => c[0]).join(' '),
       tableMinWidth: cols.reduce((sum, c) => sum + c[1], 24),
     };
-  }, [columns, isOrder, isFromPo]);
+  }, [columns, isOrder, isFromPo, items]);
 
   // ─── Search & Suggestions State ─────────────────────────────────────────────
   const [searchQuery, setSearchQuery] = useState('');
@@ -467,11 +497,10 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
             return;
           }
           if (isCopy) {
-            // Phiếu mới: hiển thị "Copy_<mã gốc>" (khi lưu sẽ tự sinh mã PN mới), thời gian hiện tại, phiếu tạm
-            setPurchaseCode(`${COPY_CODE_PREFIX}${detail.grCode}`);
+            setPurchaseCode('');
             setStatus('DRAFT');
             setOriginalStatus(null);
-            setPurchaseDateTime(toLocalDatetimeInputString(new Date()));
+            setPurchaseDateTime(vnMinute());
           } else {
             const st = detail.status === 'COMPLETED' ? 'COMPLETED' : 'DRAFT';
             setPurchaseCode(detail.grCode);
@@ -490,7 +519,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 .catch(() => setPoDeposit(0));
             }
             if (detail.receivedDate) {
-              setPurchaseDateTime(toLocalDatetimeInputString(detail.receivedDate));
+              setPurchaseDateTime(vnMinute(detail.receivedDate));
             }
           }
           setExternalPoNumber(detail.externalPoNumber || '');
@@ -553,6 +582,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               const poCodeFallback = detail.externalPoNumber || `#${detail.purchaseOrderId}`;
               try {
                 const po = await purchaseOrderService.getPurchaseOrder(detail.purchaseOrderId);
+                setReceiptOrderDate(po.orderDate ?? null);
                 const ownAccepted = new Map<number, number>();
                 if (detail.status === 'COMPLETED') {
                   detail.items.forEach((it) =>
@@ -667,7 +697,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         setOrderDiscountType('VND');
         setOrderDiscountValue(po.discountAmount || 0);
         if (isCopy) {
-          setPurchaseCode(`${COPY_CODE_PREFIX}${po.poCode}`);
+          setPurchaseCode('');
         } else {
           setPurchaseCode(po.poCode);
           setNotes(po.notes || '');
@@ -675,7 +705,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           setOrderOriginalStatus(po.status as 'DRAFT' | 'ORDERED');
           setPoDeposit(po.depositAmount ?? 0);
           setFixedWarehouse({ id: po.warehouseId, name: po.warehouseName });
-          if (po.orderDate) setPurchaseDateTime(toLocalDatetimeInputString(po.orderDate));
+          if (po.orderDate) setPurchaseDateTime(vnMinute(po.orderDate));
         }
       } catch (err) {
         console.error('Lỗi tải phiếu đặt hàng nhập:', err);
@@ -867,7 +897,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
             setIsSubmitting(true);
             await purchaseOrderService.updatePurchaseOrder(linkedPo.id, {
               partnerId: Number(selectedSupplier.id),
-              orderDate: poMeta?.orderDate ? new Date(poMeta.orderDate).toISOString() : undefined,
+              orderDate: poMeta?.orderDate ? poMeta.orderDate : undefined,
               status: 'ORDERED',
               notes: poMeta?.notes ?? null,
               expectedDate: poMeta?.expectedDate ?? null,
@@ -1173,6 +1203,32 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     return null;
   };
 
+  // Kiểm tra độ dài ghi chú & mã phiếu khớp giới hạn DB (500 / 30 ký tự) trước khi gửi API
+  const validateTextLimits = (checkCode: boolean): boolean => {
+    const dateError = actualError(purchaseDateTime, isOrder ? 'Thời gian đặt hàng' : 'Thời gian nhập hàng', isOrder ? undefined : (linkedPo?.orderDate ?? receiptOrderDate));
+    if (dateError) {
+      setIsSidebarCollapsed(false);
+      showToast(dateError, 'warning');
+      return false;
+    }
+    if (checkCode && !editPurchaseId) {
+      const error = documentCodeError(purchaseCode, isOrder ? 'PDN' : 'PN');
+      if (error) {
+        showToast(error, 'warning');
+        setIsSidebarCollapsed(false);
+        codeInputRef.current?.focus();
+        return false;
+      }
+    }
+    if (notes.trim().length > MAX_NOTES_LENGTH) {
+      showToast(`Ghi chú không được vượt quá ${MAX_NOTES_LENGTH} ký tự.`, 'warning');
+      setIsSidebarCollapsed(false);
+      notesRef.current?.focus();
+      return false;
+    }
+    return true;
+  };
+
   // ─── Lưu phiếu đặt hàng nhập (mode order) ────────────────────────────────────
   const executeSaveOrder = async (targetStatus: 'DRAFT' | 'ORDERED') => {
     if (items.length === 0) {
@@ -1185,6 +1241,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       setIsSidebarCollapsed(false);
       return;
     }
+    if (!validateTextLimits(true)) return;
     const orderAmountError = documentAmountError(totalGoods, 'phiếu đặt hàng nhập');
     if (orderAmountError) {
       showToast(orderAmountError, 'error');
@@ -1214,7 +1271,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       setIsSubmitting(true);
       const payload = {
         partnerId: Number(selectedSupplier.id),
-        orderDate: purchaseDateTime ? new Date(purchaseDateTime).toISOString() : undefined,
+        orderDate: purchaseDateTime ? vnIso(purchaseDateTime) : undefined,
         status: targetStatus,
         notes: notes.trim() || null,
         expectedDate: expectedDate || null,
@@ -1236,7 +1293,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         await purchaseOrderService.createPurchaseOrder({
           ...payload,
           warehouseId: activeWarehouse?.warehouseId,
-          poCode: code && !code.startsWith(COPY_CODE_PREFIX) ? code : undefined,
+          poCode: code.toUpperCase() || undefined,
         });
         showToast(targetStatus === 'ORDERED' ? 'Đã đặt hàng nhập' : 'Đã lưu tạm phiếu đặt hàng nhập');
       }
@@ -1249,7 +1306,6 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   };
 
   // ─── Submit Actions (Save Draft / Complete) ──────────────────────────────────
-  const deliveredOf = (it: CreatePurchaseItemRow) => it.quantity + (it.defectQuantity ?? 0);
 
   /**
    * Kiểm SL giao trước khi lưu, trả về true nếu có lỗi (đã báo).
@@ -1323,6 +1379,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
 
     if (warnZeroReceived()) return;
+    if (!validateTextLimits(true)) return;
     const receiptLimitErr = validateAmountLimits(targetStatus === 'COMPLETED');
     if (receiptLimitErr) {
       showToast(receiptLimitErr.text, receiptLimitErr.type);
@@ -1341,7 +1398,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
     try {
       setIsSubmitting(true);
-      const receivedDate = purchaseDateTime ? new Date(purchaseDateTime).toISOString() : new Date().toISOString();
+      const receivedDate = purchaseDateTime ? vnIso(purchaseDateTime) : new Date().toISOString();
       // Quy về đơn vị cơ bản (dòng chọn đơn vị quy đổi: SL × hệ số, đơn giá ÷ hệ số).
       // Nhập theo phiếu đặt: bỏ dòng SL giao = 0 (mặt hàng lần này chưa giao)
       const lineItems = items.filter((i) => !isPoLocked || deliveredOf(i) > 0).map((i) => ({
@@ -1377,8 +1434,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           purchaseOrderId: linkedPo?.id,
           // Hai người cùng mở 1 phiếu đặt và cùng bấm nhập hàng: máy chủ so phiên bản này, người sau bị chặn
           purchaseOrderVersion: linkedPo?.version,
-          // Mã "Copy_PN..." chỉ để nhận biết phiếu sao chép → để backend tự sinh mã PN mới
-          purchaseCode: purchaseCode.trim().startsWith(COPY_CODE_PREFIX) ? undefined : purchaseCode.trim() || undefined,
+          purchaseCode: purchaseCode.trim().toUpperCase() || undefined,
           externalPoNumber: externalPoNumber.trim() || null,
           receivedDate,
           status: targetStatus,
@@ -1416,6 +1472,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       showToast('Vui lòng chọn ít nhất 1 mặt hàng vào phiếu nhập', 'warning');
       return;
     }
+    if (!validateTextLimits(false)) return;
     const limitError = validateAmountLimits(true);
     if (limitError) {
       showToast(limitError.text, limitError.type);
@@ -1450,6 +1507,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
     // Nhập theo phiếu đặt: SL giao vượt SL còn phải nhập bị chặn hẳn ở warnZeroReceived (không còn "Vẫn nhập hàng")
     if (warnZeroReceived()) return;
+    if (!validateTextLimits(true)) return;
     const receiptLimitErr = validateAmountLimits(true);
     if (receiptLimitErr) {
       showToast(receiptLimitErr.text, receiptLimitErr.type);
@@ -1838,7 +1896,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                 )}
                 <div className="text-right pr-2">Đơn giá</div>
                 <div className="text-right pr-2">Giảm giá</div>
-                <div className="text-right pr-2">Thành tiền</div>
+                {/* Ghim mép phải (-mr-3 pr-5 phủ cả lề phải của hàng) để luôn thấy Thành tiền khi bảng phải cuộn ngang */}
+                <div className="sticky right-0 z-[1] -mr-3 h-full flex items-center justify-end pr-5 bg-[#e8f2ff]">Thành tiền</div>
               </div>
 
               {items.length === 0 ? (
@@ -1881,7 +1940,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                     return (
                       <div
                         key={row.productId}
-                        className="grid items-start px-3 py-2.5 text-[13px] transition hover:bg-[#f7f8f9] border-b border-slate-100"
+                        className="group grid items-start px-3 py-2.5 text-[13px] transition hover:bg-[#f7f8f9] border-b border-slate-100"
                         style={{ gridTemplateColumns: gridTemplate }}
                       >
                         {/* Xóa dòng (nhập theo phiếu đặt: không xoá, mặt hàng chưa giao thì để SL giao = 0) */}
@@ -1936,21 +1995,6 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                               <Info size={15} />
                             </span>
                           </div>
-                          <label className="mt-1 flex items-center gap-1.5 text-[11px] italic text-[#677484] cursor-text">
-                            <input
-                              type="text"
-                              value={row.notes || ''}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setItems((prev) =>
-                                  prev.map((it) => (it.productId === row.productId ? { ...it, notes: val } : it))
-                                );
-                              }}
-                              placeholder="Ghi chú..."
-                              className="min-w-0 max-w-[160px] bg-transparent italic text-[11px] text-[#15171a] placeholder-[#677484] focus:outline-none"
-                            />
-                            <Pencil size={12} className="shrink-0" />
-                          </label>
                         </div>
 
                         {/* ĐVT */}
@@ -2107,7 +2151,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
                         {/* Thành tiền */}
                         {/* min-w-0 + overflow-hidden: số dài không tràn ra ngoài ô; quá 15 ký tự thì thu nhỏ chữ, rê chuột xem đủ */}
-                        <div className="px-1 min-w-0">
+                        <div className="sticky right-0 z-[1] -mr-3 pl-1 pr-4 min-w-0 bg-white group-hover:bg-[#f7f8f9] transition">
                           <div
                             title={formatMoneyFull(row.lineTotal)}
                             className={`h-8 px-2 flex items-center justify-end rounded-[8px] border border-slate-300 bg-white text-[#15171a] overflow-hidden whitespace-nowrap tabular-nums ${
@@ -2176,8 +2220,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                   <CircleUserRound size={16} className="text-[#15171a] shrink-0" />
                   <span className="truncate">{userDisplay}</span>
                 </div>
-                <input
-                  type="datetime-local"
+                <BusinessTimeInput label={isOrder ? 'Thời gian đặt hàng' : 'Thời gian nhập hàng'} earliest={isOrder ? undefined : (linkedPo?.orderDate ?? receiptOrderDate)}
                   value={purchaseDateTime}
                   onChange={(e) => setPurchaseDateTime(e.target.value)}
                   className="h-8 px-2 rounded-[8px] border border-slate-300 text-[12px] text-[#677484] bg-white hover:border-[#0070f4] focus:border-[#0070f4] focus:outline-none cursor-pointer transition"
@@ -2196,9 +2239,13 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                     type="date"
                     value={expectedDate}
                     min={purchaseDateTime ? purchaseDateTime.slice(0, 10) : undefined}
+                    aria-invalid={!!expectedDate && expectedDate < purchaseDateTime.slice(0, 10)}
                     onChange={(e) => setExpectedDate(e.target.value)}
                     className="h-8 px-2 rounded-[8px] border border-slate-300 text-[12px] text-[#15171a] bg-white hover:border-[#0070f4] focus:border-[#0070f4] focus:outline-none cursor-pointer transition"
                   />
+                  {expectedDate && expectedDate < purchaseDateTime.slice(0, 10) && (
+                    <p role="alert" className="text-xs text-red-600">Ngày giao không được trước ngày đặt.</p>
+                  )}
                 </div>
               )}
 
@@ -2277,13 +2324,12 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               {/* Mã phiếu nhập */}
               <div className="flex items-center justify-between gap-3">
                 <span>{isOrder ? 'Mã đặt hàng nhập' : 'Mã phiếu nhập'}</span>
-                <input
-                  type="text"
+                <DocumentCodeInput
+                  prefix={isOrder ? 'PDN' : 'PN'}
                   value={purchaseCode}
-                  onChange={(e) => setPurchaseCode(e.target.value)}
+                  onChange={setPurchaseCode}
                   readOnly={Boolean(editPurchaseId)}
-                  placeholder="Mã phiếu tự động"
-                  className="w-44 h-8 px-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] bg-white"
+                  inputRef={codeInputRef}
                 />
               </div>
 
@@ -2451,13 +2497,21 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               )}
 
               {/* Ghi chú */}
-              <textarea
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú"
-                rows={3}
-                className="w-full p-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4] resize-none bg-white"
-              />
+              <div>
+                <LimitedText as="textarea"
+                  ref={notesRef}
+                  value={notes}
+                  maxLength={MAX_NOTES_LENGTH}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ghi chú"
+                  rows={3}
+                  className={`w-full p-2.5 rounded-[8px] border text-[13px] placeholder-[#677484] focus:outline-none resize-none bg-white ${
+                    notes.length >= MAX_NOTES_LENGTH
+                      ? 'border-amber-500 focus:border-amber-500'
+                      : 'border-slate-300 focus:border-[#0070f4]'
+                  }`}
+                />
+              </div>
             </div>
 
             {/* Lưu tạm / Hoàn thành */}

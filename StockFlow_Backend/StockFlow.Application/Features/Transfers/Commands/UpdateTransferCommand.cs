@@ -84,7 +84,10 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
         transfer.DestWarehouseId = req.DestWarehouseId;
         if (req.TransferDate.HasValue)
         {
-            transfer.TransferDate = DateTime.SpecifyKind(req.TransferDate.Value, DateTimeKind.Unspecified);
+            var transferDate = VietnamTime.From(req.TransferDate);
+            if (VietnamTime.IsFuture(transferDate))
+                return Result.Failure<TransferDetailDto>("Thời gian chuyển hàng không được ở tương lai.");
+            transfer.TransferDate = transferDate;
         }
         transfer.Notes = req.Notes?.Trim();
 

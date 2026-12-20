@@ -375,3 +375,72 @@ public class FinishPurchaseOrderTests
         Assert.Equal("Bạn không có quyền thao tác trên kho của phiếu này.", r.Error);
     }
 }
+
+/// <summary>Kiểm tra validation độ dài ghi chú / mã phiếu cho Đặt hàng nhập và Nhận hàng từ phiếu đặt.</summary>
+public class PurchaseOrderTextValidationTests
+{
+    private static CreatePurchaseOrderRequest CreateReq(string? notes = null, string? code = null) =>
+        new(TestData.K001, PurchaseData.Supplier1, null, "DRAFT", notes, PoSetup.Line(), code);
+
+    private static UpdatePurchaseOrderRequest UpdateReq(string? notes = null) =>
+        new(PurchaseData.Supplier1, null, "DRAFT", notes, PoSetup.Line());
+
+    private static ReceivePurchaseOrderRequest ReceiveReq(string? notes = null) =>
+        new(null, 0, "CASH", notes, new() { new(TestData.PTest, 1) });
+
+    [Fact(DisplayName = "CreatePurchaseOrderValidator – ghi chú 500 ký tự hợp lệ; 501 ký tự bị từ chối")]
+    public void CreatePurchaseOrder_NotesLength_Validated()
+    {
+        var validator = new CreatePurchaseOrderCommandValidator();
+        Assert.True(validator.Validate(new CreatePurchaseOrderCommand(CreateReq(notes: null))).IsValid);
+        Assert.True(validator.Validate(new CreatePurchaseOrderCommand(CreateReq(notes: " " + new string('ố', 500) + " "))).IsValid);
+
+        var over = validator.Validate(new CreatePurchaseOrderCommand(CreateReq(notes: new string('ố', 501))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Ghi chú không được vượt quá 500 ký tự.");
+    }
+
+    [Fact(DisplayName = "CreatePurchaseOrderValidator – mã phiếu 30 ký tự hợp lệ; 31 ký tự bị từ chối")]
+    public void CreatePurchaseOrder_CodeLength_Validated()
+    {
+        var validator = new CreatePurchaseOrderCommandValidator();
+        Assert.True(validator.Validate(new CreatePurchaseOrderCommand(CreateReq(code: new string('P', 30)))).IsValid);
+
+        var over = validator.Validate(new CreatePurchaseOrderCommand(CreateReq(code: new string('P', 31))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Mã phiếu đặt hàng nhập không được vượt quá 30 ký tự.");
+    }
+
+    [Fact(DisplayName = "UpdatePurchaseOrderValidator – ghi chú 500 ký tự hợp lệ; 501 ký tự bị từ chối")]
+    public void UpdatePurchaseOrder_NotesLength_Validated()
+    {
+        var validator = new UpdatePurchaseOrderCommandValidator();
+        Assert.True(validator.Validate(new UpdatePurchaseOrderCommand(1, UpdateReq(notes: new string('a', 500)))).IsValid);
+
+        var over = validator.Validate(new UpdatePurchaseOrderCommand(1, UpdateReq(notes: new string('a', 501))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Ghi chú không được vượt quá 500 ký tự.");
+    }
+
+    [Fact(DisplayName = "UpdatePurchaseOrderNotesValidator – ghi chú 500 ký tự hợp lệ; 501 ký tự bị từ chối")]
+    public void UpdatePurchaseOrderNotes_Length_Validated()
+    {
+        var validator = new UpdatePurchaseOrderNotesCommandValidator();
+        Assert.True(validator.Validate(new UpdatePurchaseOrderNotesCommand(1, new string('n', 500))).IsValid);
+
+        var over = validator.Validate(new UpdatePurchaseOrderNotesCommand(1, new string('n', 501)));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Ghi chú không được vượt quá 500 ký tự.");
+    }
+
+    [Fact(DisplayName = "ReceivePurchaseOrderValidator – ghi chú 500 ký tự hợp lệ; 501 ký tự bị từ chối")]
+    public void ReceivePurchaseOrder_NotesLength_Validated()
+    {
+        var validator = new ReceivePurchaseOrderCommandValidator();
+        Assert.True(validator.Validate(new ReceivePurchaseOrderCommand(1, ReceiveReq(notes: new string('g', 500)))).IsValid);
+
+        var over = validator.Validate(new ReceivePurchaseOrderCommand(1, ReceiveReq(notes: new string('g', 501))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Ghi chú không được vượt quá 500 ký tự.");
+    }
+}

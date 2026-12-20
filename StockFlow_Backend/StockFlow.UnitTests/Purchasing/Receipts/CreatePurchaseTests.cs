@@ -291,6 +291,23 @@ public class CreatePurchaseTests
         Assert.Single(db.TrxGoodsReceipts.AsNoTracking());
     }
 
+    [Fact]
+    public async Task ManualCodeCannotReuseProductionReturnCode()
+    {
+        var (db, result) = await Run(Req(code: "  return-01  "), arrange: d =>
+        {
+            d.TrxStockIssues.Add(new TrxStockIssue
+            {
+                IssueCode = "Return-01", IssueType = StockIssueType.ProductionReturn,
+                WarehouseId = TestData.K001, RequestedBy = TestData.UserId
+            });
+            d.SaveChanges();
+        });
+        Assert.False(result.IsSuccess);
+        Assert.Contains("đã tồn tại", result.Error);
+        Assert.Empty(db.TrxGoodsReceipts);
+    }
+
     [Fact(DisplayName = "CreatePurchase/UTCID26 – phiếu tạm SL 0,01: lưu, không đổi tồn")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID26")][Trait("Type", "B")]
     public async Task UTCID26_DraftSmallQty_Saved()
@@ -402,4 +419,126 @@ public class CreatePurchaseTests
         AssertRejected(
             Req(items: Line(qty: MaxQuantity + 1m, price: 6_000m)),
             $"Số lượng của sản phẩm ID #{TestData.PTest} không được vượt quá {MaxQuantity:N0}.");
+}
+
+/// <summary>Kiểm tra validation độ dài ghi chú / mã phiếu cho Nhập hàng (Create, Update, Cancel).</summary>
+public class PurchaseTextValidationTests
+{
+    private static CreatePurchaseRequest CreateReq(string? notes = null, string? code = null, string? extPo = null) =>
+        new(TestData.K001, PurchaseData.Supplier1, extPo, null, "DRAFT", 0, null, notes,
+            new() { new(TestData.PTest, 1, 1000) }, code);
+
+    private static UpdatePurchaseRequest UpdateReq(string? notes = null, string? extPo = null) =>
+        new(PurchaseData.Supplier1, extPo, null, notes, new() { new(TestData.PTest, 1, 1000) });
+
+    [Theory(DisplayName = "CreatePurchaseValidator – ghi chú hợp lệ (null, rỗng, đúng 500 ký tự, có khoảng trắng đầu cuối)")]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CreatePurchase_NotesValid_Empty(string? notes)
+    {
+        var result = new CreatePurchaseCommandValidator().Validate(new CreatePurchaseCommand(CreateReq(notes: notes)));
+        Assert.True(result.IsValid);
+    }
+
+    [Fact(DisplayName = "CreatePurchaseValidator – ghi chú đúng 500 ký tự (kèm khoảng trắng đầu cuối): hợp lệ")]
+    public void CreatePurchase_NotesAt500AfterTrim_Valid()
+    {
+        var notes = "  " + new string('ệ', 500) + "  ";
+        var result = new CreatePurchaseCommandValidator().Validate(new CreatePurchaseCommand(CreateReq(notes: notes)));
+        Assert.True(result.IsValid);
+    }
+
+    [Fact(DisplayName = "CreatePurchaseValidator – ghi chú 501 ký tự: báo lỗi rõ ràng")]
+    public void CreatePurchase_NotesOver500_Invalid()
+    {
+        var notes = new string('ệ', 501);
+        var result = new CreatePurchaseCommandValidator().Validate(new CreatePurchaseCommand(CreateReq(notes: notes)));
+        Assert.False(result.IsValid);
+        Assert.Contains(result.Errors, e => e.ErrorMessage == "Ghi chú không được vượt quá 500 ký tự.");
+    }
+
+    [Fact(DisplayName = "CreatePurchaseValidator – mã phiếu 30 ký tự & 'Mã phiếu tự động' hợp lệ; 31 ký tự bị từ chối")]
+    public void CreatePurchase_CodeLength_Validated()
+    {
+        var validator = new CreatePurchaseCommandValidator();
+        Assert.True(validator.Validate(new CreatePurchaseCommand(CreateReq(code: new string('A', 30)))).IsValid);
+        Assert.True(validator.Validate(new CreatePurchaseCommand(CreateReq(code: "Mã phiếu tự động"))).IsValid);
+
+        var over = validator.Validate(new CreatePurchaseCommand(CreateReq(code: new string('A', 31))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Mã phiếu nhập không được vượt quá 30 ký tự.");
+    }
+
+    [Fact(DisplayName = "CreatePurchaseValidator – ExternalPoNumber 50 ký tự hợp lệ; 51 ký tự bị từ chối")]
+    public void CreatePurchase_ExternalPoLength_Validated()
+    {
+        var validator = new CreatePurchaseCommandValidator();
+        Assert.True(validator.Validate(new CreatePurchaseCommand(CreateReq(extPo: new string('P', 50)))).IsValid);
+
+        var over = validator.Validate(new CreatePurchaseCommand(CreateReq(extPo: new string('P', 51))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Mã đơn đặt hàng không được vượt quá 50 ký tự.");
+    }
+
+    [Fact(DisplayName = "UpdatePurchaseValidator – ghi chú 500 ký tự hợp lệ; 501 ký tự bị từ chối")]
+    public void UpdatePurchase_NotesLength_Validated()
+    {
+        var validator = new UpdatePurchaseCommandValidator();
+        Assert.True(validator.Validate(new UpdatePurchaseCommand(1, UpdateReq(notes: new string('a', 500)))).IsValid);
+
+        var over = validator.Validate(new UpdatePurchaseCommand(1, UpdateReq(notes: new string('a', 501))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Ghi chú không được vượt quá 500 ký tự.");
+    }
+
+    [Fact(DisplayName = "UpdatePurchaseValidator – ExternalPoNumber 51 ký tự bị từ chối")]
+    public void UpdatePurchase_ExternalPoOver50_Invalid()
+    {
+        var over = new UpdatePurchaseCommandValidator()
+            .Validate(new UpdatePurchaseCommand(1, UpdateReq(extPo: new string('E', 51))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Mã đơn đặt hàng không được vượt quá 50 ký tự.");
+    }
+
+    [Fact(DisplayName = "CancelPurchaseValidator – lý do hủy 500 ký tự hợp lệ; 501 ký tự bị từ chối")]
+    public void CancelPurchase_ReasonLength_Validated()
+    {
+        var validator = new CancelPurchaseCommandValidator();
+        Assert.True(validator.Validate(new CancelPurchaseCommand(1, null)).IsValid);
+        Assert.True(validator.Validate(new CancelPurchaseCommand(1, new CancelPurchaseRequest(new string('r', 500)))).IsValid);
+
+        var over = validator.Validate(new CancelPurchaseCommand(1, new CancelPurchaseRequest(new string('r', 501))));
+        Assert.False(over.IsValid);
+        Assert.Contains(over.Errors, e => e.ErrorMessage == "Lý do hủy không được vượt quá 500 ký tự.");
+    }
+
+    [Fact(DisplayName = "CancelPurchaseHandler – ghi chú cũ 495 ký tự + lý do hủy: không tràn 500 ký tự và giữ nguyên lý do hủy")]
+    public async Task CancelPurchase_LongExistingNotes_DoesNotOverflow500()
+    {
+        var db = PurchaseData.Db();
+        var receipt = new TrxGoodsReceipt
+        {
+            GrCode = "PN000001",
+            PartnerId = PurchaseData.Supplier1,
+            WarehouseId = TestData.K001,
+            ReceivedBy = TestData.UserId,
+            Status = "DRAFT",
+            Notes = new string('G', 495),
+        };
+        db.TrxGoodsReceipts.Add(receipt);
+        await db.SaveChangesAsync();
+
+        var user = CurrentUser.WithWarehouses(TestData.UserId, TestData.K001).Object;
+        const string reason = "Nhà cung cấp giao sai quy cách";
+        var res = await new CancelPurchaseCommandHandler(db, user)
+            .Handle(new CancelPurchaseCommand(receipt.GrId, new CancelPurchaseRequest(reason)), CancellationToken.None);
+
+        Assert.True(res.IsSuccess, res.Error);
+        var saved = await db.TrxGoodsReceipts.AsNoTracking().SingleAsync(r => r.GrId == receipt.GrId);
+        Assert.Equal("CANCELLED", saved.Status);
+        Assert.NotNull(saved.Notes);
+        Assert.True(saved.Notes!.Length <= 500, $"Độ dài thực tế: {saved.Notes.Length}");
+        Assert.EndsWith($"[Lý do hủy]: {reason}", saved.Notes);
+    }
 }

@@ -124,6 +124,7 @@ export default function ReportsScreen() {
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
               <input
                 type="text"
+                maxLength={255}
                 value={searchText}
                 onChange={(e) => {
                   setSearchText(e.target.value);

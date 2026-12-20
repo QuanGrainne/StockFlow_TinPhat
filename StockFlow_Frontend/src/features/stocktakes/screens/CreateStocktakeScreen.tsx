@@ -5,6 +5,9 @@
 // Lưu tạm = phiếu tạm (chưa đổi tồn kho) · Hoàn thành = cân bằng kho (tồn kho = SL thực tế).
 // ?edit=<id>: mở lại phiếu tạm · ?copy=<id>: tạo phiếu mới từ phiếu cũ.
 
+import LimitedText from '@/components/LimitedText';
+import DocumentCodeInput from '@/components/DocumentCodeInput';
+import { documentCodeError } from '@/utils/documentCode';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
@@ -33,7 +36,8 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import type { SaveStocktakePayload } from '@/features/stocktakes/types';
-import { digitStringExceeds, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
+import { formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 interface Row {
   productId: number;
@@ -61,8 +65,6 @@ const inUnit = (r: { rate?: number }, qty: number) => Math.round((qty / (r.rate 
 
 type Tab = 'all' | 'match' | 'diff' | 'unchecked';
 
-/** Tiền tố mã khi sao chép phiếu (giống phiếu nhập) */
-const COPY_CODE_PREFIX = 'Copy_';
 
 const GRID ='36px 44px 48px 120px minmax(200px,1fr) 80px 100px 120px 100px 120px 200px';
 const MIN_WIDTH = 36 + 44 + 48 + 120 + 200 + 80 + 100 + 120 + 100 + 120 + 200 + 24;
@@ -171,8 +173,7 @@ export default function CreateStocktakeScreen() {
           setCode(d.summary.stocktakeCode);
           setLockedWarehouse({ id: d.summary.warehouseId, name: d.summary.warehouseName });
         } else {
-          // Sao chép: hiện mã "Copy_KK..." như phiếu nhập; khi lưu hệ thống tự sinh mã mới
-          setCode(`${COPY_CODE_PREFIX}${d.summary.stocktakeCode}`);
+          setCode('');
         }
         setNotes(d.summary.notes ?? '');
         const loaded: Row[] = d.items.map((it) => ({
@@ -360,47 +361,11 @@ export default function CreateStocktakeScreen() {
     }
   };
 
-  const updateActual = (productId: number, raw: string) => {
-    const clean = raw.replace(/[^\d.]/g, '');
+  const updateActual = (productId: number, qty: number | null) => {
     // Nhập theo đơn vị đang chọn → lưu theo đơn vị cơ bản (3 thùng × 100 = 300 bịch)
     setRows((prev) =>
-      prev.map((r) => (r.productId === productId ? { ...r, actualQty: clean === '' ? null : Number(clean) * (r.rate ?? 1) } : r))
+      prev.map((r) => (r.productId === productId ? { ...r, actualQty: qty === null ? null : qty * (r.rate ?? 1) } : r))
     );
-  };
-
-  /**
-   * Chặn NGAY khi gõ nếu phần nguyên của SL thực tế vượt mốc tối đa (999.999.999 — phần nguyên của
-   * MAX_QUANTITY). Không dùng chung `guardUnitPriceKeystroke` vì ô này CHO PHÉP phần thập phân
-   * (kiểm theo trọng lượng — xem `updateActual` giữ dấu chấm), còn `guardUnitPriceKeystroke` bỏ
-   * mọi ký tự không phải chữ số nên sẽ xoá mất dấu chấm đang gõ. Ở đây chỉ kiểm riêng phần nguyên
-   * trước dấu chấm; khi vượt, tự khôi phục input.value về giá trị cũ (số trơn, đúng định dạng hiện
-   * có `String(actualQty)`) + đặt lại con trỏ, trả về true để gọi viên bỏ qua onChange lần này.
-   */
-  const blockActualQtyOverMax = (
-    input: HTMLInputElement,
-    row: Row,
-    previousActualQty: number | null
-  ): boolean => {
-    const caret = input.selectionStart ?? input.value.length;
-    const cleaned = input.value.replace(/[^\d.]/g, '');
-    const dotIndex = cleaned.indexOf('.');
-    const intPart = dotIndex === -1 ? cleaned : cleaned.slice(0, dotIndex);
-    const normalizedInt = intPart.replace(/^0+(?=\d)/, '') || '0';
-
-    if (digitStringExceeds(normalizedInt, MAX_QUANTITY_DIGITS)) {
-      // Ô hiển thị theo đơn vị đang chọn → khôi phục cũng phải theo đơn vị đó
-      input.value = previousActualQty === null ? '' : String(inUnit(row, previousActualQty));
-      const revertCaret = Math.max(0, caret - 1);
-      requestAnimationFrame(() => {
-        try {
-          input.setSelectionRange(revertCaret, revertCaret);
-        } catch {
-          /* input có thể đã unmount */
-        }
-      });
-      return true;
-    }
-    return false;
   };
 
   const updateReason = (productId: number, value: string) => {
@@ -431,6 +396,11 @@ export default function CreateStocktakeScreen() {
   const totalDiffValue = rows.reduce((s, r) => s + diffOf(r) * r.unitCost, 0);
 
   async function save(status: 'DRAFT' | 'BALANCED') {
+    const codeError = editId ? null : documentCodeError(code, 'KK');
+    if (codeError) {
+      showToast(codeError, 'error');
+      return;
+    }
     if (!warehouseId) {
       showToast('Chưa xác định được kho kiểm. Vui lòng chọn Kho làm việc.', 'error');
       return;
@@ -466,8 +436,7 @@ export default function CreateStocktakeScreen() {
     }
     const payload: SaveStocktakePayload = {
       warehouseId,
-      // Mã "Copy_..." chỉ để nhận biết phiếu sao chép → để trống cho hệ thống tự sinh KK mới
-      stocktakeCode: code.trim() && !code.trim().toLowerCase().startsWith(COPY_CODE_PREFIX.toLowerCase()) ? code.trim() : null,
+      stocktakeCode: code.trim().toUpperCase() || null,
       notes: notes.trim() || null,
       status,
       items: rows.map((r) => ({ productId: r.productId, actualQty: r.actualQty ?? 0, reason: r.reason?.trim() || null })),
@@ -558,6 +527,7 @@ export default function CreateStocktakeScreen() {
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
           <input
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
@@ -718,14 +688,10 @@ export default function CreateStocktakeScreen() {
                       </span>
                       <span className="text-right">{qtyFmt(inUnit(r, r.systemQty))}</span>
                       <span className="text-right">
-                        <input
-                          type="text"
-                          inputMode="decimal"
-                          value={r.actualQty === null ? '' : String(inUnit(r, r.actualQty))}
-                          onChange={(e) => {
-                            if (blockActualQtyOverMax(e.target, r, r.actualQty)) return;
-                            updateActual(r.productId, e.target.value);
-                          }}
+                        <DecimalInput
+                          value={r.actualQty === null ? null : inUnit(r, r.actualQty)}
+                          onChange={(v) => updateActual(r.productId, v)}
+                          decimals={3}
                           placeholder="Nhập SL"
                           title={
                             r.actualQty !== null && r.actualQty > MAX_QUANTITY
@@ -743,7 +709,7 @@ export default function CreateStocktakeScreen() {
                       <span className="text-right">{r.actualQty === null ? '—' : money.format(diff * r.unitCost)}</span>
                       <span className="pl-3">
                         {r.actualQty !== null && diff !== 0 ? (
-                          <input
+                          <LimitedText as="input"
                             type="text"
                             value={r.reason ?? ''}
                             onChange={(e) => updateReason(r.productId, e.target.value)}
@@ -820,12 +786,11 @@ export default function CreateStocktakeScreen() {
 
               <div className="flex items-center justify-between gap-3">
                 <span>Mã kiểm kho</span>
-                <input
-                  type="text"
+                <DocumentCodeInput
+                  prefix={'KK'}
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
-                  placeholder="Mã phiếu tự động"
-                  className="w-44 h-8 px-2.5 rounded-[8px] border border-slate-300 text-[13px] placeholder-[#677484] focus:outline-none focus:border-[#0070f4]"
+                  onChange={setCode}
+                  readOnly={Boolean(editId)}
                 />
               </div>
 
@@ -857,7 +822,7 @@ export default function CreateStocktakeScreen() {
                 <span className={`font-bold ${totalDiffValue < 0 ? 'text-[#fb2c36]' : 'text-[#0070f4]'}`}>{money.format(totalDiffValue)}</span>
               </div>
 
-              <textarea
+              <LimitedText as="textarea"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 placeholder="Ghi chú"

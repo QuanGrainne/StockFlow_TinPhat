@@ -6,6 +6,7 @@
 
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { message } from 'antd';
@@ -17,10 +18,9 @@ import { salesReturnService } from '@/features/sales-returns/services/salesRetur
 import { posService } from '../services/posService';
 import type { PosCustomer } from '../types';
 import type { PayMethod, PosLine, PosTab } from '../utils/posTabs';
-import { formatMoneyDisplay } from '@/lib/utils/money';
+import { acceptDigits, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
 
 const fmt = (n: number) => formatMoneyDisplay(n || 0);
-const parseNum = (s: string) => Number(s.replace(/[^\d]/g, '')) || 0;
 const PAY_METHODS: { value: PayMethod; label: string }[] = [
   { value: 'CASH', label: 'Tiền mặt' },
   { value: 'VIETQR', label: 'Chuyển khoản' },
@@ -31,7 +31,10 @@ function MoneyInput({ value, onChange, className = '' }: { value: number; onChan
     <input
       inputMode="numeric"
       value={value ? value.toLocaleString('vi-VN') : '0'}
-      onChange={(e) => onChange(parseNum(e.target.value))}
+      onChange={(e) => {
+        const v = acceptDigits(e.target.value, value); // chỉ nhận chữ số, tối đa 10^12
+        if (v !== null) onChange(v);
+      }}
       onFocus={(e) => e.target.select()}
       className={`w-full bg-transparent text-right border-b border-slate-300 focus:border-[#0070f4] outline-none py-0.5 ${className}`}
     />
@@ -70,7 +73,7 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
 
   const updateLine = (key: string, patch: Partial<PosLine>) =>
     onChange((t) => ({ lines: t.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)), paid: null }));
-  const setQty = (l: PosLine, q: number) => updateLine(l.key, { quantity: Math.max(0, Math.min(l.maxQty ?? Infinity, q)) });
+  const setQty = (l: PosLine, q: number) => updateLine(l.key, { quantity: Math.max(0, Math.min(l.maxQty ?? MAX_QUANTITY, q)) });
 
   const active = tab.lines.filter((l) => l.quantity > 0);
   const totalQty = active.reduce((s, l) => s + l.quantity, 0);
@@ -226,7 +229,10 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                         <input
                           inputMode="numeric"
                           value={l.quantity}
-                          onChange={(e) => setQty(l, Number(e.target.value.replace(/[^\d]/g, '')) || 0)}
+                          onChange={(e) => {
+                            const v = acceptDigits(e.target.value, l.quantity, MAX_QUANTITY_DIGITS);
+                            if (v !== null) setQty(l, v);
+                          }}
                           onFocus={(e) => e.target.select()}
                           className={`w-12 text-center bg-transparent border-b outline-none py-0.5 ${
                             l.quantity === 0 ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
@@ -264,13 +270,13 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
           )}
         </div>
 
-        <div className="shrink-0 bg-white border border-slate-200/80 rounded-xl px-4 h-12 flex items-center gap-2">
+        <div className="shrink-0 bg-white border border-slate-200/80 rounded-xl px-4 min-h-12 py-1 flex items-center gap-2">
           <Pencil size={16} className="text-[#677484]" />
-          <input
+          <LimitedText as="input" wrapperClassName="flex-1"
             value={tab.notes}
             onChange={(e) => onChange({ notes: e.target.value })}
             placeholder="Lý do trả hàng / ghi chú"
-            className="flex-1 bg-transparent outline-none placeholder-[#677484]"
+            className="w-full bg-transparent outline-none placeholder-[#677484]"
           />
         </div>
       </div>

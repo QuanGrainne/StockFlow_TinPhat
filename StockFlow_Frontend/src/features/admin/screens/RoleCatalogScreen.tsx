@@ -1,6 +1,7 @@
 // src/features/admin/screens/RoleCatalogScreen.tsx
 // Danh mục vai trò phân quyền (RBAC Roles) với đầy đủ tính năng CRUD
 
+import LimitedText from '@/components/LimitedText';
 import React, { useState, useEffect } from 'react';
 import {
   Shield,
@@ -15,6 +16,10 @@ import {
 } from 'lucide-react';
 import { RoleDefinition } from '../types';
 import { adminService } from '../services/adminService';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
+
+/** Backend lưu thẻ "[CODE:mã] " đứng trước mô tả trong cùng cột 255 ký tự → phần nhập được ngắn hơn */
+const roleDescMax = (code: string) => SHORT_TEXT_MAX_LENGTH - `[CODE:${code.trim()}] `.length;
 
 interface RoleCatalogScreenProps {
   onNavigate: (screenId: string, roleCode?: string) => void;
@@ -322,9 +327,10 @@ export const RoleCatalogScreen: React.FC<RoleCatalogScreenProps> = ({ onNavigate
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Mô tả phạm vi vai trò
                 </label>
-                <textarea
+                <LimitedText as="textarea"
                   rows={3}
                   value={newRoleDesc}
+                  maxLength={roleDescMax(newRoleCode)}
                   onChange={(e) => setNewRoleDesc(e.target.value)}
                   placeholder="Mô tả trách nhiệm và quyền hạn công việc của vai trò..."
                   className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 shadow-xs resize-none"
@@ -410,9 +416,10 @@ export const RoleCatalogScreen: React.FC<RoleCatalogScreenProps> = ({ onNavigate
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Mô tả phạm vi vai trò
                 </label>
-                <textarea
+                <LimitedText as="textarea"
                   rows={3}
                   value={editRoleDesc}
+                  maxLength={roleDescMax(editingRole.code)}
                   onChange={(e) => setEditRoleDesc(e.target.value)}
                   placeholder="Mô tả trách nhiệm và quyền hạn công việc của vai trò..."
                   className="w-full p-3 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 shadow-xs resize-none"

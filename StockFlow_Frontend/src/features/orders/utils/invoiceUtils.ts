@@ -6,6 +6,7 @@ import type { OrderDetail, OrderListItem } from '../types';
 import { customerService } from '@/features/customers/services/customerService';
 import { escapeHtml, printHtml, printMoney, printQty } from '@/lib/print/printHtml';
 import { readVietnameseMoney } from '@/lib/print/vietnameseCurrency';
+import { NOTE_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 /** Phương thức thanh toán được hỗ trợ tại quầy (đã bỏ Thẻ / Ví) */
 export const PAYMENT_METHOD_OPTIONS: { value: string; label: string }[] = [
@@ -262,4 +263,16 @@ export function stripNoteTags(notes?: string | null): string {
     .replace(/\[REQ:[^\]]*\]/gi, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+/**
+ * Số ký tự ghi chú người dùng được nhập: cột notes 500 ký tự còn chứa thẻ [Bảng giá: …] và [Người bán: …]
+ * mà backend (UpdateOrderCommand) nối lại vào cuối ghi chú khi lưu.
+ */
+export function userNoteMaxLength(storedNotes: string | null | undefined, salesRepName: string): number {
+  const priceBookTag = storedNotes?.match(/\[Bảng giá:\s*[^\]]+\]/i)?.[0];
+  const sellerTag = salesRepName.trim()
+    ? `[Người bán: ${salesRepName.trim()}]`
+    : storedNotes?.match(/\[Người bán:\s*[^\]]+\]/i)?.[0];
+  return [priceBookTag, sellerTag].reduce((max, tag) => (tag ? max - tag.length - 1 : max), NOTE_MAX_LENGTH);
 }

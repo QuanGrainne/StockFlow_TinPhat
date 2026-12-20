@@ -5,6 +5,7 @@
 // - SL thực xuất ≤ tồn hiện có (BR-33, MSG28). Luỹ kế vượt nhu cầu phải có lý do (BR-34, MSG40).
 // - Xuất thiếu: phần còn thiếu giữ lại cho lần sau (MSG39).
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useMemo, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle, RefreshCcw } from 'lucide-react';
@@ -582,7 +583,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         <label className={labelCls}>
           Lý do {anyExceeds ? <span className="text-[#fb2c36]">* (bắt buộc vì xuất vượt nhu cầu)</span> : '(nếu có)'}
         </label>
-        <textarea
+        <LimitedText as="textarea"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
           maxLength={500}

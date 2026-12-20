@@ -5,6 +5,7 @@ using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.CreditRequests.Common;
 using StockFlow.Application.Features.CreditRequests.DTOs;
+using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Features.Orders.Commands;
 using StockFlow.Domain.Entities;
 
@@ -24,7 +25,8 @@ public class CreateCreditRequestCommandValidator : AbstractValidator<CreateCredi
             .GreaterThan(0).WithMessage("Khách hàng không hợp lệ (CUS-001).");
 
         RuleFor(x => x.Request.ExpectedNewDebt)
-            .GreaterThan(0).WithMessage("Nợ mới dự kiến phải lớn hơn 0.");
+            .GreaterThan(0).WithMessage("Nợ mới dự kiến phải lớn hơn 0.")
+            .LessThanOrEqualTo(CustomerCreditPolicy.MaxCreditLimit).WithMessage(CreditRequestMessages.LimitTooLarge("Nợ mới dự kiến"));
 
         RuleFor(x => x.Request.RequestedLimit)
             .GreaterThan(0).When(x => x.Request.RequestedLimit.HasValue)
@@ -87,6 +89,8 @@ public class CreateCreditRequestCommandHandler : IRequestHandler<CreateCreditReq
         decimal requestedLimit = req.RequestedLimit ?? requiredLimit;
         if (requestedLimit < requiredLimit)
             return Result<CreditRequestActionResultDto>.Failure(CreditRequestMessages.RequestedLimitTooLow(requiredLimit));
+        if (requestedLimit > CustomerCreditPolicy.MaxCreditLimit)
+            return Result<CreditRequestActionResultDto>.Failure(CreditRequestMessages.LimitTooLarge("Hạn mức đề xuất"));
 
         // Mã yêu cầu lấy từ sequence (không đếm + 1)
         var settings = await _context.MstOrderSettings

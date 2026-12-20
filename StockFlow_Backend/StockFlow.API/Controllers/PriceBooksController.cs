@@ -30,6 +30,7 @@ public class PriceBooksController : ControllerBase
     [ProducesResponseType(typeof(List<PriceBookDto>), StatusCodes.Status200OK)]
     [RequirePermission("GOODS_READ")]
     [RequireFeature("feat-price-books", "feat-pos", "feat-invoices", "feat-goods")]
+    [ValidateListFilters]
     public async Task<IActionResult> GetPriceBooks(
         [FromQuery] string? search,
         [FromQuery] bool? isActive,
@@ -142,6 +143,7 @@ public class PriceBooksController : ControllerBase
     [ProducesResponseType(typeof(PriceBookMatrixResultDto), StatusCodes.Status200OK)]
     [RequirePermission("GOODS_READ")]
     [RequireFeature("feat-price-books", "feat-pos", "feat-invoices", "feat-goods")]
+    [ValidateListFilters]
     public async Task<IActionResult> GetPriceMatrix(
         [FromQuery] int? warehouseId,
         [FromQuery] string? search,

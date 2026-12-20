@@ -49,6 +49,7 @@ public class MrpController : ControllerBase
     [ProducesResponseType(typeof(List<MrpRunListItemDto>), StatusCodes.Status200OK)]
     [RequirePermission("PROD_READ")]
     [RequireFeature(MrpFeature, FeatureConstants.ProductionPlans, FeatureConstants.ProductionPlanApproval)]
+    [ValidateListFilters]
     public async Task<IActionResult> GetRuns(
         [FromQuery] DateOnly? fromDate,
         [FromQuery] DateOnly? toDate,
@@ -79,6 +80,7 @@ public class MrpController : ControllerBase
     [ProducesResponseType(typeof(List<MrpDailyRequirementDto>), StatusCodes.Status200OK)]
     [RequirePermission("PROD_READ")]
     [RequireFeature(MrpFeature, FeatureConstants.ProductionPlans, FeatureConstants.ProductionPlanApproval)]
+    [ValidateListFilters]
     public async Task<IActionResult> GetDailyRequirements(
         int id,
         [FromQuery] DateOnly? fromDate,

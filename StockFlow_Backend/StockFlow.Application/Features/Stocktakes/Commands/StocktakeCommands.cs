@@ -2,6 +2,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Stocktakes.DTOs;
 using StockFlow.Application.Features.Stocktakes.Helpers;
 using StockFlow.Domain.Entities;
@@ -64,7 +65,11 @@ public class StocktakeCommandHandler :
         if (!await _currentUser.HasWarehouseAccessAsync(warehouseId, ct))
             return Result.Failure<StocktakeDetailDto>($"Bạn không có quyền kiểm kho tại {warehouse.WarehouseName}.");
 
-        var code = await StocktakeLogic.ResolveCodeAsync(_context, req.StocktakeCode ?? stocktake?.StocktakeCode, id, ct);
+        if (stocktake != null && DocumentCode.Changed(req.StocktakeCode, stocktake.StocktakeCode))
+            return Result.Failure<StocktakeDetailDto>("Không được đổi mã phiếu đã lập.");
+        var code = stocktake == null
+            ? await StocktakeLogic.ResolveCodeAsync(_context, req.StocktakeCode, ct)
+            : Result.Success(stocktake.StocktakeCode!);
         if (!code.IsSuccess)
             return Result.Failure<StocktakeDetailDto>(code.Error!);
 
@@ -186,7 +191,7 @@ public class StocktakeCommandHandler :
             .ToList();
 
         var codes = sources.OrderByDescending(s => s.StocktakeId).Select(s => s.StocktakeCode ?? $"KK{s.StocktakeId:D6}").ToList();
-        var code = await StocktakeLogic.ResolveCodeAsync(_context, null, null, ct);
+        var code = await StocktakeLogic.ResolveCodeAsync(_context, null, ct);
         if (!code.IsSuccess)
             return Result.Failure<StocktakeDetailDto>(code.Error!);
 
@@ -201,7 +206,7 @@ public class StocktakeCommandHandler :
                 ConductedBy = userId,
                 StocktakeDate = VietnamTime.Now,
                 Status = StocktakeLogic.Draft,
-                Notes = $"Gộp các phiếu kiểm kho {string.Join(", ", codes)}",
+                Notes = TextLengthRules.Truncate($"Gộp các phiếu kiểm kho {string.Join(", ", codes)}"),
             };
             _context.TrxStocktakes.Add(merged);
 

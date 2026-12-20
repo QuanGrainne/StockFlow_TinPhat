@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Domain.Entities;
 
@@ -169,6 +170,7 @@ public static class SalesBookingOps
         if (leftoverDeposit > 0) notes += $". Tiền trả trước chuyển từ {source.OrderCode}: {leftoverDeposit:N0} đ";
         if (!string.IsNullOrEmpty(priceBookTag)) notes = $"{priceBookTag} {notes}";
 
+        var createdAt = VietnamTime.Now;
         var next = new TrxOrder
         {
             OrderCode = code,
@@ -176,8 +178,8 @@ public static class SalesBookingOps
             Status = Draft,
             PartnerId = source.PartnerId,
             WarehouseId = source.WarehouseId,
-            OrderDate = StockFlow.Application.Common.VietnamTime.Now,
-            DeliveryDate = source.DeliveryDate,
+            OrderDate = createdAt,
+            DeliveryDate = VietnamTime.Before(source.DeliveryDate, createdAt) ? null : source.DeliveryDate,
             SubTotal = subTotal,
             DiscountType = isPercent ? "PERCENT" : "AMOUNT",
             DiscountValue = isPercent ? Math.Min(source.DiscountValue, 100) : discount,

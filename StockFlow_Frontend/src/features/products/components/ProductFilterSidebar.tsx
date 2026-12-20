@@ -1,5 +1,7 @@
 'use client';
 
+import RangeCalendarDays from '@/components/filters/RangeCalendarDays';
+import AmountRange from '@/components/filters/AmountRange';
 import { clampPopoverLeft, DATE_POPOVER_WIDTH, PRESET_POPOVER_WIDTH } from '@/lib/ui/popover';
 import {
   Calendar,
@@ -162,10 +164,8 @@ function CalendarMonth({
   const totalCells = Math.ceil((leadingDays + daysInMonth) / 7) * 7;
 
   // Calculate effective range for continuous selection highlighting
-  const effectiveFrom = range.from;
-  const effectiveTo = range.to || (selecting && hoverDate ? hoverDate : undefined);
-  const start = effectiveFrom && effectiveTo ? (effectiveFrom <= effectiveTo ? effectiveFrom : effectiveTo) : effectiveFrom;
-  const end = effectiveFrom && effectiveTo ? (effectiveFrom <= effectiveTo ? effectiveTo : effectiveFrom) : undefined;
+  const start = range.from;
+  const end = range.to || (selecting && hoverDate ? hoverDate : undefined);
 
   return (
     <div className="min-w-0 flex-1">
@@ -196,7 +196,8 @@ function CalendarMonth({
           const value = toDateKey(new Date(month.getFullYear(), month.getMonth(), dayNum));
           const isPast = minDate ? value < minDate : false;
           const isFuture = maxDate ? value > maxDate : false;
-          const isDisabled = isPast || isFuture;
+          const beforeStart = selecting && range.from && value < range.from;
+          const isDisabled = isPast || isFuture || beforeStart;
 
           const isEndpoint = value === range.from || (range.to && value === range.to);
           const inRange = Boolean(start && end && value >= start && value <= end && !isEndpoint);
@@ -206,7 +207,7 @@ function CalendarMonth({
               <span
                 key={value}
                 className="h-8 w-8 mx-auto flex items-center justify-center text-xs text-slate-300 opacity-30 cursor-not-allowed select-none"
-                title="Ngày đã qua không thể chọn"
+                title={beforeStart ? "Đến ngày không được trước ngày bắt đầu." : "Ngày nằm ngoài phạm vi cho phép."}
               >
                 {dayNum}
               </span>
@@ -359,11 +360,8 @@ function DateRangePopover({
       setHoverDate(null);
     } else {
       // Click 2: Chọn Đến ngày và khóa dải
-      if (draft.from && date < draft.from) {
-        setDraft({ from: date, to: draft.from });
-      } else {
-        setDraft({ from: draft.from, to: date });
-      }
+      if (!draft.from || date < draft.from) return;
+      setDraft({ from: draft.from, to: date });
       setSelecting(false);
       setHoverDate(null);
     }
@@ -380,7 +378,7 @@ function DateRangePopover({
   };
 
   const handleApplyClick = () => {
-    if (!draft.from) return;
+    if (!draft.from || (draft.to && draft.to < draft.from)) return;
     onApply({
       from: draft.from,
       to: draft.to || draft.from,
@@ -1265,13 +1263,7 @@ export default function ProductFilterSidebar({
   const handleOpenCreatedCustom = () => {
     const f = state.createdDateFrom ? parseISODate(state.createdDateFrom) : new Date();
     const t = state.createdDateTo ? parseISODate(state.createdDateTo) : new Date();
-
-    onChange({
-      createdDateType: 'custom',
-      createdDateFrom: toISODate(f),
-      createdDateTo: toISODate(t),
-    });
-
+    // Chỉ áp dụng bộ lọc khi người dùng xác nhận.
     setTempFrom(f);
     setTempTo(t);
     setLeftMonth(new Date(f.getFullYear(), f.getMonth(), 1));
@@ -1311,20 +1303,10 @@ export default function ProductFilterSidebar({
   };
 
   const handleApplyCreatedCustom = () => {
-    let f = tempFrom;
-    let t = tempTo;
-    if (f > t) {
-      const tmp = f;
-      f = t;
-      t = tmp;
-    }
-    const fromISO = toISODate(f);
-    const toISO = toISODate(t);
-    onChange({
-      createdDateType: 'custom',
-      createdDateFrom: fromISO,
-      createdDateTo: toISO,
-    });
+    const from = toISODate(tempFrom);
+    const to = toISODate(tempTo);
+    if (from > to) return;
+    onChange({ createdDateType: 'custom', createdDateFrom: from, createdDateTo: to });
     setShowCustomPopover(false);
   };
 
@@ -1336,97 +1318,10 @@ export default function ProductFilterSidebar({
     setRightMonth(new Date(today.getFullYear(), today.getMonth(), 1));
   };
 
-  const renderCreatedCalendarDays = (monthDate: Date, isLeftCalendar: boolean) => {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-
-    const firstDay = new Date(year, month, 1);
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysInPrevMonth = new Date(year, month, 0).getDate();
-
-    const startDayIndex = (firstDay.getDay() + 6) % 7;
-
-    interface DayItem {
-      date: Date;
-      dayNum: number;
-      isCurrentMonth: boolean;
-      iso: string;
-    }
-
-    const days: DayItem[] = [];
-
-    for (let i = startDayIndex - 1; i >= 0; i--) {
-      const d = daysInPrevMonth - i;
-      const date = new Date(year, month - 1, d);
-      days.push({
-        date,
-        dayNum: d,
-        isCurrentMonth: false,
-        iso: toISODate(date),
-      });
-    }
-
-    for (let d = 1; d <= daysInMonth; d++) {
-      const date = new Date(year, month, d);
-      days.push({
-        date,
-        dayNum: d,
-        isCurrentMonth: true,
-        iso: toISODate(date),
-      });
-    }
-
-    let nextDay = 1;
-    while (days.length % 7 !== 0 || days.length < 35) {
-      const date = new Date(year, month + 1, nextDay);
-      days.push({
-        date,
-        dayNum: nextDay,
-        isCurrentMonth: false,
-        iso: toISODate(date),
-      });
-      nextDay++;
-    }
-
-    const fromISO = toISODate(tempFrom);
-    const toISO = toISODate(tempTo);
-
-    return (
-      <div className="grid grid-cols-7 gap-y-1 text-center text-xs">
-        {days.map((item, idx) => {
-          const isSelected = isLeftCalendar
-            ? item.iso === fromISO
-            : item.iso === toISO;
-
-          return (
-            <div
-              key={idx}
-              onClick={() => {
-                if (isLeftCalendar) {
-                  setTempFrom(item.date);
-                } else {
-                  setTempTo(item.date);
-                }
-              }}
-              className="h-8 flex items-center justify-center cursor-pointer transition relative"
-            >
-              <span
-                className={`w-7 h-7 flex items-center justify-center rounded-full text-xs transition ${
-                  isSelected
-                    ? 'bg-[#0070f4] text-white font-bold shadow-xs'
-                    : item.isCurrentMonth
-                    ? 'text-[#15171a] hover:bg-[#f7f8f9] font-medium'
-                    : 'text-slate-300 hover:bg-[#f7f8f9]'
-                }`}
-              >
-                {item.dayNum}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
+  const renderCreatedCalendarDays = (month: Date, start: boolean) => (
+    <RangeCalendarDays month={month} start={start} from={tempFrom} to={tempTo}
+      onSelect={start ? setTempFrom : setTempTo} />
+  );
 
   const filteredCategories = categoriesList.filter((cat) =>
     cat.toLowerCase().includes(categorySearch.trim().toLowerCase())
@@ -1733,29 +1628,16 @@ export default function ProductFilterSidebar({
           </div>
 
           {state.stockCriteria === 'custom' && (
-            <div className="mt-2 p-2 bg-slate-50 rounded-md border border-slate-200 flex items-center gap-2">
-              <input
-                type="number"
-                placeholder="Từ"
-                value={state.customStockMin ?? ''}
-                onChange={(e) =>
-                  onChange({
-                    customStockMin: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
-                className="w-1/2 h-7 px-2 text-xs rounded border border-slate-300 bg-white"
-              />
-              <span className="text-xs text-slate-400">-</span>
-              <input
-                type="number"
-                placeholder="Đến"
-                value={state.customStockMax ?? ''}
-                onChange={(e) =>
-                  onChange({
-                    customStockMax: e.target.value ? Number(e.target.value) : undefined,
-                  })
-                }
-                className="w-1/2 h-7 px-2 text-xs rounded border border-slate-300 bg-white"
+            <div className="mt-2">
+              <AmountRange
+                label="Tồn kho"
+                quantity
+                min={state.customStockMin?.toString() ?? ''}
+                max={state.customStockMax?.toString() ?? ''}
+                onCommit={(min, max) => onChange({
+                  customStockMin: min ? Number(min) : undefined,
+                  customStockMax: max ? Number(max) : undefined,
+                })}
               />
             </div>
           )}
@@ -2312,6 +2194,7 @@ export default function ProductFilterSidebar({
                 </button>
                 <button
                   type="button"
+                  disabled={toISODate(tempFrom) > toISODate(tempTo)}
                   onClick={handleApplyCreatedCustom}
                   className="px-4 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
                 >

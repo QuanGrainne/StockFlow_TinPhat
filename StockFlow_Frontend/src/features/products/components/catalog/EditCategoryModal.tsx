@@ -2,6 +2,7 @@
 // Sửa / xóa nhóm hàng (mở từ nút bút chì ở bộ lọc Nhóm hàng). Nhóm còn hàng hóa thì backend không cho xóa.
 'use client';
 
+import LimitedText from '@/components/LimitedText';
 import React, { useState } from 'react';
 import { AlertTriangle, Check, RefreshCw, Tag, Trash2, X } from 'lucide-react';
 import { productService, type ProductCategoryItem } from '../../services/goodsCatalogService';
@@ -92,7 +93,7 @@ export function EditCategoryModal({ category, productCount, onClose, onSaved, on
           </div>
           <div>
             <label className="block font-semibold text-slate-700 mb-1.5">Ghi chú / Mô tả</label>
-            <textarea
+            <LimitedText as="textarea"
               rows={2}
               value={description}
               maxLength={255}

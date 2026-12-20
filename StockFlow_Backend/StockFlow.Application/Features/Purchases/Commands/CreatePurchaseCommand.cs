@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -17,6 +18,29 @@ using StockFlow.Domain.Entities;
 namespace StockFlow.Application.Features.Purchases.Commands;
 
 public record CreatePurchaseCommand(CreatePurchaseRequest Request) : IRequest<Result<PurchaseDetailDto>>, IRetryOnConcurrencyConflict;
+
+public class CreatePurchaseCommandValidator : AbstractValidator<CreatePurchaseCommand>
+{
+    public const int MaxNotesLength = 500;
+    public const int MaxCodeLength = DocumentCode.MaxLength;
+    public const int MaxExternalPoLength = 50;
+
+    public CreatePurchaseCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {MaxNotesLength} ký tự.");
+
+        RuleFor(x => x.Request.ExternalPoNumber)
+            .Must(s => string.IsNullOrEmpty(s) || s.Trim().Length <= MaxExternalPoLength)
+            .WithMessage($"Mã đơn đặt hàng không được vượt quá {MaxExternalPoLength} ký tự.");
+
+        RuleFor(x => x.Request.PurchaseCode)
+            .Must(c => string.IsNullOrWhiteSpace(c)
+                || c.Trim().Length <= MaxCodeLength)
+            .WithMessage($"Mã phiếu nhập không được vượt quá {MaxCodeLength} ký tự.");
+    }
+}
 
 public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseCommand, Result<PurchaseDetailDto>>
 {
@@ -145,15 +169,19 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
 
         // 5. Sinh mã phiếu nhập: PN000001, PN000002... hoặc sử dụng mã người dùng nhập
         string grCode;
-        if (string.IsNullOrWhiteSpace(req.PurchaseCode) || req.PurchaseCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase))
+        if (DocumentCode.Validate(req.PurchaseCode, "PN", "Mã phiếu nhập") is { } codeError)
+            return Result.Failure<PurchaseDetailDto>(codeError);
+        if (string.IsNullOrWhiteSpace(req.PurchaseCode))
         {
             grCode = await GoodsReceiptHelper.GenerateNextGoodsReceiptCodeAsync(_context, cancellationToken);
         }
         else
         {
-            grCode = req.PurchaseCode.Trim().ToUpper();
+            grCode = req.PurchaseCode.Trim().ToUpperInvariant();
             var exists = await _context.TrxGoodsReceipts
-                .AnyAsync(r => r.GrCode == grCode, cancellationToken);
+                .AnyAsync(r => r.GrCode!.Trim().ToUpper() == grCode, cancellationToken)
+                || await _context.TrxStockIssues.AnyAsync(i => i.IssueType == StockIssueType.ProductionReturn
+                    && i.IssueCode!.Trim().ToUpper() == grCode, cancellationToken);
             if (exists)
             {
                 return Result.Failure<PurchaseDetailDto>($"Mã phiếu nhập '{grCode}' đã tồn tại trong hệ thống.");
@@ -166,6 +194,11 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
         }
         int currentUserId = _currentUserService.UserId.Value;
 
+        // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
+        DateTime receivedDate = VietnamTime.From(req.ReceivedDate);
+        if (VietnamTime.IsFuture(receivedDate) || VietnamTime.Before(receivedDate, purchaseOrder?.OrderDate))
+            return Result.Failure<PurchaseDetailDto>("Thời gian nhập không được trước lúc đặt hàng hoặc sau hiện tại.");
+
         // Đánh dấu phiếu đặt đang được xử lý (đổi phiên bản xmin) để lần nhập hàng khác mở cùng lúc bị chặn
         if (purchaseOrder != null)
         {
@@ -173,8 +206,6 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             purchaseOrder.UpdatedBy = currentUserId;
         }
 
-        // Client gửi ISO UTC (toISOString) → đổi về giờ Việt Nam trước khi lưu
-        DateTime receivedDate = VietnamTime.From(req.ReceivedDate);
         string status = string.Equals(req.Status?.Trim(), "DRAFT", StringComparison.OrdinalIgnoreCase) ? "DRAFT" : "COMPLETED";
 
         // Thực hiện lưu trữ trong Database Transaction đảm bảo tính toàn vẹn tuyệt đối
@@ -199,7 +230,7 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>($"Phiếu đặt hàng nhập {purchaseOrder.PoCode} không ở trạng thái chờ nhập hàng.");
             }
             // Mã tự sinh lấy lại sau khi đã khoá: người trước đã lưu xong nên không cấp trùng mã PN
-            if (string.IsNullOrWhiteSpace(req.PurchaseCode) || req.PurchaseCode.Trim().Equals("Mã phiếu tự động", StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(req.PurchaseCode))
             {
                 grCode = await GoodsReceiptHelper.GenerateNextGoodsReceiptCodeAsync(_context, cancellationToken);
             }
@@ -411,7 +442,7 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
 
             return Result.Success(detail);
         }
-        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException and not DbUpdateException)
         {
             if (transaction != null)
             {

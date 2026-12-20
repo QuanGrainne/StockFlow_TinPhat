@@ -210,6 +210,7 @@ export default function TransfersScreen() {
             />
             <input
               type="text"
+              maxLength={255}
               value={filters.search}
               onChange={(e) => handleUpdateFilters({ search: e.target.value })}
               placeholder="Theo mã phiếu chuyển"

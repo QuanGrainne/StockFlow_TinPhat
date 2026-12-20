@@ -239,6 +239,7 @@ export default function OrdersScreen({}: OrdersScreenProps = {}) {
             <input
               id="invoice-search"
               type="text"
+              maxLength={255}
               value={searchInput}
               onChange={(e) => {
                 setSearchInput(e.target.value);

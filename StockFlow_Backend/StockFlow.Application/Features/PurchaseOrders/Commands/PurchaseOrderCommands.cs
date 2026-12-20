@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -19,6 +20,43 @@ public record FinishPurchaseOrderCommand(int PoId) : IRequest<Result<bool>>;
 public record UpdatePurchaseOrderNotesCommand(int PoId, string? Notes) : IRequest<Result<bool>>;
 /// <summary>Gộp các phiếu chưa nhập hàng, cùng NCC và cùng kho thành 1 phiếu mới; trả về PoId phiếu mới.</summary>
 public record MergePurchaseOrdersCommand(List<int> PoIds) : IRequest<Result<int>>;
+
+public class CreatePurchaseOrderCommandValidator : AbstractValidator<CreatePurchaseOrderCommand>
+{
+    public const int MaxNotesLength = 500;
+    public const int MaxCodeLength = DocumentCode.MaxLength;
+
+    public CreatePurchaseOrderCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {MaxNotesLength} ký tự.");
+
+        RuleFor(x => x.Request.PoCode)
+            .Must(c => string.IsNullOrWhiteSpace(c) || c.Trim().Length <= MaxCodeLength)
+            .WithMessage($"Mã phiếu đặt hàng nhập không được vượt quá {MaxCodeLength} ký tự.");
+    }
+}
+
+public class UpdatePurchaseOrderCommandValidator : AbstractValidator<UpdatePurchaseOrderCommand>
+{
+    public UpdatePurchaseOrderCommandValidator()
+    {
+        RuleFor(x => x.Request.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= CreatePurchaseOrderCommandValidator.MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {CreatePurchaseOrderCommandValidator.MaxNotesLength} ký tự.");
+    }
+}
+
+public class UpdatePurchaseOrderNotesCommandValidator : AbstractValidator<UpdatePurchaseOrderNotesCommand>
+{
+    public UpdatePurchaseOrderNotesCommandValidator()
+    {
+        RuleFor(x => x.Notes)
+            .Must(n => string.IsNullOrEmpty(n) || n.Trim().Length <= CreatePurchaseOrderCommandValidator.MaxNotesLength)
+            .WithMessage($"Ghi chú không được vượt quá {CreatePurchaseOrderCommandValidator.MaxNotesLength} ký tự.");
+    }
+}
 
 public class PurchaseOrderCommandHandler :
     IRequestHandler<CreatePurchaseOrderCommand, Result<int>>,
@@ -103,6 +141,8 @@ public class PurchaseOrderCommandHandler :
         if (refError != null) return Result.Failure<int>(refError);
 
         string code;
+        if (DocumentCode.Validate(req.PoCode, "PDN", "Mã phiếu đặt hàng nhập") is { } codeError)
+            return Result.Failure<int>(codeError);
         if (string.IsNullOrWhiteSpace(req.PoCode))
         {
             code = await PurchaseOrderHelper.NextCodeAsync(_context, ct);
@@ -110,11 +150,13 @@ public class PurchaseOrderCommandHandler :
         else
         {
             code = req.PoCode.Trim().ToUpperInvariant();
-            if (await _context.TrxPurchaseOrders.AnyAsync(p => p.PoCode == code, ct))
+            if (await _context.TrxPurchaseOrders.AnyAsync(p => p.PoCode!.Trim().ToUpper() == code, ct))
                 return Result.Failure<int>($"Mã phiếu đặt hàng nhập '{code}' đã tồn tại.");
         }
 
         var orderDate = VietnamTime.From(req.OrderDate);
+        if (VietnamTime.IsFuture(orderDate))
+            return Result.Failure<int>("Thời gian đặt hàng nhập không được ở tương lai.");
         var expectedError = PurchaseOrderHelper.ValidateExpectedDate(req.ExpectedDate, orderDate);
         if (expectedError != null) return Result.Failure<int>(expectedError);
 
@@ -193,6 +235,8 @@ public class PurchaseOrderCommandHandler :
         if (refError != null) return Result.Failure<int>(refError);
 
         var orderDate = VietnamTime.From(req.OrderDate);
+        if (VietnamTime.IsFuture(orderDate))
+            return Result.Failure<int>("Thời gian đặt hàng nhập không được ở tương lai.");
         var expectedError = PurchaseOrderHelper.ValidateExpectedDate(req.ExpectedDate, orderDate);
         if (expectedError != null) return Result.Failure<int>(expectedError);
 

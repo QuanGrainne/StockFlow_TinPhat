@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -13,6 +14,17 @@ using StockFlow.Application.Features.Purchases.Helpers;
 namespace StockFlow.Application.Features.Purchases.Commands;
 
 public record CancelPurchaseCommand(int Id, CancelPurchaseRequest? Request = null) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
+
+public class CancelPurchaseCommandValidator : AbstractValidator<CancelPurchaseCommand>
+{
+    public CancelPurchaseCommandValidator()
+    {
+        RuleFor(x => x.Request!.Reason)
+            .Must(r => string.IsNullOrEmpty(r) || r.Trim().Length <= CreatePurchaseCommandValidator.MaxNotesLength)
+            .When(x => x.Request != null)
+            .WithMessage($"Lý do hủy không được vượt quá {CreatePurchaseCommandValidator.MaxNotesLength} ký tự.");
+    }
+}
 
 public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseCommand, Result<bool>>
 {
@@ -117,10 +129,33 @@ public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseComman
 
             if (!string.IsNullOrWhiteSpace(command.Request?.Reason))
             {
-                var reason = command.Request.Reason.Trim();
-                receipt.Notes = string.IsNullOrEmpty(receipt.Notes)
-                    ? $"[Lý do hủy]: {reason}"
-                    : $"{receipt.Notes} | [Lý do hủy]: {reason}";
+                const int maxNotesLen = CreatePurchaseCommandValidator.MaxNotesLength;
+                const string separator = " | ";
+                var suffix = $"[Lý do hủy]: {command.Request.Reason.Trim()}";
+                if (suffix.Length > maxNotesLen)
+                {
+                    receipt.Notes = suffix[..maxNotesLen];
+                }
+                else if (string.IsNullOrEmpty(receipt.Notes))
+                {
+                    receipt.Notes = suffix;
+                }
+                else
+                {
+                    var combined = $"{receipt.Notes}{separator}{suffix}";
+                    if (combined.Length <= maxNotesLen)
+                    {
+                        receipt.Notes = combined;
+                    }
+                    else
+                    {
+                        // Giữ nguyên [Lý do hủy]: ... ở cuối và cắt gọn phần ghi chú cũ để không vượt cột varchar(500)
+                        var keepLen = maxNotesLen - separator.Length - suffix.Length;
+                        receipt.Notes = keepLen > 0
+                            ? $"{receipt.Notes[..keepLen]}{separator}{suffix}"
+                            : suffix;
+                    }
+                }
             }
 
             await _context.SaveChangesAsync(cancellationToken);
@@ -129,7 +164,7 @@ public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseComman
 
             return Result.Success(true);
         }
-        catch (Exception ex) when (ex is not DbUpdateConcurrencyException)
+        catch (Exception ex) when (ex is not DbUpdateConcurrencyException and not DbUpdateException)
         {
             return Result.Failure<bool>($"Lỗi khi hủy phiếu nhập: {ex.Message}");
         }

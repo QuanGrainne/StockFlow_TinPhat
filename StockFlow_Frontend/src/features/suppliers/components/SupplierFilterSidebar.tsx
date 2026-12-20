@@ -3,6 +3,7 @@
 // Gồm: Chi nhánh nhập, Thời gian (phát sinh nhập hàng), Trạng thái (chip).
 
 import React from 'react';
+import AmountRange from '@/components/filters/AmountRange';
 import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { SupplierFilterState } from '@/features/suppliers/types';
 import TimeRangeFilter from '@/components/filters/TimeRangeFilter';
@@ -88,7 +89,27 @@ export default function SupplierFilterSidebar({
             onChange={(range) => onChange(range)}
           />
 
-          {/* 3. Trạng thái (chip) */}
+          <label className="block">
+            <span className={labelCls}>Công nợ toàn hệ thống</span>
+            <select
+              className="w-full h-8 px-2 rounded-lg border border-slate-300 bg-white text-xs"
+              value={state.debtStatus}
+              onChange={(e) => onChange({ debtStatus: e.target.value as SupplierFilterState['debtStatus'], minDebt: '', maxDebt: '' })}
+            >
+              <option value="ALL">Tất cả</option>
+              <option value="HAS_DEBT">Còn nợ nhà cung cấp</option>
+              <option value="SETTLED">Đã thanh toán hết</option>
+              <option value="CREDIT">Nhà cung cấp nợ lại</option>
+              <option value="CUSTOM">Tùy chỉnh</option>
+            </select>
+          </label>
+
+          {state.debtStatus === 'CUSTOM' && (
+            <AmountRange label="Công nợ" signed min={state.minDebt ?? ''} max={state.maxDebt ?? ''}
+              onCommit={(minDebt, maxDebt) => onChange({ minDebt, maxDebt })} />
+          )}
+
+          {/* Trạng thái */}
           <div>
             <label className={`${labelCls} flex items-center gap-1`}>
               <span>Trạng thái</span>

@@ -3,6 +3,7 @@
 // Chi tiết Phiếu đặt hàng nhập dạng dòng mở rộng — cùng bố cục với màn Nhập hàng / Nhà cung cấp:
 //   [Thông tin: đối chiếu SL đặt ↔ SL đã nhập] [Lịch sử nhập hàng]
 
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { message } from 'antd';
@@ -107,6 +108,10 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
 
   const handleSave = async () => {
     if (!po) return;
+    if (notes.trim().length > 500) {
+      message.warning('Ghi chú không được vượt quá 500 ký tự.');
+      return;
+    }
     setSaving(true);
     try {
       await purchaseOrderService.updateNotes(po.poId, notes.trim());
@@ -292,15 +297,21 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
             </div>
 
             <div className="grid grid-cols-1 gap-6 md:grid-cols-12">
-              <textarea
-                rows={3}
-                maxLength={500}
-                value={notes}
-                disabled={isCancelled}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Ghi chú..."
-                className="w-full resize-none rounded-[8px] border border-slate-300 p-2.5 text-[13px] focus:outline-none focus:border-[#0070f4] placeholder:text-[#677484] disabled:bg-[#f7f8f9] md:col-span-7"
-              />
+              <div className="md:col-span-7">
+                <LimitedText as="textarea"
+                  rows={3}
+                  maxLength={500}
+                  value={notes}
+                  disabled={isCancelled}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Ghi chú..."
+                  className={`w-full resize-none rounded-[8px] border p-2.5 text-[13px] focus:outline-none placeholder:text-[#677484] disabled:bg-[#f7f8f9] ${
+                    !isCancelled && notes.length >= 500
+                      ? 'border-amber-500 focus:border-amber-500'
+                      : 'border-slate-300 focus:border-[#0070f4]'
+                  }`}
+                />
+              </div>
               <dl className="space-y-2 md:col-span-5">
                 <div className="flex justify-between">
                   <dt className="text-[#677484]">Tổng tiền hàng{amountByReceived ? ' (theo SL đã nhập kho)' : ''}</dt>

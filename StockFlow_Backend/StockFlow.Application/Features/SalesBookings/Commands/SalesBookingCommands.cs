@@ -42,7 +42,7 @@ public class SaveSalesBookingCommandValidator : AbstractValidator<SaveSalesBooki
                 .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
                 .WithMessage("Số lượng đặt vượt quá giới hạn 1.000.000.000.000.");
             i.RuleFor(l => l.OriginalPrice).GreaterThanOrEqualTo(0).WithMessage("Đơn giá không được âm.")
-                .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
+                .LessThanOrEqualTo(MoneyLimits.MaxUnitPrice).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
             i.RuleFor(l => l.DiscountValue).GreaterThanOrEqualTo(0).WithMessage("Giảm giá không được âm.");
         });
         // Tổng tiền lớn: báo rõ giới hạn thay vì lỗi 500 khi vượt cột tiền numeric(18,2)
@@ -172,9 +172,13 @@ public class SalesBookingCommandHandler :
         else if (req.OrderDate.HasValue)
         {
             orderDate = VietnamTime.From(req.OrderDate);
-            if (orderDate > now.AddMinutes(1)) return Fail("Không được đặt hàng với thời gian trong tương lai.");
+            if (VietnamTime.IsFuture(orderDate)) return Fail("Không được đặt hàng với thời gian trong tương lai.");
         }
         DateTime? deliveryDate = req.DeliveryDate.HasValue ? VietnamTime.From(req.DeliveryDate) : null;
+        var deliveryError = VietnamTime.ValidateDelivery(deliveryDate, orderDate, booking?.DeliveryDate, true);
+        if (deliveryError != null) return Fail(deliveryError);
+        if (VietnamTime.Minute(deliveryDate) == VietnamTime.Minute(booking?.DeliveryDate))
+            deliveryDate = booking?.DeliveryDate;
 
         using var tx = await _context.BeginTransactionAsync(ct);
         try
@@ -319,8 +323,12 @@ public class SalesBookingCommandHandler :
         if (booking.WarehouseId.HasValue && !await _currentUser.HasWarehouseAccessAsync(booking.WarehouseId.Value, ct))
             return Result.Failure<bool>("Bạn không có quyền sửa đơn đặt hàng của chi nhánh này.");
 
+        DateTime? delivery = command.DeliveryDate.HasValue ? VietnamTime.From(command.DeliveryDate) : null;
+        var error = VietnamTime.ValidateDelivery(delivery, booking.OrderDate, booking.DeliveryDate, SalesBookingOps.IsOpen(booking.Status));
+        if (error != null) return Result.Failure<bool>(error);
         booking.Notes = string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim();
-        booking.DeliveryDate = command.DeliveryDate.HasValue ? VietnamTime.From(command.DeliveryDate) : null;
+        if (VietnamTime.Minute(delivery) != VietnamTime.Minute(booking.DeliveryDate))
+            booking.DeliveryDate = delivery;
         booking.UpdatedAt = VietnamTime.Now;
         booking.UpdatedBy = _currentUser.UserId.Value;
         await _context.SaveChangesAsync(ct);
@@ -383,7 +391,7 @@ public class SalesBookingCommandHandler :
                 PartnerId = sources[0].PartnerId,
                 WarehouseId = warehouseId,
                 OrderDate = now,
-                DeliveryDate = sources.Where(o => o.DeliveryDate.HasValue).Select(o => o.DeliveryDate).Min(),
+                DeliveryDate = sources.Select(o => o.DeliveryDate).Where(d => !VietnamTime.Before(d, now)).Min(),
                 CreatedBy = userId,
                 SubTotal = subTotal,
                 DiscountType = "AMOUNT",
@@ -393,7 +401,8 @@ public class SalesBookingCommandHandler :
                 PaidAmount = paid,
                 OutstandingAmount = 0,
                 PaymentStatus = paid <= 0 ? "UNPAID" : (paid >= subTotal - discount ? "PAID" : "PARTIAL"),
-                Notes = string.Join(" | ", sources.Select(o => o.Notes).Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } n ? n : null,
+                Notes = string.Join(" | ", sources.Select(o => o.Notes).Where(n => !string.IsNullOrWhiteSpace(n))) is { Length: > 0 } n
+                    ? TextLengthRules.Truncate(n) : null,
             };
             foreach (var i in items) merged.DtlOrderItems.Add(i);
             _context.TrxOrders.Add(merged);

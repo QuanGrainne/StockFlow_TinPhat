@@ -87,6 +87,9 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
             .Include(o => o.DtlProductionOrderItems)
             .FirstOrDefaultAsync(o => o.ProductionOrderId == command.ProductionOrderId, ct);
         if (order == null) return Result.Failure<ProductionOrderDetailDto>(ProductionMessages.OrderNotFound);
+        if (req.ProductionDate is { } date && (date > DateOnly.FromDateTime(VietnamTime.Now)
+            || (order.StartDate is { } start && date < DateOnly.FromDateTime(start))))
+            return Result.Failure<ProductionOrderDetailDto>("Ngày sản xuất phải từ ngày bắt đầu lệnh đến hôm nay.");
         if (!order.CanApproveCompletion())
             return Result.Failure<ProductionOrderDetailDto>(
                 "Chỉ duyệt hoàn thành lệnh đang sản xuất (đã xuất nguyên vật liệu).");

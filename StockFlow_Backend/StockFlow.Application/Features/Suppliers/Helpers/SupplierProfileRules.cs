@@ -115,9 +115,10 @@ public class SupplierProfileRequestValidator : AbstractValidator<SupplierProfile
             .WithMessage($"Số ngày giao hàng từ 0 đến {SupplierProfileRules.MaxDays} ngày.")
             .When(x => x.DefaultLeadTimeDays.HasValue);
 
+        // Cột min_order_value / quoted_price là numeric(18,2) nên dùng mốc 10^12, không dùng mốc tổng tiền 10^24
         RuleFor(x => x.MinOrderValue)
-            .Must(v => MoneyLimits.IsWithin(v!.Value))
-            .WithMessage($"Giá trị đơn tối thiểu từ 0 đến {MoneyLimits.MaxAmountText}.")
+            .InclusiveBetween(0, MoneyLimits.MaxUnitPrice)
+            .WithMessage($"Giá trị đơn tối thiểu từ 0 đến {MoneyLimits.MaxUnitPrice:N0} đ.")
             .When(x => x.MinOrderValue.HasValue);
     }
 }
@@ -133,7 +134,7 @@ public class SupplierProductRequestValidator : AbstractValidator<SupplierProduct
         RuleFor(x => x.QuotedPrice)
             .NotNull().WithMessage("Vui lòng nhập giá chào của mặt hàng.")
             .GreaterThan(0).WithMessage("Giá chào phải lớn hơn 0.")
-            .LessThanOrEqualTo(MoneyLimits.MaxAmount).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
+            .LessThanOrEqualTo(MoneyLimits.MaxUnitPrice).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
 
         RuleFor(x => x.MinOrderQty)
             .InclusiveBetween(0, QuantityLimits.MaxLineQuantity)

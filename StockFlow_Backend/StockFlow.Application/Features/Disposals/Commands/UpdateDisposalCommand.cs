@@ -63,9 +63,8 @@ public class UpdateDisposalCommandHandler : IRequestHandler<UpdateDisposalComman
         using var tx = await _context.BeginTransactionAsync(ct);
         try
         {
-            var code = await DisposalLogic.ResolveCodeAsync(_context, req.DisposalCode ?? disposal.DisposalCode, disposal.DisposalId, ct);
-            if (!code.IsSuccess) return Result.Failure<DisposalDetailDto>(code.Error!);
-            disposal.DisposalCode = code.Value;
+            if (DocumentCode.Changed(req.DisposalCode, disposal.DisposalCode))
+                return Result.Failure<DisposalDetailDto>("Không được đổi mã phiếu đã lập.");
             disposal.Reason = string.IsNullOrWhiteSpace(req.Reason) ? null : req.Reason.Trim();
             disposal.ProcessedBy = processedBy;
             disposal.DisposalDate = date.Value;

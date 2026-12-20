@@ -4,6 +4,11 @@
 // bố cục theo mẫu: Tên, Mã, Điện thoại 1/2, Sinh nhật, Giới tính, Email, Facebook, Địa chỉ, Hạn mức nợ, Ghi chú.
 // Dùng chung cho màn Khách hàng và nút thêm nhanh khách ở POS.
 
+import MasterCodeInput from '@/components/MasterCodeInput';
+import { masterCodeError } from '@/utils/masterCode';
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { vnToday } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useRef, useState } from 'react';
 // Dùng chung quy tắc số điện thoại với màn Nhà cung cấp, thay cho regex viết lại tại chỗ
 import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
@@ -12,6 +17,7 @@ import { ChevronDown, ChevronUp, UserRound, X } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { customerService } from '../services/customerService';
 import { CreateCustomerPayload, Customer, CustomerGender } from '../types';
+import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
 
 interface CustomerFormModalProps {
   open: boolean;
@@ -47,7 +53,7 @@ function CustomerFormBody({
   const [code, setCode] = useState(customer?.code ?? '');
   const [phone, setPhone] = useState(customer?.phone ?? '');
   const [phone2, setPhone2] = useState(customer?.phone2 ?? '');
-  const [birthDate, setBirthDate] = useState(customer?.birthDate ?? '');
+  const [birthDate, setBirthDate] = useState(customer?.birthDate?.slice(0, 10) ?? '');
   const [gender, setGender] = useState<CustomerGender | ''>(customer?.gender ?? '');
   const [email, setEmail] = useState(customer?.email ?? '');
   const [facebook, setFacebook] = useState(customer?.facebook ?? '');
@@ -88,6 +94,9 @@ function CustomerFormBody({
 
   const handleSubmit = async () => {
     if (saving) return;
+    const codeError = !isEditing && masterCodeError(code, 'customer');
+    if (codeError) return setError(codeError);
+    if (birthDate && birthDate > vnToday()) return setError('Ngày sinh không được sau hôm nay.');
     // Kiểm tra giống CreateCustomerCommandValidator để báo lỗi ngay trên form (không chờ máy chủ trả "Dữ liệu không hợp lệ")
     if (!name.trim()) return setError('Tên khách hàng không được để trống.');
     if (name.trim().length < 2) return setError('Tên khách hàng phải có từ 2 ký tự trở lên.');
@@ -180,9 +189,9 @@ function CustomerFormBody({
               </div>
               <div>
                 <label className={labelCls}>Mã khách hàng</label>
-                <input
+                <MasterCodeInput kind="customer"
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={setCode}
                   disabled={isEditing}
                   placeholder="Tự động"
                   className={`${inputCls} disabled:bg-[#f7f8f9] disabled:text-[#677484] disabled:cursor-not-allowed`}
@@ -219,7 +228,7 @@ function CustomerFormBody({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Sinh nhật</label>
-                  <input type="date" value={birthDate ?? ''} onChange={(e) => setBirthDate(e.target.value)} className={inputCls} />
+                  <BusinessTimeInput label="Ngày sinh" mode="date" value={birthDate ?? ''} onChange={(e) => setBirthDate(e.target.value)} className={inputCls} />
                 </div>
                 <div>
                   <label className={labelCls}>Giới tính</label>
@@ -266,7 +275,7 @@ function CustomerFormBody({
             {addressOpen && (
               <div className="px-4 pb-4">
                 <label className={labelCls}>Địa chỉ</label>
-                <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Nhập địa chỉ" className={inputCls} />
+                <LimitedText as="input" value={address} maxLength={SHORT_TEXT_MAX_LENGTH} onChange={(e) => setAddress(e.target.value)} placeholder="Nhập địa chỉ" className={inputCls} />
               </div>
             )}
           </div>
@@ -299,7 +308,7 @@ function CustomerFormBody({
                 </div>
                 <div>
                   <label className={labelCls}>Ghi chú</label>
-                  <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ghi chú về khách hàng" className={inputCls} />
+                  <LimitedText as="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Ghi chú về khách hàng" className={inputCls} />
                 </div>
               </div>
             )}

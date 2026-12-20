@@ -79,6 +79,7 @@ export function ProductionFilterSidebar({
             <>
               <div>
                 <div className={sectionTitle}>Trạng thái</div>
+                {state.statuses.length === 0 && <p role="status" className="text-xs text-red-600">Vui lòng chọn ít nhất một trạng thái.</p>}
                 <div className="space-y-2">
                   {statusOptions.map((opt) => (
                     <label key={opt.value} className="flex items-center gap-2 text-xs hover:text-[#0070f4] cursor-pointer">

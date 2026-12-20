@@ -18,6 +18,13 @@ public static class ProductNumericLimits
         decimal? reorderPoint,
         decimal? weight)
     {
+        if (costPrice < 0 || standardPrice < 0) return "Giá vốn và giá bán không được âm.";
+        if (initialStock < 0 || minSafeStock < 0 || maxSafeStock < 0 || reorderPoint < 0)
+            return "Tồn kho và định mức tồn không được âm.";
+        if ((minSafeStock ?? reorderPoint) > maxSafeStock)
+            return "Định mức tồn cao nhất phải lớn hơn hoặc bằng định mức thấp nhất.";
+        if (weight is decimal grams && (grams < 0 || decimal.Round(grams, 5) != grams))
+            return "Trọng lượng phải không âm và có tối đa 5 chữ số thập phân khi quy về gram.";
         if (costPrice is > MoneyValidationConstants.MaxUnitPrice)
             return $"Giá vốn không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} VNĐ.";
         if (standardPrice is > MoneyValidationConstants.MaxUnitPrice)

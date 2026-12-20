@@ -77,6 +77,10 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
         // (giá / mặt hàng đã kiểm lúc lưu phiếu tạm nên không kiểm lại)
         if (receipt.PurchaseOrderId.HasValue)
         {
+            var orderedAt = await _context.TrxPurchaseOrders.Where(o => o.PoId == receipt.PurchaseOrderId.Value)
+                .Select(o => o.OrderDate).FirstOrDefaultAsync(cancellationToken);
+            if (VietnamTime.Before(VietnamTime.Now, orderedAt))
+                return Result.Failure<PurchaseDetailDto>("Thời gian nhập không được trước lúc đặt hàng.");
             var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
                 _context, receipt.PurchaseOrderId.Value, receipt.ExternalPoNumber,
                 receipt.DtlGoodsReceiptItems.Select(i => new ReceiptLineCheck(i.ProductId, PurchaseStockOps.Quantity(i), i.DefectiveQty ?? 0)).ToList(),

@@ -15,6 +15,12 @@ public class ProductsController : ControllerBase
 {
     private readonly IMediator _mediator;
 
+    private async Task<bool> CanWriteStockAsync()
+    {
+        var authorization = HttpContext.RequestServices.GetRequiredService<IAuthorizationService>();
+        return (await authorization.AuthorizeAsync(User, null, new PermissionRequirement("STOCK_UPDATE"))).Succeeded;
+    }
+
     public ProductsController(IMediator mediator)
     {
         _mediator = mediator;
@@ -27,6 +33,7 @@ public class ProductsController : ControllerBase
     [ProducesResponseType(typeof(List<ProductDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [RequirePermission("GOODS_READ")]
+    [ValidateListFilters("ACTIVE", "INACTIVE", "LOCKED")]
     public async Task<IActionResult> GetProducts(
         [FromQuery] string? search,
         [FromQuery] string? type,
@@ -93,6 +100,8 @@ public class ProductsController : ControllerBase
     [RequireFeature("feat-goods", "feat-purchase", "feat-purchase-orders")]
     public async Task<IActionResult> CreateProduct([FromBody] CreateProductRequest request)
     {
+        if ((request.WarehouseStocks?.Count > 0 || request.InitialStock.HasValue) && !await CanWriteStockAsync())
+            return Forbid();
         var result = await _mediator.Send(new CreateProductCommand(request));
         if (!result.IsSuccess)
         {
@@ -133,6 +142,8 @@ public class ProductsController : ControllerBase
     [RequireFeature("feat-goods")]
     public async Task<IActionResult> UpdateProduct(int id, [FromBody] UpdateProductRequest request)
     {
+        if ((request.WarehouseStocks?.Count > 0 || request.InitialStock.HasValue) && !await CanWriteStockAsync())
+            return Forbid();
         var result = await _mediator.Send(new UpdateProductCommand(id, request));
         if (!result.IsSuccess)
         {

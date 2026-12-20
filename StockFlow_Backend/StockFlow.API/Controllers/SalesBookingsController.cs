@@ -25,6 +25,7 @@ public class SalesBookingsController : ControllerBase
     [HttpGet]
     [RequirePermission("SALES_READ")]
     [RequireFeature("feat-sales-booking", "feat-pos")]
+    [ValidateListFilters("DRAFT", "FINISHED", "CANCELLED", MultipleStatuses = true)]
     public async Task<IActionResult> GetBookings(
         [FromQuery] string? warehouseIds,
         [FromQuery] string? status,

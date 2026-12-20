@@ -8,13 +8,16 @@
 // Giữ luật của nhập thành phẩm: BR-35 vượt kế hoạch hỏi [Có]/[Không], BR-36 chỉ SL đạt vào tồn,
 // BR-37 cần nhiều NVL hơn số đã xuất → bắt buộc ghi chú (phiếu gắn cờ xem xét).
 
+import BusinessTimeInput from '@/components/BusinessTimeInput';
+import { vnToday } from '@/utils/businessTime';
+import LimitedText from '@/components/LimitedText';
 import React, { useMemo, useState } from 'react';
 import { message } from 'antd';
 import { AlertTriangle } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { productionService } from '../services/productionService';
 import type { ProductionOrderDetail } from '../types';
-import { errorText, fmtQty, guardQtyInput, parseQty, producedSoFar, producibleFromIssued, todayIso } from '../utils/productionFormat';
+import { errorText, fmtQty, guardQtyInput, parseQty, producedSoFar, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
@@ -50,7 +53,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const { activeWarehouse, warehouses } = useActiveWarehouse();
   const [warehouseId, setWarehouseId] = useState<number>(activeWarehouse.warehouseId);
   const [lotNumber, setLotNumber] = useState(s.code);
-  const [productionDate, setProductionDate] = useState(todayIso());
+  const [productionDate, setProductionDate] = useState(vnToday);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   // Hỏi xác nhận trước khi duyệt (sinh phiếu nhập thành phẩm, cộng tồn kho)
@@ -120,6 +123,10 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   }
 
   function validate(): boolean {
+    if (productionDate && (productionDate > vnToday() || (s.createdDate && productionDate < s.createdDate.slice(0, 10)))) {
+      message.error('Ngày sản xuất phải từ ngày bắt đầu lệnh đến hôm nay.');
+      return false;
+    }
     const badIdx = parsed.findIndex((p) => p.acceptedBad || p.defectBad);
     if (badIdx >= 0) {
       message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải ≥ 0 và tối đa 2 chữ số thập phân.`);
@@ -309,7 +316,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         <tr className="bg-slate-50/60">
                           <td />
                           <td colSpan={6} className="py-1 px-3">
-                            <input
+                            <LimitedText as="input"
                               list="stockflow-approve-defect-reasons"
                               value={l.defectReason}
                               onChange={(e) => updateLine(i, { defectReason: e.target.value })}
@@ -360,7 +367,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
               {finishOrder && (
                 <div>
                   <label className={labelCls}>Lý do kết thúc lệnh *</label>
-                  <textarea
+                  <LimitedText as="textarea"
                     value={finishReason}
                     onChange={(e) => setFinishReason(e.target.value)}
                     maxLength={300}
@@ -402,14 +409,14 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             </div>
             <div>
               <label className={labelCls}>Ngày sản xuất</label>
-              <input type="date" value={productionDate} onChange={(e) => setProductionDate(e.target.value)} className={inputCls} />
+              <BusinessTimeInput label="Ngày sản xuất" mode="date" earliest={s.createdDate} value={productionDate} onChange={(e) => setProductionDate(e.target.value)} className={inputCls} />
             </div>
             <div className="md:col-span-2">
               <label className={labelCls}>Ghi chú phiếu nhập</label>
-              <textarea
+              <LimitedText as="textarea"
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
-                maxLength={500}
+                maxLength={400}
                 rows={2}
                 placeholder="Đóng gói, kiểm tra ngoại quan..."
                 className="w-full px-2.5 py-1.5 text-[13px] border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4]"
@@ -485,7 +492,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             </span>
           </div>
           <label className={labelCls}>Ghi chú *</label>
-          <textarea
+          <LimitedText as="textarea"
             value={reviewNote}
             onChange={(e) => setReviewNote(e.target.value)}
             maxLength={500}

@@ -1,7 +1,9 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Suppliers.Queries;
 
 namespace StockFlow.Application.Features.Suppliers.Commands;
@@ -11,6 +13,17 @@ namespace StockFlow.Application.Features.Suppliers.Commands;
 /// Chênh lệch của phiếu = chênh lệch cũ + (giá trị mới − giá trị cũ); nợ cần trả hiện tại đổi đúng phần đó.
 /// </summary>
 public record UpdateSupplierDebtAdjustmentCommand(int PartnerId, string Code, AdjustSupplierDebtRequest Request) : IRequest<Result<bool>>, IRetryOnConcurrencyConflict;
+
+public class UpdateSupplierDebtAdjustmentCommandValidator : AbstractValidator<UpdateSupplierDebtAdjustmentCommand>
+{
+    public UpdateSupplierDebtAdjustmentCommandValidator()
+    {
+        // Cùng giới hạn với lúc tạo phiếu (AdjustSupplierDebtCommand); nợ sau điều chỉnh được phép âm
+        RuleFor(x => x.Request.NewDebt)
+            .InclusiveBetween(-1_000_000_000_000m, 1_000_000_000_000m).WithMessage("Giá trị nợ điều chỉnh không hợp lệ.");
+        RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.Note, "Mô tả");
+    }
+}
 
 public class UpdateSupplierDebtAdjustmentCommandHandler : IRequestHandler<UpdateSupplierDebtAdjustmentCommand, Result<bool>>
 {
@@ -40,7 +53,7 @@ public class UpdateSupplierDebtAdjustmentCommandHandler : IRequestHandler<Update
 
         var now = VietnamTime.Now;
         var date = req.AdjustDate.HasValue ? VietnamTime.From(req.AdjustDate) : tx.TransactionDate ?? now;
-        if (date > now.AddMinutes(1)) return Result.Failure<bool>("Không được điều chỉnh công nợ với thời gian trong tương lai.");
+        if (VietnamTime.IsFuture(date)) return Result.Failure<bool>("Không được điều chỉnh công nợ với thời gian trong tương lai.");
 
         // Giá trị cũ (nợ ngay sau phiếu) lấy từ sổ công nợ trên server, không tin số từ trình duyệt
         var oldAfter = await SupplierDebtAdjustmentLedger.DebtAfterAsync(_sender, command.PartnerId, tx.TxCode!, ct);

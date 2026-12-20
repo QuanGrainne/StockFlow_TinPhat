@@ -28,6 +28,7 @@ public class ProductionBomsController : ControllerBase
     [ProducesResponseType(typeof(List<BomSummaryDto>), StatusCodes.Status200OK)]
     [RequirePermission("BOM_READ")]
     [RequireFeature("feat-bom", "feat-prod-plan")]
+    [ValidateListFilters]
     public async Task<IActionResult> GetBoms([FromQuery] bool? isActive, [FromQuery] string? search, [FromQuery] int? productId)
     {
         var result = await _mediator.Send(new GetBomsQuery(isActive, search, productId));

@@ -78,6 +78,9 @@ public class CreateFinishedGoodsReceiptCommandHandler
             .Include(o => o.DtlProductionOrderItems)
             .FirstOrDefaultAsync(o => o.ProductionOrderId == req.ProductionOrderId, ct);
         if (order == null) return Result.Failure<FinishedGoodsReceiptDto>(ProductionMessages.OrderNotFound);
+        if (req.ProductionDate is { } date && (date > DateOnly.FromDateTime(VietnamTime.Now)
+            || (order.StartDate is { } start && date < DateOnly.FromDateTime(start))))
+            return Result.Failure<FinishedGoodsReceiptDto>("Ngày sản xuất phải từ ngày bắt đầu lệnh đến hôm nay.");
         if (!order.CanReceiveFinishedGoods())
             return Result.Failure<FinishedGoodsReceiptDto>(
                 "Chỉ nhập thành phẩm cho lệnh đang sản xuất (đã xuất nguyên vật liệu, chưa hoàn thành).");

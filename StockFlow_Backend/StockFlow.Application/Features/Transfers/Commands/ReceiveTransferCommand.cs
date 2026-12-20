@@ -105,6 +105,8 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
         }
 
         var receivedDate = TransferHelper.GetVietnamTime(command.Request.ReceivedDate);
+        if (VietnamTime.IsFuture(receivedDate))
+            return Result.Failure<TransferDetailDto>("Thời gian nhận hàng không được ở tương lai.");
 
         // Kiểm tra logic thời gian nhận hàng > thời gian chuyển hàng
         if (transfer.TransferDate.HasValue && receivedDate <= transfer.TransferDate.Value)
