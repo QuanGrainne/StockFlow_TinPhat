@@ -47,6 +47,7 @@ public class CreditRequestsController : ControllerBase
     [HttpGet]
     [RequirePermission("SALES_APPROVE")]
     [RequireFeature("feat-credit-approvals")]
+    [ValidateListFilters("PENDING", "APPROVED", "REJECTED")]
     public async Task<IActionResult> GetAll([FromQuery] string? status, [FromQuery] string? search)
     {
         var result = await _mediator.Send(new GetCreditRequestsQuery(status, search));

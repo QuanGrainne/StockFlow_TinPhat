@@ -1,6 +1,7 @@
 // src/features/transfers/components/TransferFilterSidebar.tsx
 // Sidebar bộ lọc cho Màn hình 1 (Danh sách chuyển hàng)
 
+import RangeCalendarDays from '@/components/filters/RangeCalendarDays';
 import { clampPopoverLeft, DATE_POPOVER_WIDTH, PRESET_POPOVER_WIDTH } from '@/lib/ui/popover';
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
@@ -251,18 +252,10 @@ export const TransferFilterSidebar: React.FC<Props> = ({
     setShowCustomPopover(false);
   };
 
-  // Open Custom Popover - Chuyển sang xanh ngay lập tức
   const handleOpenCustom = () => {
     const f = filters.dateFrom ? parseISODate(filters.dateFrom) : new Date();
     const t = filters.dateTo ? parseISODate(filters.dateTo) : new Date();
-
-    // Kích hoạt ngay trạng thái custom để radio chuyển xanh luôn kèm khoảng ngày
-    onChange({
-      timeRange: 'custom',
-      dateFrom: toISODate(f),
-      dateTo: toISODate(t),
-    });
-
+    // Chỉ áp dụng bộ lọc khi người dùng xác nhận.
     setTempFrom(f);
     setTempTo(t);
     setLeftMonth(new Date(f.getFullYear(), f.getMonth(), 1));
@@ -301,20 +294,10 @@ export const TransferFilterSidebar: React.FC<Props> = ({
   };
 
   const handleApplyCustom = () => {
-    let f = tempFrom;
-    let t = tempTo;
-    if (f > t) {
-      const tmp = f;
-      f = t;
-      t = tmp;
-    }
-    const fromISO = toISODate(f);
-    const toISO = toISODate(t);
-    onChange({
-      timeRange: 'custom',
-      dateFrom: fromISO,
-      dateTo: toISO,
-    });
+    const from = toISODate(tempFrom);
+    const to = toISODate(tempTo);
+    if (from > to) return;
+    onChange({ timeRange: 'custom', dateFrom: from, dateTo: to });
     setShowCustomPopover(false);
   };
 
@@ -327,102 +310,10 @@ export const TransferFilterSidebar: React.FC<Props> = ({
   };
 
   // Render lưới ngày độc lập cho từng bên lịch
-  const renderCalendarDays = (monthDate: Date, isLeftCalendar: boolean) => {
-    const year = monthDate.getFullYear();
-    const month = monthDate.getMonth();
-
-    const firstDay = new Date(year, month, 1);
-    const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const daysInPrevMonth = new Date(year, month, 0).getDate();
-
-    // Thứ 2 (T2) là ngày đầu tuần trong tuần làm việc (0..6)
-    const startDayIndex = (firstDay.getDay() + 6) % 7;
-
-    interface DayItem {
-      date: Date;
-      dayNum: number;
-      isCurrentMonth: boolean;
-      iso: string;
-    }
-
-    const days: DayItem[] = [];
-
-    // Ngày tháng trước
-    for (let i = startDayIndex - 1; i >= 0; i--) {
-      const d = daysInPrevMonth - i;
-      const date = new Date(year, month - 1, d);
-      days.push({
-        date,
-        dayNum: d,
-        isCurrentMonth: false,
-        iso: toISODate(date),
-      });
-    }
-
-    // Ngày trong tháng này
-    for (let d = 1; d <= daysInMonth; d++) {
-      const date = new Date(year, month, d);
-      days.push({
-        date,
-        dayNum: d,
-        isCurrentMonth: true,
-        iso: toISODate(date),
-      });
-    }
-
-    // Ngày tháng tiếp theo để lấp đầy lịch
-    let nextDay = 1;
-    while (days.length % 7 !== 0 || days.length < 35) {
-      const date = new Date(year, month + 1, nextDay);
-      days.push({
-        date,
-        dayNum: nextDay,
-        isCurrentMonth: false,
-        iso: toISODate(date),
-      });
-      nextDay++;
-    }
-
-    const fromISO = toISODate(tempFrom);
-    const toISO = toISODate(tempTo);
-
-    return (
-      <div className="grid grid-cols-7 gap-y-1 text-center text-xs">
-        {days.map((item, idx) => {
-          // Hoàn toàn độc lập: Bên trái chỉ hiển thị chọn của Từ ngày, bên phải chỉ hiển thị chọn của Đến ngày
-          const isSelected = isLeftCalendar
-            ? item.iso === fromISO
-            : item.iso === toISO;
-
-          return (
-            <div
-              key={idx}
-              onClick={() => {
-                if (isLeftCalendar) {
-                  setTempFrom(item.date);
-                } else {
-                  setTempTo(item.date);
-                }
-              }}
-              className="h-8 flex items-center justify-center cursor-pointer transition relative"
-            >
-              <span
-                className={`w-7 h-7 flex items-center justify-center rounded-full text-xs transition ${
-                  isSelected
-                    ? 'bg-[#0070f4] text-white font-bold shadow-xs'
-                    : item.isCurrentMonth
-                    ? 'text-[#15171a] hover:bg-[#f7f8f9] font-medium'
-                    : 'text-slate-300 hover:bg-[#f7f8f9]'
-                }`}
-              >
-                {item.dayNum}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    );
-  };
+  const renderCalendarDays = (month: Date, start: boolean) => (
+    <RangeCalendarDays month={month} start={start} from={tempFrom} to={tempTo}
+      onSelect={start ? setTempFrom : setTempTo} />
+  );
 
   return (
     <aside
@@ -464,7 +355,7 @@ export const TransferFilterSidebar: React.FC<Props> = ({
             >
               <option value="ALL">Tất cả chi nhánh</option>
               {availableWarehouses.map((wh) => (
-                <option key={wh.id || wh.code} value={wh.warehouseId || wh.code}>
+                <option key={wh.id || wh.code} disabled={String(filters.destWarehouseId) === String(wh.warehouseId || wh.code)} value={wh.warehouseId || wh.code}>
                   {wh.name} ({wh.code})
                 </option>
               ))}
@@ -494,7 +385,7 @@ export const TransferFilterSidebar: React.FC<Props> = ({
             >
               <option value="ALL">Tất cả chi nhánh</option>
               {availableWarehouses.map((wh) => (
-                <option key={wh.id || wh.code} value={wh.warehouseId || wh.code}>
+                <option key={wh.id || wh.code} disabled={String(filters.sourceWarehouseId) === String(wh.warehouseId || wh.code)} value={wh.warehouseId || wh.code}>
                   {wh.name} ({wh.code})
                 </option>
               ))}
@@ -945,6 +836,7 @@ export const TransferFilterSidebar: React.FC<Props> = ({
                 </button>
                 <button
                   type="button"
+                  disabled={toISODate(tempFrom) > toISODate(tempTo)}
                   onClick={handleApplyCustom}
                   className="px-4 py-1.5 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
                 >

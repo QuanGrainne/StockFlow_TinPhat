@@ -34,6 +34,7 @@ public class PurchasesController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [RequirePermission("PURCHASE_READ")]
     [RequireFeature("feat-purchase")]
+    [ValidateListFilters("DRAFT", "COMPLETED", "CANCELLED")]
     public async Task<IActionResult> GetPurchases(
         [FromQuery] int? warehouseId,
         [FromQuery] string? warehouseIds,

@@ -31,15 +31,18 @@ public class SuppliersController : ControllerBase
     [ProducesResponseType(typeof(List<SupplierDto>), StatusCodes.Status200OK)]
     [RequirePermission("PARTNER_READ")]
     [RequireFeature("feat-suppliers", "feat-purchase", "feat-purchase-orders", "feat-purchase-returns")]
+    [ValidateListFilters("ACTIVE", "INACTIVE")]
     public async Task<IActionResult> GetSuppliers(
         [FromQuery] string? search,
         [FromQuery] string? debtStatus,
         [FromQuery] string? status,
         [FromQuery] int? warehouseId,
         [FromQuery] DateTime? fromDate,
-        [FromQuery] DateTime? toDate)
+        [FromQuery] DateTime? toDate,
+        [FromQuery] decimal? minDebt = null,
+        [FromQuery] decimal? maxDebt = null)
     {
-        var result = await _mediator.Send(new GetSuppliersQuery(search, debtStatus, status, warehouseId, fromDate, toDate));
+        var result = await _mediator.Send(new GetSuppliersQuery(search, debtStatus, status, warehouseId, fromDate, toDate, minDebt, maxDebt));
         if (!result.IsSuccess)
         {
             return BadRequest(new { message = result.Error });

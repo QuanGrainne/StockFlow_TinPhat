@@ -91,29 +91,34 @@ export function useSuppliers(initial?: SupplierInitialLink) {
   }, []);
 
   // 2. Tải danh sách nhà cung cấp từ API
+  const supplierRequest = useRef(0);
   const loadSuppliers = async () => {
+    const request = ++supplierRequest.current;
     setLoading(true);
     try {
       const data = await supplierService.getSuppliers({
-        search: filterState.search,
-        debtStatus: filterState.debtStatus,
+        debtStatus: filterState.debtStatus === 'CUSTOM' ? 'ALL' : filterState.debtStatus,
+        minDebt: filterState.minDebt,
+        maxDebt: filterState.maxDebt,
         status: filterState.status,
         warehouseId: filterState.warehouseId,
         fromDate: filterState.dateFrom,
         toDate: filterState.dateTo,
       });
       // Nhà cung cấp mới tạo (ID lớn nhất) luôn nằm trên đầu danh sách
+      if (request !== supplierRequest.current) return;
       setSuppliers([...data].sort((a, b) => b.partnerId - a.partnerId));
     } catch (e: any) {
+      if (request !== supplierRequest.current) return;
       message.error(e?.message || 'Không thể tải danh sách nhà cung cấp từ máy chủ.');
     } finally {
-      setLoading(false);
+      if (request === supplierRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadSuppliers();
-  }, [filterState.debtStatus, filterState.status, filterState.warehouseId, filterState.dateFrom, filterState.dateTo]);
+  }, [filterState.debtStatus, filterState.minDebt, filterState.maxDebt, filterState.status, filterState.warehouseId, filterState.dateFrom, filterState.dateTo]);
 
   // 3. Lọc dữ liệu client-side (địa chỉ/tỉnh thành & từ khóa tìm kiếm)
   const filteredSuppliers = useMemo(() => {

@@ -40,6 +40,7 @@ export default function SupplierToolbar({
           />
           <input
             type="text"
+            maxLength={255}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
             placeholder="Theo mã, tên, điện thoại, email"
