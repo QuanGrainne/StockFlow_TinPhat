@@ -248,7 +248,16 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   // Nhập hàng theo phiếu đặt hàng nhập: ?po=<id> → nạp phần chưa nhập của phiếu đặt
   const fromPoId = isOrder || sourcePurchaseId ? null : searchParams.get('po');
 
-  const { activeWarehouse, setActiveWarehouse, warehouses: allWarehouses } = useActiveWarehouse();
+  const { activeWarehouse: workingWarehouse, setActiveWarehouse, warehouses: allWarehouses } = useActiveWarehouse();
+  // Kho nhận từ MRP chỉ áp dụng cho phiếu mới này, không đổi kho làm việc của người dùng.
+  const fromMrp = isOrder && !sourcePurchaseId && (searchParams.has('mrpWarehouseId') || searchParams.has('mrpRunId'));
+  const mrpWarehouse = fromMrp ? searchParams.get('mrpWarehouseId') : null;
+  const mrpRunId = fromMrp ? Number(searchParams.get('mrpRunId')) : undefined;
+  const destination = mrpRunId && Number.isSafeInteger(mrpRunId) && mrpRunId > 0
+    ? allWarehouses.find((w) => String(w.warehouseId) === mrpWarehouse)
+    : undefined;
+  const activeWarehouse = !fromMrp ? workingWarehouse : destination;
+  const prefillWarehouseId = activeWarehouse?.warehouseId;
 
   // ─── Current User Info & Profile (Giống chuẩn Chuyển hàng) ───────────────────
   const [userDisplay, setUserDisplay] = useState('Quản trị viên Hệ thống');
@@ -719,8 +728,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
   // ─── Nạp sẵn hàng đã tick ở danh mục hàng hóa (?products=) ─────────────────────
   const loadedPrefillRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!prefillProductIds) return;
-    const key = `${prefillProductIds}@${activeWarehouse.warehouseId}`;
+    if (!prefillProductIds || !prefillWarehouseId) return;
+    const key = `${prefillProductIds}@${prefillWarehouseId}`;
     if (loadedPrefillRef.current === key) return;
     loadedPrefillRef.current = key;
     const qtyById = new Map<number, number>();
@@ -737,7 +746,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     if (ids.length === 0) return;
     async function loadPrefill() {
       try {
-        const prods = await productService.getProducts({ warehouseId: activeWarehouse.warehouseId });
+        const prods = await productService.getProducts({ warehouseId: prefillWarehouseId });
         const byId = new Map(prods.map((p) => [p.productId, p]));
         // Giữ thứ tự như lúc chọn; bỏ qua hàng không còn tồn tại / ngừng kinh doanh
         const picked = ids
@@ -759,7 +768,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       }
     }
     loadPrefill();
-  }, [prefillProductIds, activeWarehouse.warehouseId]);
+  }, [prefillProductIds, prefillWarehouseId]);
 
 
   // ─── Handle Global F3 Shortcut to focus product search ──────────────────────
@@ -1231,6 +1240,10 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
 
   // ─── Lưu phiếu đặt hàng nhập (mode order) ────────────────────────────────────
   const executeSaveOrder = async (targetStatus: 'DRAFT' | 'ORDERED') => {
+    if (fromMrp && !destination) {
+      showToast('Kho nhận từ MRP không còn khả dụng. Vui lòng quay lại MRP và chọn lại kho.', 'error');
+      return;
+    }
     if (items.length === 0) {
       showToast('Vui lòng chọn ít nhất 1 mặt hàng vào phiếu đặt', 'warning');
       searchInputRef.current?.focus();
@@ -1293,6 +1306,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         await purchaseOrderService.createPurchaseOrder({
           ...payload,
           warehouseId: activeWarehouse?.warehouseId,
+          mrpRunId,
           poCode: code.toUpperCase() || undefined,
         });
         showToast(targetStatus === 'ORDERED' ? 'Đã đặt hàng nhập' : 'Đã lưu tạm phiếu đặt hàng nhập');
@@ -1579,6 +1593,11 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         </div>
       )}
 
+      {fromMrp && !destination && (
+        <div role="alert" className="bg-amber-50 px-4 py-2 text-sm text-amber-900">
+          Chưa xác minh được kho nhận từ MRP. Nếu kho đã ngừng hoạt động hoặc bạn không còn quyền, hãy quay lại MRP để chọn kho khác.
+        </div>
+      )}
       {/* ─── 1. Header Toolbar Bar (Theo đúng chuẩn chuyển hàng) ─── */}
       <header className="h-12 bg-white/85 backdrop-blur-[2px] border-b border-slate-200 px-4 flex items-center justify-between gap-3 shrink-0 relative z-30">
         {/* Left: Back Arrow + Nhập hàng title */}
@@ -1707,16 +1726,17 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           <div className="relative">
             <button
               type="button"
+              disabled={fromMrp}
               onClick={() => setBranchDropdownOpen(!branchDropdownOpen)}
               className="h-8 px-3 rounded-[8px] border border-slate-300 bg-white hover:bg-[#f7f8f9] hover:border-[#0070f4] text-xs text-[#15171a] flex items-center gap-2 transition cursor-pointer shadow-2xs"
-              title="Click để chọn chi nhánh kho làm việc"
+              title={fromMrp ? 'Kho nhận đã chọn tại MRP' : 'Click để chọn chi nhánh kho làm việc'}
             >
               <div className="w-5 h-5 rounded-[4px] bg-[#eff6ff] text-[#0070f4] flex items-center justify-center shrink-0">
                 <Warehouse size={12} />
               </div>
               <div className="text-left max-w-[130px] sm:max-w-[160px] truncate">
                 <div className="text-[10px] text-[#677484] font-bold uppercase tracking-wider leading-none">
-                  KHO LÀM VIỆC
+                  {fromMrp ? 'KHO NHẬN TỪ MRP' : 'KHO LÀM VIỆC'}
                 </div>
                 <div className="font-bold text-[#15171a] truncate leading-tight">
                   {activeWarehouse?.name || 'Chưa chọn kho'}
@@ -1730,7 +1750,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               />
             </button>
 
-            {branchDropdownOpen && (
+            {!fromMrp && branchDropdownOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setBranchDropdownOpen(false)} />
                 <div className="absolute right-0 top-10 w-64 bg-white text-[#15171a] rounded-[8px] shadow-[rgba(169,180,203,0.32)_0px_8px_20px_0px] border border-slate-200 p-2 z-50 animate-in fade-in zoom-in-95">

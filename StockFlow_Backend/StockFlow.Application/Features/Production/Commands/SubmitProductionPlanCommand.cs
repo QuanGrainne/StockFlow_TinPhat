@@ -48,7 +48,7 @@ public class SubmitProductionPlanCommandHandler : IRequestHandler<SubmitProducti
         // V-08 / Q-V2 / BR-PP-09: có dòng, thành phẩm còn hoạt động, đúng loại, có BOM đang áp dụng
         // (thành phẩm / BOM có thể đã đổi sau khi lưu nháp)
         var readyError = await ProductionPlanRules.ValidateReadyForApprovalAsync(
-            _context, plan.DtlProductionPlanItems.Select(i => i.ProductId).ToList(), ct);
+            _context, plan, ct);
         if (readyError != null) return Result.Failure<ProductionPlanDetailDto>(readyError);
 
         // Q-V1: nháp lập cho tương lai có thể đã thành quá khứ khi chờ gửi duyệt

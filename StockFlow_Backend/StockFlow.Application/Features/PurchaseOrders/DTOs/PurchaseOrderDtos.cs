@@ -16,7 +16,8 @@ public record CreatePurchaseOrderRequest(
     DateOnly? ExpectedDate = null,
     // Tiền trả trước cho NCC lúc đặt hàng (chỉ khi Đặt hàng, không áp cho phiếu tạm)
     decimal PaidAmount = 0,
-    string? PaymentMethod = null
+    string? PaymentMethod = null,
+    int? MrpRunId = null
 );
 
 public record UpdatePurchaseOrderRequest(

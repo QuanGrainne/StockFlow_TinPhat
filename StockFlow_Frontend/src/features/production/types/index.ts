@@ -112,6 +112,7 @@ export interface ProductionMaterial {
   materialName: string;
   unitName: string;
   normPerUnit: number;
+  normPerUnitText?: string;
   wastageRate: number;
   requiredQty: number;
   issuedQty: number;
@@ -242,7 +243,7 @@ export interface SaveProductionOrderPayload {
 export interface AdjustNormLine {
   requirementId: number | null;
   materialId: number;
-  normPerUnit: number;
+  normPerUnit: number | string;
   wastageRate: number;
   remove: boolean;
   productionOrderItemId?: number | null;
@@ -293,6 +294,7 @@ export interface CreateFinishedGoodsReceiptPayload {
   productionOrderItemId?: number | null;
   productId?: number | null;
   confirmExceedPlan?: boolean;
+  confirmWarehouseChange?: boolean;
 }
 
 /** Duyệt hoàn thành lệnh: SL thực tế từng thành phẩm → hệ thống tự sinh phiếu nhập thành phẩm rồi đóng lệnh */
@@ -313,6 +315,7 @@ export interface ApproveProductionOrderPayload {
   reviewNote: string | null;
   lines: ApproveProductionOrderLine[];
   confirmExceedPlan?: boolean;
+  confirmWarehouseChange?: boolean;
   /** Vị trí lưu kho chọn từ trường "Vị trí" của danh mục Hàng hóa (không bắt buộc) */
   locationName?: string | null;
   /** Kết thúc lệnh sau khi duyệt dù chưa đủ kế hoạch (không sản xuất bù); bật thì bắt buộc finishReason */

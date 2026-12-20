@@ -62,7 +62,7 @@ export function ProductionOrderDetailPanel({
   const inProgress = s.status === 'IN_PROGRESS';
   // Số thành phẩm làm được từ NVL đã xuất (cùng công thức backend dùng để chặn Duyệt hoàn thành)
   const multiItems = !!s.items && s.items.length > 1;
-  const producibleOf = (planned: number, itemId: number | null) => producibleFromIssued(detail.materials, planned, itemId);
+  const producibleOf = (planned: number, itemId: number | null) => producibleFromIssued(detail.materials, planned, itemId, undefined, !!multiItems);
   const orderProducible = multiItems ? null : producibleOf(s.plannedQuantity, s.items?.[0]?.productionOrderItemId ?? null);
   const orderProduced = detail.receipts.reduce((sum, r) => sum + r.acceptedQuantity + r.defectQuantity, 0);
   // Lệnh đã hoàn thành còn NVL thừa chưa nhập lại kho (đã xuất − đã dùng − đã nhập lại)
@@ -248,7 +248,7 @@ export function ProductionOrderDetailPanel({
                         <td className="py-1.5 px-3 text-right">
                           {(() => {
                             const p = producibleOf(it.plannedQuantity, it.productionOrderItemId);
-                            if (p == null) return <span className="text-slate-400">—</span>;
+                            if (p == null) return <span className="text-amber-700">Kiểm tra định mức</span>;
                             const room = Math.max(0, p - producedSoFar(detail.receipts, it.productId));
                             return (
                               <span title={`Còn duyệt được ${fmtQty(room)}`}>

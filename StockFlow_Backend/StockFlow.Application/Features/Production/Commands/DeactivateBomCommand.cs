@@ -24,6 +24,8 @@ public class DeactivateBomCommandHandler : IRequestHandler<DeactivateBomCommand,
 
     public async Task<Result<BomDetailDto>> Handle(DeactivateBomCommand command, CancellationToken ct)
     {
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await BomRules.LockExistingAsync(_context, command.BomId, ct);
         var bom = await _context.MstBoms.FirstOrDefaultAsync(b => b.BomId == command.BomId, ct);
         if (bom == null) return Result.Failure<BomDetailDto>(ProductionMessages.BomNotFound);
 
@@ -33,6 +35,7 @@ public class DeactivateBomCommandHandler : IRequestHandler<DeactivateBomCommand,
             await _context.SaveChangesAsync(ct);
         }
 
+        await tx.CommitAsync(ct);
         var detail = await ProductionReader.BomDetailAsync(_context, bom.BomId, ct);
         return Result.Success(detail!);
     }

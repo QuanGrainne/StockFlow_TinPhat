@@ -11,7 +11,7 @@ import { message } from 'antd';
 import type { ProductionOrderDetail, ProductionPlanDetail } from '../types';
 import { productionPlanService } from '../services/productionPlanService';
 import { fmtQty, todayIso } from '../utils/productionFormat';
-import { fmtDateOnly, newClientRequestId, parsePlanQty, planErrorText, planQtyExceedsMax } from '../utils/productionPlanFormat';
+import { fmtDateOnly, newClientRequestId, parsePlanQty, planErrorText, allowPlanQtyInput } from '../utils/productionPlanFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 
 interface CreateOrderFromPlanModalProps {
@@ -61,7 +61,7 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
   const onQuantityChange = (e: React.ChangeEvent<HTMLInputElement>, row: Row) => {
     const input = e.currentTarget;
     const next = input.value;
-    if (planQtyExceedsMax(next)) {
+    if (!allowPlanQtyInput(next)) {
       const caret = Math.max(0, (input.selectionStart ?? next.length) - 1);
       input.value = row.quantityText;
       requestAnimationFrame(() => {
@@ -78,10 +78,15 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
 
   const selectedEnds = selected.map((r) => byId.get(r.productId)?.plannedEndDate).filter((d): d is string => !!d);
   const defaultDeadline = selectedEnds.length ? [...selectedEnds].sort()[selectedEnds.length - 1] : '';
+  const outsidePlan = !!deadline && deadline >= today && selected.some((row) => {
+    const item = byId.get(row.productId);
+    return item && (deadline < item.plannedStartDate || deadline > item.plannedEndDate);
+  });
   // V-12: ngày kết thúc kế hoạch đã qua thì không dùng làm hạn mặc định được, bắt buộc chọn hạn mới
   const defaultDeadlinePast = !!defaultDeadline && defaultDeadline < today;
   const deadlineError = deadline
-    ? deadline < today
+    ? deadline.length !== 10 ? 'Hạn hoàn thành không hợp lệ.'
+      : deadline < today
       ? 'Hạn hoàn thành không được trước ngày hôm nay.'
       : null
     : defaultDeadlinePast
@@ -227,9 +232,13 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
                 type="date"
                 value={deadline}
                 min={today}
+                max="9999-12-31"
                 onChange={(e) => setDeadline(e.target.value)}
-                className={`${inputCls} ${touched && deadlineError ? 'border-[#fb2c36]' : ''}`}
+                className={`${inputCls} ${(touched || deadline) && deadlineError ? 'border-[#fb2c36]' : ''}`}
               />
+              {outsidePlan && (
+                <p className="mt-1 text-[11px] text-amber-700">Hạn hoàn thành nằm ngoài thời gian dự kiến của ít nhất một thành phẩm đã chọn.</p>
+              )}
               <p className={`mt-1 text-[11px] ${defaultDeadlinePast ? 'text-[#d97706]' : 'text-slate-400'}`}>
                 {defaultDeadlinePast
                   ? `Ngày kết thúc kế hoạch (${fmtDateOnly(defaultDeadline)}) đã qua, cần chọn hạn mới`

@@ -102,6 +102,10 @@ public class CreateProductionOrderFromPlanCommandHandler
             _context, plan.ProductionPlanId, quantities, null, ct);
         if (quantityError != null) return Result.Failure<ProductionOrderDetailDto>(quantityError);
 
+        var warehouseError = await ProductionPlanRules.ValidateActiveWarehousesAsync(_context, plan.WarehouseId,
+            plan.DtlProductionPlanItems.Where(i => quantities.ContainsKey(i.ProductId)).Select(i => i.WarehouseId), ct);
+        if (warehouseError != null) return Result.Failure<ProductionOrderDetailDto>(warehouseError);
+
         var deadline = req.Deadline?.Date
             ?? plan.DtlProductionPlanItems
                 .Where(i => quantities.ContainsKey(i.ProductId))

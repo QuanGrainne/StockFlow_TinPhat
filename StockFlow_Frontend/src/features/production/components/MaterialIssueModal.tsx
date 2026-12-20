@@ -13,7 +13,7 @@ import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
 import type { MaterialIssue, ProductionMaterial, ProductionOrderDetail } from '../types';
-import { errorText, fmtQty, guardQtyInput, parseQty, producibleFromIssued } from '../utils/productionFormat';
+import { calcRequired, errorText, fmtQty, guardQtyInput, parseQty, validQtyText, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
@@ -124,10 +124,14 @@ function batchNeeds(
       continue;
     }
     const batchNum = parseQty(batchQtys[fpId] ?? '');
+    if (!validQtyText(batchQtys[fpId] ?? '') || !(batchNum > 0)) {
+      needs[m.requirementId] = 0;
+      continue;
+    }
     const plannedNum = items.find((oi) => oi.productId === fpId)?.plannedQuantity ?? detail.summary.plannedQuantity;
     let need = m.shortageQty;
-    if (!Number.isNaN(batchNum) && batchNum > 0 && plannedNum > 0 && Math.abs(batchNum - plannedNum) >= 0.0001) {
-      need = round2(batchNum * m.normPerUnit * (1 + m.wastageRate / 100));
+    if (plannedNum > 0 && Math.abs(batchNum - plannedNum) >= 0.0001) {
+      need = calcRequired(batchNum, m.normPerUnitText ?? String(m.normPerUnit), m.wastageRate);
     }
     needs[m.requirementId] = Math.max(0, need);
   }
@@ -281,7 +285,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         const activeReqs = detail ? g.requirements.filter((r) => selectedProducts[finishedIdOf(r, detail)] ?? true) : [];
         const noProduct = activeReqs.length === 0;
         // BR-33: tổng SL thực xuất của NVL ≤ tồn hiện có
-        const invalid = Number.isNaN(parsedQty) || parsedQty < 0 || parsedQty > available || (noProduct && parsedQty > 0);
+        const invalid = (raw !== '' && !validQtyText(raw)) || parsedQty < 0 || parsedQty > available || (noProduct && parsedQty > 0);
         const allocation = invalid ? {} : allocateToRequirements(qty, activeReqs, needs);
         // BR-34: luỹ kế của một dòng định mức vượt nhu cầu
         const exceeds = !invalid && activeReqs.some((r) => r.issuedQty + (allocation[r.requirementId] ?? 0) > r.requiredQty + 1e-9);
@@ -301,13 +305,17 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
     return extra;
   }, [rows]);
   const producibleOf = (oi: { productionOrderItemId: number; plannedQuantity: number }, withExtra: boolean): number | null =>
-    detail ? producibleFromIssued(detail.materials, oi.plannedQuantity, oi.productionOrderItemId || null, withExtra ? extraIssued : undefined) : null;
+    detail ? producibleFromIssued(detail.materials, oi.plannedQuantity, oi.productionOrderItemId || null, withExtra ? extraIssued : undefined, orderItems.length > 1) : null;
 
   // Kho cố định theo kế hoạch; người xuất không có quyền kho đó thì không xuất được (backend cũng chặn)
   const planWarehouseId = detail?.summary.planWarehouseId ?? null;
   const planWarehouseName = detail?.summary.planWarehouseName ?? '';
   const noPlanWarehouseAccess = !!planWarehouseId && !warehouses.some((w) => w.warehouseId === planWarehouseId);
 
+  const invalidBatch = (id: number) =>
+    !isSupplementary && (selectedProducts[id] ?? true) &&
+    (!validQtyText(batchQtys[id] ?? '') || !(parseQty(batchQtys[id]) > 0));
+  const badBatch = orderItems.find((item) => invalidBatch(item.productId));
   const anyInvalid = rows.some((r) => r.invalid);
   const anyExceeds = rows.some((r) => r.exceeds && r.qty > 0);
   const totalQty = rows.reduce((s, r) => s + (r.invalid ? 0 : r.qty), 0);
@@ -316,8 +324,12 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
   async function submit(confirmed = false) {
     if (!detail) return;
+    if (badBatch) {
+      message.error('SL sản xuất đợt này của ' + badBatch.productCode + ' phải lớn hơn 0, tối đa 1.000.000.000.000 và có tối đa 2 chữ số thập phân.');
+      return;
+    }
     if (anyInvalid) {
-      message.error('Số lượng thực xuất không được âm và không được vượt tồn kho hiện có.');
+      message.error('SL thực xuất từ 0 đến 1.000.000.000.000, tối đa 2 chữ số thập phân và không vượt tồn kho.');
       return;
     }
     if (totalQty <= 0) {
@@ -435,17 +447,18 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                     <td className="py-1.5 px-3 font-medium">{oi.productName}</td>
                     <td className="py-1.5 px-3 text-center text-slate-500">{oi.unitName}</td>
                     <td className="py-1.5 px-3 text-right">{fmtQty(oi.plannedQuantity)}</td>
-                    <td className="py-1.5 px-3 text-right text-[#677484]">{fmtQty(producibleOf(oi, false) ?? oi.plannedQuantity)}</td>
+                    <td className="py-1.5 px-3 text-right text-[#677484]">{fmtQty(producibleOf(oi, false) ?? 0)}</td>
                     <td className="py-1.5 px-3 text-right font-semibold text-[#16a34a]">
-                      {fmtQty(producibleOf(oi, true) ?? oi.plannedQuantity)}
+                      {fmtQty(producibleOf(oi, true) ?? 0)}
                     </td>
                     <td className="py-1 px-3">
                       <input
                         inputMode="decimal"
                         disabled={!checked || isSupplementary}
+                        aria-invalid={invalidBatch(oi.productId)}
                         value={batchQtys[oi.productId] ?? ''}
                         onChange={(e) => guardQtyInput(e.currentTarget, batchQtys[oi.productId] ?? '', (v) => changeBatchQty(oi.productId, v))}
-                        className="w-full h-6 px-2 text-right text-xs border border-slate-300 rounded-[6px] focus:outline-none focus:border-[#0070f4] disabled:bg-slate-50"
+                        className="w-full h-6 px-2 text-right text-xs border border-slate-300 aria-invalid:border-red-500 rounded-[6px] focus:outline-none focus:border-[#0070f4] disabled:bg-slate-50"
                       />
                     </td>
                   </tr>
@@ -575,8 +588,11 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         </table>
       </div>
 
+      {badBatch && (
+        <p className="mt-2 text-xs text-[#fb2c36]">SL sản xuất đợt này của {badBatch.productCode} phải lớn hơn 0 và có tối đa 2 chữ số thập phân.</p>
+      )}
       {anyInvalid && (
-        <p className="mt-2 text-xs text-[#fb2c36]">Số lượng thực xuất không được âm và không được vượt tồn kho hiện có.</p>
+        <p className="mt-2 text-xs text-[#fb2c36]">SL thực xuất từ 0 đến 1.000.000.000.000, tối đa 2 chữ số thập phân và không vượt tồn kho.</p>
       )}
 
       <div className="mt-3">
