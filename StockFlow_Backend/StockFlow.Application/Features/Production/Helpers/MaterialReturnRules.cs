@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Inventory;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Purchases.Helpers;
 using StockFlow.Domain.Entities;
 using StockFlow.Domain.Services;
@@ -165,16 +166,20 @@ public static class MaterialReturnRules
         var qtyByReq = new Dictionary<int, decimal>();
         foreach (var line in lines)
         {
+            if (line.Quantity > MoneyValidationConstants.MaxQuantity)
+                return Result.Failure<List<string>>("Số lượng nhập lại không được vượt quá 1.000.000.000.000.");
             if (line.Quantity < 0 || !ProductionHelper.HasMaxScale(line.Quantity, ProductionPolicy.QuantityScale))
                 return Result.Failure<List<string>>("Số lượng nhập lại phải ≥ 0 và có tối đa 2 chữ số thập phân.");
-            if (line.Quantity == 0) continue;
             if (!leftovers.TryGetValue(line.RequirementId, out var l))
                 return Result.Failure<List<string>>("Nguyên vật liệu không thuộc lệnh hoặc không còn thừa để nhập lại.");
             if (line.Quantity > l.LeftoverQty + Tolerance)
                 return Result.Failure<List<string>>(
                     $"NVL {l.Code}: nhập lại tối đa {l.LeftoverQty:0.##} {l.Unit} (phần thừa = đã xuất − đã dùng − đã nhập lại).");
-            qtyByReq[line.RequirementId] = qtyByReq.GetValueOrDefault(line.RequirementId) + line.Quantity;
+            if (!qtyByReq.TryAdd(line.RequirementId, line.Quantity))
+                return Result.Failure<List<string>>($"NVL {l.Code} bị trùng dòng nhập lại.");
         }
+        if (qtyByReq.Count != leftovers.Count)
+            return Result.Failure<List<string>>("Vui lòng nhập đủ các dòng NVL thừa. Nhập 0 nếu ghi nhận hao hụt toàn bộ dòng.");
         var note = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         var lessThanLeftover = leftovers.Values.Any(l => qtyByReq.GetValueOrDefault(l.RequirementId) < l.LeftoverQty - Tolerance);
         if (lessThanLeftover && note == null)
@@ -203,12 +208,16 @@ public static class MaterialReturnRules
                 first = false;
                 remaining -= take;
             }
-            if (first && l.Sources.Count > 0) AddLine(l.Sources[0].WarehouseId, l, 0, loss);
+            if (l.Sources.Count == 0 || remaining > 0)
+                return Result.Failure<List<string>>($"Không xác định đủ số lượng đã xuất theo kho cho NVL {l.Code}.");
+            if (first) AddLine(l.Sources[0].WarehouseId, l, 0, loss);
         }
 
         foreach (var (warehouseId, list) in byWarehouse)
         {
             // BR-04: quyền kho nhận lại; BR-42: chặn khi NVL đang kiểm kho tại kho đó
+            if (!await ProductionHelper.IsActiveWarehouseAsync(context, warehouseId, ct))
+                return Result.Failure<List<string>>("Kho nhận lại nguyên vật liệu không tồn tại hoặc đã ngừng hoạt động.");
             if (!await currentUser.HasWarehouseAccessAsync(warehouseId, ct))
                 return Result.Failure<List<string>>(ProductionMessages.NoWarehouseAccess);
             var stocktakeError = await StocktakeGuard.CheckAsync(
@@ -218,6 +227,9 @@ public static class MaterialReturnRules
 
         var materialIds = byWarehouse.Values.SelectMany(v => v).Select(x => x.L.MaterialId).Distinct().ToList();
         var materials = await context.MstProducts.Where(p => materialIds.Contains(p.ProductId)).ToDictionaryAsync(p => p.ProductId, ct);
+
+        if (materials.Count != materialIds.Count || materials.Values.Any(m => m.IsActive == false))
+            return Result.Failure<List<string>>("Có nguyên vật liệu không tồn tại hoặc đã ngừng hoạt động. Vui lòng kiểm tra trước khi nhập lại.");
 
         // Giá nhập lại = giá bình quân lúc xuất NVL cho lệnh này tại kho đó (thẻ kho PRODUCTION_ISSUE); không có thì giá vốn hiện tại
         var issueIds = await context.TrxStockIssues.AsNoTracking()

@@ -139,7 +139,10 @@ public record ProductionMaterialDto(
     decimal ReturnedQty = 0,
     /// <summary>Phần NVL thừa không nhập lại (hỏng / mất) đã ghi nhận hao hụt khi nhập lại NVL thừa</summary>
     decimal WrittenOffQty = 0
-);
+)
+{
+    public string NormPerUnitText => NormPerUnit.ToString("0.####", CultureInfo.InvariantCulture);
+}
 
 public record MaterialIssueItemDto(
     int RequirementId,
@@ -290,13 +293,14 @@ public record ApproveProductionOrderRequest(
     /// </summary>
     bool FinishOrder = false,
     /// <summary>Lý do kết thúc lệnh khi chưa đủ kế hoạch (bắt buộc khi FinishOrder = true)</summary>
-    string? FinishReason = null);
+    string? FinishReason = null,
+    bool ConfirmWarehouseChange = false);
 
 public record AdjustMaterialNormLine(
     /// <summary>Dòng nhu cầu đang có; null = thêm NVL mới vào lệnh</summary>
     int? RequirementId,
     int MaterialId,
-    decimal NormPerUnit,
+    [property: JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)] decimal NormPerUnit,
     decimal WastageRate,
     /// <summary>Bỏ NVL khỏi lệnh (chỉ khi chưa xuất, BR-52)</summary>
     bool Remove,
@@ -353,7 +357,8 @@ public record CreateFinishedGoodsReceiptRequest(
     string? ReviewNote,
     int? ProductionOrderItemId = null,
     /// <summary>Cho phép lưu phiếu nhập khi số lượng vượt kế hoạch (xác nhận Có trên popup cảnh báo)</summary>
-    bool ConfirmExceedPlan = false
+    bool ConfirmExceedPlan = false,
+    bool ConfirmWarehouseChange = false
 );
 
 public record MaterialUsageWarningDto(

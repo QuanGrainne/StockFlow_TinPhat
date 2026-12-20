@@ -1,6 +1,7 @@
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
+using StockFlow.Application.Features.Production.Helpers;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Validation;
@@ -121,6 +122,16 @@ public class PurchaseOrderCommandHandler :
         var itemError = PurchaseOrderHelper.ValidateItems(req.Items);
         if (itemError != null) return Result.Failure<int>(itemError);
 
+        if (req.MrpRunId is int runId)
+        {
+            if (req.WarehouseId is not > 0)
+                return Result.Failure<int>("Vui lòng chọn kho nhận hàng từ lần tính MRP.");
+            var (run, scope, accessError) = await MrpRunAccess.LoadAsync(_context, _currentUser, runId, ct);
+            if (run == null) return Result.Failure<int>(accessError!);
+            if (!scope.Contains(req.WarehouseId.Value))
+                return Result.Failure<int>("Kho nhận hàng không thuộc lần tính MRP. Vui lòng chọn lại kho.");
+        }
+
         int warehouseId;
         if (req.WarehouseId is > 0)
         {
@@ -134,8 +145,8 @@ public class PurchaseOrderCommandHandler :
         }
         if (!await _currentUser.HasWarehouseAccessAsync(warehouseId, ct))
             return Result.Failure<int>("Bạn không có quyền đặt hàng cho kho này.");
-        if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == warehouseId, ct))
-            return Result.Failure<int>($"Không tìm thấy kho hàng ID #{warehouseId}.");
+        if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == warehouseId && w.IsActive != false, ct))
+            return Result.Failure<int>($"Kho hàng #{warehouseId} không tồn tại hoặc đã ngừng hoạt động.");
 
         var refError = await ValidateReferencesAsync(req.PartnerId, req.Items, ct);
         if (refError != null) return Result.Failure<int>(refError);

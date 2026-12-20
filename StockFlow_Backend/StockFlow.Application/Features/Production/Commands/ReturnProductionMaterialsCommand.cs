@@ -34,6 +34,8 @@ public class ReturnProductionMaterialsCommandHandler
         if (_currentUser.UserId is not int userId)
             return Result.Failure<ProductionOrderDetailDto>("Không xác định được người dùng đăng nhập.");
 
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(command.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders.FirstOrDefaultAsync(o => o.ProductionOrderId == command.ProductionOrderId, ct);
         if (order == null) return Result.Failure<ProductionOrderDetailDto>(ProductionMessages.OrderNotFound);
 
@@ -41,7 +43,6 @@ public class ReturnProductionMaterialsCommandHandler
             .Select(i => new MaterialReturnRules.ReturnLine(i.RequirementId, i.Quantity))
             .ToList();
 
-        await using var tx = await _context.BeginTransactionAsync(ct);
         var created = await MaterialReturnRules.CreateReturnsAsync(
             _context, _ledger, _currentUser, order, lines, command.Request.Reason, userId, VietnamTime.Now, ct);
         if (!created.IsSuccess) return Result.Failure<ProductionOrderDetailDto>(created.Error!);

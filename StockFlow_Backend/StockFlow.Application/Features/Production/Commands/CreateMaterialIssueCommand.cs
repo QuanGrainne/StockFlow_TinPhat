@@ -65,6 +65,8 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
             return Result.Failure<MaterialIssueDto>("Không xác định được người dùng đăng nhập.");
 
         // E46.1: lệnh phải tồn tại và còn Chưa bắt đầu / Đang sản xuất
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(req.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders
             .Include(o => o.TrxProductionMaterialRequirements)
             .FirstOrDefaultAsync(o => o.ProductionOrderId == req.ProductionOrderId, ct);
@@ -100,6 +102,9 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
         if (lines.Any(l => !requirements.ContainsKey(l.RequirementId)))
             return Result.Failure<MaterialIssueDto>("Nguyên vật liệu không thuộc lệnh sản xuất.");
 
+        if (lines.Any(l => (requirements[l.RequirementId].RequiredQty ?? 0) <= 0))
+            return Result.Failure<MaterialIssueDto>("Nhu cầu NVL bằng 0. Vui lòng điều chỉnh định mức trước khi xuất.");
+
         var materialIds = lines.Select(l => requirements[l.RequirementId].MaterialId).ToList();
 
         // BR-42: NVL đang kiểm kho tại kho xuất
@@ -110,6 +115,11 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
         // → so TỔNG SL thực xuất của NVL đó trên phiếu với tồn (so từng dòng thì cộng lại có thể vượt tồn).
         var available = await ProductionStockOps.AvailableAsync(_context, req.WarehouseId, materialIds, ct);
         var materials = await _context.MstProducts.Where(p => materialIds.Contains(p.ProductId)).ToDictionaryAsync(p => p.ProductId, ct);
+        foreach (var id in materialIds.Distinct())
+        {
+            if (!materials.TryGetValue(id, out var material) || material.IsActive == false)
+                return Result.Failure<MaterialIssueDto>($"Không thể xuất nguyên vật liệu đã ngừng hoạt động hoặc không còn tồn tại ({material?.ProductCode ?? id.ToString()}).");
+        }
         var issuedByMaterial = lines
             .GroupBy(l => requirements[l.RequirementId].MaterialId)
             .Select(g => new { MaterialId = g.Key, Quantity = g.Sum(l => l.Quantity) });
@@ -130,7 +140,6 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
         if (exceeds && reason == null)
             return Result.Failure<MaterialIssueDto>("Số lượng xuất luỹ kế vượt nhu cầu theo định mức. " + ProductionMessages.ReasonRequired);
 
-        await using var tx = await _context.BeginTransactionAsync(ct);
 
         var now = VietnamTime.Now;
         var code = await ProductionHelper.NextCodeAsync(_context, _codeGenerator, "STOCK_ISSUE",

@@ -93,6 +93,15 @@ export function fmtDateOnly(value?: string | null): string {
 
 export const isDateInRange = (iso: string): boolean => iso >= PLAN_MIN_DATE && iso <= PLAN_MAX_DATE;
 
+/** Cho phép gõ dở nhóm nghìn và phần thập phân. parsePlanQty kiểm tra lại khi lưu. */
+export function allowPlanQtyInput(text: string): boolean {
+  if (text === '') return true;
+  const plain = /^\d+(?:[.,]\d{0,2})?$/;
+  const grouping = /^\d{1,3}(?:\.\d{3})*\.\d{0,3}$/;
+  const groupedDecimal = /^\d{1,3}(?:\.\d{3})+,\d{0,2}$/;
+  return (plain.test(text) || grouping.test(text) || groupedDecimal.test(text)) && !planQtyExceedsMax(text);
+}
+
 export interface QtyParseResult {
   value: number;
   error: string | null;
@@ -132,11 +141,11 @@ export function planQtyExceedsMax(text: string): boolean {
  * - Dấu phẩy là phần thập phân: "10,5" → 10,5.
  * - Dấu chấm theo sau đúng 3 chữ số là phân cách hàng nghìn: "1.000" → 1000; "1.000,5" → 1000,5.
  * - Dấu chấm theo sau 1–2 chữ số là phần thập phân: "10.5" → 10,5.
- * - Bỏ khoảng trắng; không nhận số âm, ký hiệu khoa học (1e3), quá 2 chữ số thập phân,
+ * - Không nhận khoảng trắng, số âm, ký hiệu khoa học (1e3), quá 2 chữ số thập phân,
  *   vượt mốc số lượng chung 1.000.000.000.000 (ô nhập đã chặn sẵn bằng planQtyExceedsMax).
  */
 export function parsePlanQty(text: string): QtyParseResult {
-  const s = text.replace(/\s/g, '');
+  const s = text;
   if (!s) return { value: NaN, error: 'Vui lòng nhập số lượng.', hint: null };
 
   let normalized: string | null = null;

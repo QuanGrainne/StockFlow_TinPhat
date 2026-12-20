@@ -31,7 +31,7 @@ import {
   isDateInRange,
   isPastPeriod,
   parsePlanQty,
-  planQtyExceedsMax,
+  allowPlanQtyInput,
   planErrorText,
   validatePlanForm,
 } from '../utils/productionPlanFormat';
@@ -158,37 +158,34 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
   const patchLine = (productId: number, patch: Partial<PlanFormLine>) =>
     setForm((f) => ({ ...f, lines: f.lines.map((l) => (l.productId === productId ? { ...l, ...patch } : l)) }));
 
-  /**
-   * Rời ô ngày của kỳ: ngày kết thúc không được trước ngày bắt đầu → đặt bằng ngày bắt đầu và báo;
-   * kéo ngày các dòng vào trong kỳ. Không làm khi ngày chưa nhập đủ.
-   */
-  function normalizePeriod() {
-    const { periodStart: start, periodEnd: end } = form;
-    if (!isFullDate(start) || !isFullDate(end)) return;
-    const fixedEnd = end < start ? start : end;
-    if (fixedEnd !== end) message.warning('Ngày kết thúc kỳ không được trước ngày bắt đầu, đã đặt bằng ngày bắt đầu.');
-    setForm((f) => ({ ...f, periodEnd: fixedEnd, lines: clampLinesToPeriod(f.lines, start, fixedEnd) }));
-  }
+  // min/max chặn trên lịch. Khi gõ tay, chờ nhập đủ năm rồi trả lại giá trị trước khi sửa nếu sai.
+  const previousDate = useRef('');
+  const rememberDate = (e: React.FocusEvent<HTMLInputElement>) => {
+    previousDate.current = e.currentTarget.value;
+  };
 
-  /** Rời ô ngày của dòng: ngày kết thúc dòng không được trước ngày bắt đầu dòng → đặt bằng ngày bắt đầu và báo. */
-  function normalizeLineDates(productId: number) {
-    const line = form.lines.find((l) => l.productId === productId);
-    if (!line || !isFullDate(line.plannedStartDate) || !isFullDate(line.plannedEndDate)) return;
-    if (line.plannedEndDate < line.plannedStartDate) {
-      message.warning(`Ngày kết thúc của ${line.productCode} không được trước ngày bắt đầu, đã đặt bằng ngày bắt đầu.`);
-      patchLine(productId, { plannedEndDate: line.plannedStartDate });
+  function normalizePeriod(e: React.FocusEvent<HTMLInputElement>, field: 'periodStart' | 'periodEnd') {
+    if (!e.currentTarget.validity.valid) {
+      const previous = previousDate.current;
+      setForm((f) => ({ ...f, [field]: previous }));
+      message.warning('Kỳ kế hoạch phải trong năm 2000–2100 và ngày bắt đầu không được sau ngày kết thúc.');
+      return;
     }
+    const { periodStart: start, periodEnd: end } = form;
+    if (!isFullDate(start) || !isFullDate(end) || start > end) return;
+    setForm((f) => ({ ...f, lines: clampLinesToPeriod(f.lines, start, end) }));
   }
 
-  /**
-   * Ô số lượng: chặn ngay lúc gõ / dán nếu phần nguyên vượt mốc 10^12 — khôi phục chuỗi cũ và đặt
-   * lại con trỏ ngay trước ký tự vừa gõ, giống cơ chế guardNumericKeystroke của các màn khác.
-   * Ô này nhận chuỗi kiểu Việt (1.000,5) nên không dùng lại được hàm chung vốn làm việc với số.
-   */
+  function normalizeLineDates(e: React.FocusEvent<HTMLInputElement>, productId: number, field: 'plannedStartDate' | 'plannedEndDate') {
+    if (e.currentTarget.validity.valid) return;
+    patchLine(productId, { [field]: previousDate.current });
+    message.warning('Ngày của dòng phải trong kỳ kế hoạch và ngày bắt đầu không được sau ngày kết thúc.');
+  }
+
   const onQuantityChange = (e: React.ChangeEvent<HTMLInputElement>, line: PlanFormLine) => {
     const input = e.currentTarget;
     const next = input.value;
-    if (planQtyExceedsMax(next)) {
+    if (!allowPlanQtyInput(next)) {
       const caret = Math.max(0, (input.selectionStart ?? next.length) - 1);
       input.value = line.quantityText;
       requestAnimationFrame(() => {
@@ -352,8 +349,8 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
               const value = e.target.value;
               setForm((f) => ({ ...f, periodStart: value }));
             }}
-            // Chặn ngày kết thúc trước ngày bắt đầu: sửa khi rời ô (gõ tay vượt được min / max của ô ngày)
-            onBlur={normalizePeriod}
+            onFocus={rememberDate}
+            onBlur={(e) => normalizePeriod(e, 'periodStart')}
             className={`${inputCls} ${showPeriodErr ? 'border-[#fb2c36]' : ''}`}
           />
         </div>
@@ -371,7 +368,8 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
               const value = e.target.value;
               setForm((f) => ({ ...f, periodEnd: value }));
             }}
-            onBlur={normalizePeriod}
+            onFocus={rememberDate}
+            onBlur={(e) => normalizePeriod(e, 'periodEnd')}
             className={`${inputCls} ${showPeriodErr ? 'border-[#fb2c36]' : ''}`}
           />
         </div>
@@ -515,7 +513,8 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
                           min={form.periodStart || PLAN_MIN_DATE}
                           max={l.plannedEndDate || form.periodEnd || PLAN_MAX_DATE}
                           onChange={(e) => patchLine(l.productId, { plannedStartDate: e.target.value })}
-                          onBlur={() => normalizeLineDates(l.productId)}
+                          onFocus={rememberDate}
+                          onBlur={(e) => normalizeLineDates(e, l.productId, 'plannedStartDate')}
                           className={`${lineInput} w-full ${lineDateHasError ? 'border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'}`}
                         />
                       </td>
@@ -526,7 +525,8 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
                           min={l.plannedStartDate || form.periodStart || PLAN_MIN_DATE}
                           max={form.periodEnd || PLAN_MAX_DATE}
                           onChange={(e) => patchLine(l.productId, { plannedEndDate: e.target.value })}
-                          onBlur={() => normalizeLineDates(l.productId)}
+                          onFocus={rememberDate}
+                          onBlur={(e) => normalizeLineDates(e, l.productId, 'plannedEndDate')}
                           className={`${lineInput} w-full ${lineDateHasError ? 'border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'}`}
                         />
                       </td>

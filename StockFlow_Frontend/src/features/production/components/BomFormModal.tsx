@@ -36,8 +36,10 @@ interface Line {
 }
 
 type NumericField = 'quantity' | 'wastageRate';
-const versionPattern = /^[1-9][0-9]{0,19}$/;
-const versionHint = 'Phiên bản chỉ nhận số nguyên dương, tối đa 20 chữ số và không bắt đầu bằng 0.';
+const versionPattern = /^[1-9][0-9]*(?:\.[0-9]+)?$/;
+const versionTypingPattern = /^[1-9][0-9]*(?:\.[0-9]*)?$/;
+const versionHint = 'Phiên bản có dạng 1 hoặc 1.0, tối đa 20 ký tự và không bắt đầu bằng 0.';
+const validVersion = (value: string) => value.length <= 20 && versionPattern.test(value);
 const limits = {
   quantity: { max: MAX_QUANTITY_DIGITS, digits: 4, hint: 'Định mức từ 0,0001 đến 1.000.000.000.000,0000, tối đa 4 chữ số thập phân.' },
   wastageRate: { max: '100', digits: 2, hint: 'Hao hụt từ 0 đến 100%, tối đa 2 chữ số thập phân.' },
@@ -62,7 +64,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
   );
   const [bomCode, setBomCode] = useState(isEdit ? source!.summary.bomCode : '');
   const originalVersion = isEdit ? source!.summary.version : '';
-  const needsNewVersion = !!originalVersion && !versionPattern.test(originalVersion);
+  const needsNewVersion = !!originalVersion && !validVersion(originalVersion);
   const [version, setVersion] = useState(needsNewVersion ? '' : originalVersion);
   const [description, setDescription] = useState(source?.summary.description ?? '');
   const [activate, setActivate] = useState(!isEdit);
@@ -114,7 +116,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
   }
 
   async function submit() {
-    if ((version && !versionPattern.test(version)) || (needsNewVersion && !version)) {
+    if ((version && !validVersion(version)) || (needsNewVersion && !version)) {
       message.error(versionHint);
       return;
     }
@@ -207,29 +209,29 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
           <input
             id="bom-version"
             type="text"
-            inputMode="numeric"
+            inputMode="decimal"
             value={version}
             title={versionHint}
             onChange={(e) => {
               const next = e.target.value;
-              if (next === '' || versionPattern.test(next)) setVersion(next);
+              if (next === '' || (next.length <= 20 && versionTypingPattern.test(next))) setVersion(next);
               else message.warning({ key: 'bom-version', content: versionHint });
             }}
             onPaste={(e) => {
               const input = e.currentTarget;
               const next = version.slice(0, input.selectionStart ?? 0) + e.clipboardData.getData('text') +
                 version.slice(input.selectionEnd ?? version.length);
-              if (!versionPattern.test(next)) {
+              if (!validVersion(next)) {
                 e.preventDefault();
                 message.warning({ key: 'bom-version', content: versionHint });
               }
             }}
             maxLength={20}
-            placeholder={needsNewVersion ? 'Nhập phiên bản hợp lệ' : isEdit ? 'Giữ bản cũ nếu để trống' : 'Tự tăng nếu để trống'}
+            placeholder={needsNewVersion ? 'Nhập phiên bản hợp lệ' : isEdit ? 'Giữ bản cũ nếu để trống' : 'VD 1, 1.0, 2.1 hoặc để trống để tự tăng'}
             className={inputCls}
           />
           {needsNewVersion && !version && (
-            <p role="alert" className="mt-1 text-xs text-red-600">Phiên bản cũ “{originalVersion}” không hợp lệ. Vui lòng nhập số nguyên dương.</p>
+            <p role="alert" className="mt-1 text-xs text-red-600">Phiên bản cũ “{originalVersion}” không hợp lệ. Vui lòng nhập phiên bản dạng 1 hoặc 1.0.</p>
           )}
         </div>
         <div className="flex items-end">

@@ -40,6 +40,8 @@ public class CloseProductionOrderCommandHandler : IRequestHandler<CloseProductio
 
     public async Task<Result<ProductionOrderDetailDto>> Handle(CloseProductionOrderCommand command, CancellationToken ct)
     {
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(command.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders.FirstOrDefaultAsync(o => o.ProductionOrderId == command.ProductionOrderId, ct);
         if (order == null) return Result.Failure<ProductionOrderDetailDto>(ProductionMessages.OrderNotFound);
         if (!order.CanClose()) return Result.Failure<ProductionOrderDetailDto>(ProductionMessages.StatusNotAllowed);
@@ -50,7 +52,6 @@ public class CloseProductionOrderCommandHandler : IRequestHandler<CloseProductio
         order.Notes = notes.Length > NotesMaxLength ? notes[^NotesMaxLength..] : notes;
         order.MarkCompleted();
 
-        await using var tx = await _context.BeginTransactionAsync(ct);
         await _context.SaveChangesAsync(ct);
         // Lệnh cuối của kế hoạch đã lập lệnh đủ vừa kết thúc → tự đóng kế hoạch
         await ProductionPlanRules.CloseIfCompletedAsync(_context, order.ProductionPlanId, _currentUser.UserId ?? order.CreatedBy, ct);

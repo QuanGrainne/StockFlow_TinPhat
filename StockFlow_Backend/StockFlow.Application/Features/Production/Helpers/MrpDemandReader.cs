@@ -24,7 +24,7 @@ public sealed record MrpDemandReadResult(
 public static class MrpDemandReader
 {
     public static async Task<MrpDemandReadResult> ReadAsync(
-        IStockFlowDbContext context, DateOnly periodEnd, bool includePendingPlans, CancellationToken ct)
+        IStockFlowDbContext context, DateOnly periodEnd, bool includePendingPlans, List<int> warehouseIds, CancellationToken ct)
     {
         var demands = new List<MrpDemand>();
         var metas = new List<MrpDemandMeta>();
@@ -41,8 +41,12 @@ public static class MrpDemandReader
             ? new[] { ProductionPlanStatus.Approved, ProductionPlanStatus.PendingApproval }
             : new[] { ProductionPlanStatus.Approved };
 
+        // Kho cấp NVL nằm trên kế hoạch. Kho trên dòng là kho nhận thành phẩm, không dùng để lọc nhu cầu.
+        var scopedPlans = context.TrxProductionPlans.AsNoTracking()
+            .Where(p => p.WarehouseId.HasValue && warehouseIds.Contains(p.WarehouseId.Value))
+            .Select(p => p.ProductionPlanId);
         var planLines = await context.DtlProductionPlanItems.AsNoTracking()
-            .Where(i => statuses.Contains(i.ProductionPlan.Status) && i.PlannedStartDate <= periodEnd)
+            .Where(i => scopedPlans.Contains(i.ProductionPlanId) && statuses.Contains(i.ProductionPlan.Status) && i.PlannedStartDate <= periodEnd)
             .Select(i => new
             {
                 i.ProductionPlanId,
@@ -93,7 +97,9 @@ public static class MrpDemandReader
         // ─── 2. Lệnh sản xuất đang mở ────────────────────────────────────────────
         var periodEndExclusive = periodEnd.AddDays(1).ToDateTime(TimeOnly.MinValue);
         var requirements = await context.TrxProductionMaterialRequirements.AsNoTracking()
-            .Where(r => (r.ProductionOrder.Status == ProductionOrderStatus.NotStarted
+            .Where(r => r.ProductionOrder.ProductionPlanId.HasValue
+                        && scopedPlans.Contains(r.ProductionOrder.ProductionPlanId.Value)
+                        && (r.ProductionOrder.Status == ProductionOrderStatus.NotStarted
                          || r.ProductionOrder.Status == ProductionOrderStatus.InProgress)
                         && (r.ProductionOrder.StartDate == null || r.ProductionOrder.StartDate < periodEndExclusive))
             .Select(r => new

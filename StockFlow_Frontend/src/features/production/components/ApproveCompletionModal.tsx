@@ -17,7 +17,7 @@ import { AlertTriangle } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { productionService } from '../services/productionService';
 import type { ProductionOrderDetail } from '../types';
-import { errorText, fmtQty, guardQtyInput, parseQty, producedSoFar, producibleFromIssued } from '../utils/productionFormat';
+import { errorText, fmtQty, guardQtyInput, parseQty, validQtyText, producedSoFar, producibleFromIssued } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import ConfirmActionDialog from '@/components/feedback/ConfirmActionDialog';
 
@@ -41,12 +41,13 @@ interface LineDraft {
   defectReason: string;
 }
 
+const CONFIRM_WAREHOUSE = '[CONFIRM_WAREHOUSE_CHANGE]';
 const CONFIRM_EXCEED = '[CONFIRM_EXCEED_PLAN]';
 const MATERIAL_WARNING = 'Số thành phẩm cần nhiều NVL hơn số đã xuất';
 const DEFECT_REASONS = ['Trầy xước bề mặt / phồng màng', 'Cong vênh do nhiệt', 'Nứt mối nối', 'Sai độ dày', 'Khác'];
 
 const qtyOrZero = (v: string) => (v.trim() === '' ? 0 : parseQty(v));
-const badQty = (n: number) => Number.isNaN(n) || n < 0 || Math.round(n * 100) !== n * 100;
+const badQty = (text: string) => text !== '' && !validQtyText(text);
 
 export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompletionModalProps) {
   const s = detail.summary;
@@ -58,6 +59,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const [busy, setBusy] = useState(false);
   // Hỏi xác nhận trước khi duyệt (sinh phiếu nhập thành phẩm, cộng tồn kho)
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [warehouseWarning, setWarehouseWarning] = useState<{ text: string; exceed: boolean } | null>(null);
   const [exceedMsg, setExceedMsg] = useState<string | null>(null);
   const [needReviewNote, setNeedReviewNote] = useState(false);
   const [reviewNote, setReviewNote] = useState('');
@@ -69,15 +71,15 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const [lines, setLines] = useState<LineDraft[]>(() => {
     const items =
       s.items && s.items.length > 0
-        ? s.items.map((it) => ({ ...it, id: it.productionOrderItemId as number | null }))
+        ? s.items.map((it) => ({ ...it, id: it.productionOrderItemId || null }))
         : [{ ...s, id: null, plannedQuantity: s.plannedQuantity, receivedQuantity: s.receivedQuantity }];
     return items.map((it) => {
-      const remaining = Math.max(0, it.plannedQuantity - it.receivedQuantity);
+      const remaining = Math.max(0, Math.round((it.plannedQuantity - it.receivedQuantity) * 100) / 100);
       // Số làm được từ NVL đã xuất − đã nhập (đạt + lỗi) = tối đa duyệt đợt này (backend chặn cùng luật)
-      const producible = producibleFromIssued(detail.materials, it.plannedQuantity, it.id);
+      const producible = producibleFromIssued(detail.materials, it.plannedQuantity, it.id, undefined, items.length > 1);
       const maxApprovable =
         producible == null ? null : Math.max(0, Math.round((producible - producedSoFar(detail.receipts, it.productId)) * 100) / 100);
-      const suggest = maxApprovable == null ? remaining : Math.min(remaining, maxApprovable);
+      const suggest = maxApprovable == null ? 0 : Math.min(remaining, maxApprovable);
       return {
         productionOrderItemId: it.id,
         productCode: it.productCode,
@@ -101,13 +103,13 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
         return {
           accepted,
           defect,
-          acceptedBad: badQty(accepted),
-          defectBad: badQty(defect),
-          reasonMissing: !badQty(defect) && defect > 0 && !l.defectReason.trim(),
-          exceeds: !badQty(accepted) && l.received + accepted > l.planned,
+          acceptedBad: badQty(l.accepted),
+          defectBad: badQty(l.defect),
+          reasonMissing: !badQty(l.defect) && defect > 0 && !l.defectReason.trim(),
+          exceeds: !badQty(l.accepted) && Math.round((l.received + accepted) * 100) > Math.round(l.planned * 100),
           // Vượt số làm được từ NVL đã xuất → không cho duyệt
           overMaterial:
-            l.maxApprovable != null && !badQty(accepted) && !badQty(defect) && accepted + defect > l.maxApprovable + 1e-9,
+            l.maxApprovable != null && !badQty(l.accepted) && !badQty(l.defect) && Math.round((accepted + defect) * 100) > Math.round(l.maxApprovable * 100),
         };
       }),
     [lines]
@@ -130,6 +132,11 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     const badIdx = parsed.findIndex((p) => p.acceptedBad || p.defectBad);
     if (badIdx >= 0) {
       message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải ≥ 0 và tối đa 2 chữ số thập phân.`);
+      return false;
+    }
+    const missing = lines.find((l, i) => l.maxApprovable == null && parsed[i].accepted + parsed[i].defect > 0);
+    if (missing) {
+      message.error('Thành phẩm ' + missing.productCode + ' thiếu định mức hoặc có nhu cầu NVL bằng 0. Vui lòng điều chỉnh trước khi duyệt.');
       return false;
     }
     const overIdx = parsed.findIndex((p) => p.overMaterial);
@@ -156,7 +163,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     return true;
   }
 
-  async function submit(confirmExceed: boolean, note: string | null) {
+  async function submit(confirmExceed: boolean, note: string | null, confirmWarehouseChange = false) {
     if (!validate()) return;
     setBusy(true);
     try {
@@ -176,6 +183,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
         notes: notes.trim() || null,
         reviewNote: note,
         confirmExceedPlan: confirmExceed,
+        confirmWarehouseChange,
         finishOrder: finishing,
         finishReason: finishing ? finishReason.trim() : null,
         lines: lines.map((l, i) => ({
@@ -196,7 +204,9 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     } catch (err) {
       const msg = errorText(err, 'Không duyệt hoàn thành được lệnh sản xuất');
       if (msg.includes(CONFIRM_EXCEED)) setExceedMsg(msg.replace(CONFIRM_EXCEED, '').trim());
-      else if (msg.startsWith(MATERIAL_WARNING)) setNeedReviewNote(true);
+      else if (msg.includes(CONFIRM_WAREHOUSE)) {
+        setWarehouseWarning({ text: msg.replace(CONFIRM_WAREHOUSE, '').trim(), exceed: confirmExceed });
+      } else if (msg.startsWith(MATERIAL_WARNING)) setNeedReviewNote(true);
       else message.error(msg);
     } finally {
       setBusy(false);
@@ -284,7 +294,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         <td className="py-1.5 px-3 text-right">{fmtQty(l.planned)}</td>
                         <td className="py-1.5 px-3 text-right text-[#16a34a]">{fmtQty(l.received)}</td>
                         <td className={`py-1.5 px-3 text-right font-semibold ${p.overMaterial ? 'text-[#fb2c36]' : 'text-[#0070f4]'}`}>
-                          {l.maxApprovable == null ? '—' : fmtQty(l.maxApprovable)}
+                          {l.maxApprovable == null ? 'Kiểm tra định mức' : fmtQty(l.maxApprovable)}
                         </td>
                         <td className="py-1 px-3">
                           <input
@@ -425,6 +435,20 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
           </div>
         </div>
       </ProductionDialog>
+
+      {warehouseWarning && (
+        <ConfirmActionDialog
+          title="Kho nhận khác kế hoạch"
+          confirmText="Nhập vào kho đã chọn"
+          onCancel={() => setWarehouseWarning(null)}
+          onConfirm={() => {
+            setWarehouseWarning(null);
+            void submit(warehouseWarning.exceed, currentNote, true);
+          }}
+        >
+          {warehouseWarning.text}
+        </ConfirmActionDialog>
+      )}
 
       {/* BR-35: nhập vượt kế hoạch → [Có] / [Không] */}
       {exceedMsg && (

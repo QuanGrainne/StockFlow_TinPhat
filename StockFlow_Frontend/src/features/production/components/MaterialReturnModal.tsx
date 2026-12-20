@@ -11,7 +11,7 @@ import { AlertTriangle, Loader2 } from 'lucide-react';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { productionService } from '../services/productionService';
 import type { MaterialLeftover, ProductionOrderDetail } from '../types';
-import { fmtQty, guardQtyInput } from '../utils/productionFormat';
+import { fmtQty, guardQtyInput, validQtyText, parseQty } from '../utils/productionFormat';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { planErrorText } from '../utils/productionPlanFormat';
 
@@ -49,9 +49,9 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
 
   const lines = state.lines ?? [];
   const parsed = lines.map((l) => {
-    const raw = (qty[l.requirementId] ?? '').replace(',', '.').trim();
-    const value = raw === '' ? 0 : Number(raw);
-    return { l, value, invalid: !Number.isFinite(value) || value < 0 || value > l.leftoverQty + EPS };
+    const raw = qty[l.requirementId] ?? '';
+    const value = parseQty(raw);
+    return { l, value, invalid: !validQtyText(raw) || value < 0 || value > l.leftoverQty + EPS };
   });
   const hasInvalid = parsed.some((p) => p.invalid);
   const lessThanLeftover = parsed.some((p) => !p.invalid && p.value < p.l.leftoverQty - EPS);
@@ -59,7 +59,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
 
   async function submit() {
     if (hasInvalid) {
-      message.error('Số lượng nhập lại phải từ 0 đến số NVL thừa.');
+      message.error('Nhập số lượng từ 0 đến số NVL thừa, tối đa 1.000.000.000.000 và 2 chữ số thập phân.');
       return;
     }
     if (reasonMissing) {
@@ -69,7 +69,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
     setBusy(true);
     try {
       const detail = await productionService.returnMaterials(orderId, {
-        items: parsed.map((p) => ({ requirementId: p.l.requirementId, quantity: Math.round(p.value * 100) / 100 })),
+        items: parsed.map((p) => ({ requirementId: p.l.requirementId, quantity: p.value })),
         reason: reason.trim() || undefined,
       });
       const codes = detail.issues.filter((i) => i.isReturn).slice(0, 3).map((i) => i.issueCode).join(', ');

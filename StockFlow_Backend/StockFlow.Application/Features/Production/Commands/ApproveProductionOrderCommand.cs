@@ -83,6 +83,8 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
         if (_currentUser.UserId is not int userId)
             return Result.Failure<ProductionOrderDetailDto>("Không xác định được người dùng đăng nhập.");
 
+        await using var tx = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync(ProductionOrderRules.LockKey(command.ProductionOrderId), ct);
         var order = await _context.TrxProductionOrders
             .Include(o => o.DtlProductionOrderItems)
             .FirstOrDefaultAsync(o => o.ProductionOrderId == command.ProductionOrderId, ct);
@@ -123,6 +125,9 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
         var productIds = targets.Select(t => t.ProductId).Distinct().ToList();
         var products = await _context.MstProducts.Where(p => productIds.Contains(p.ProductId)).ToDictionaryAsync(p => p.ProductId, ct);
 
+        if (products.Count != productIds.Count || products.Values.Any(p => p.IsActive == false))
+            return Result.Failure<ProductionOrderDetailDto>("Thành phẩm không tồn tại hoặc đã ngừng hoạt động.");
+
         // BR-35: nhập vượt kế hoạch → hỏi xác nhận (FE hiện hộp thoại Có / Không)
         var exceed = targets.FirstOrDefault(t => t.Received + t.Line.AcceptedQuantity > t.Planned);
         if (exceed.Line != null && !req.ConfirmExceedPlan)
@@ -140,7 +145,8 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
         {
             var producible = await FinishedGoodsRules.ProducibleAsync(
                 _context, order, ct, t.Item?.ProductionOrderItemId, t.Planned);
-            if (producible is not decimal maxProducible) continue;
+            if (producible is not decimal maxProducible)
+                return Result.Failure<ProductionOrderDetailDto>($"Thành phẩm {products[t.ProductId].ProductCode} thiếu định mức hoặc có nhu cầu NVL bằng 0. Vui lòng điều chỉnh định mức trước khi duyệt.");
 
             var (acceptedSoFar, defectSoFar) = await FinishedGoodsRules.ProducedSoFarAsync(
                 _context, order.ProductionOrderId, ct, t.Item?.ProductionOrderItemId);
@@ -163,7 +169,10 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
         var lotNumber = string.IsNullOrWhiteSpace(req.LotNumber) ? order.ProductionOrderCode ?? $"LSX{order.ProductionOrderId}" : req.LotNumber.Trim();
         var now = VietnamTime.Now;
 
-        await using var tx = await _context.BeginTransactionAsync(ct);
+
+        var receiptError = await FinishedGoodsRules.ValidateReceiptAsync(_context, order, products.Values,
+            req.WarehouseId, req.ConfirmWarehouseChange, lotNumber, req.ProductionDate, ct);
+        if (receiptError != null) return Result.Failure<ProductionOrderDetailDto>(receiptError);
 
         // Tự sinh phiếu nhập thành phẩm cho từng thành phẩm (dùng chung logic với nhập thủ công)
         var codes = new List<string>();
