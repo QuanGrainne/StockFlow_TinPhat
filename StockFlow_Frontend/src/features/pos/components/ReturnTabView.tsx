@@ -107,6 +107,8 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
     if (submitting || (!tab.returnInvoiceId && !isQuick)) return;
     if (!canReturn) return message.error('Vai trò của bạn chưa được phân quyền chức năng Trả hàng.');
     if (active.length === 0) return message.warning('Chọn ít nhất 1 hàng hóa với số lượng trả lớn hơn 0.');
+    if (!isQuick && active.some((l) => l.returnSalePrice != null && l.unitPrice !== l.returnSalePrice))
+      return message.error('Giá trả phải bằng giá bán trên hóa đơn gốc. Vui lòng chọn lại hóa đơn.');
     if (walkIn && refund < mustRefund) return message.error('Khách lẻ không có công nợ — phải trả đủ tiền cho khách.');
     if (discountTooLow)
       return message.error(
