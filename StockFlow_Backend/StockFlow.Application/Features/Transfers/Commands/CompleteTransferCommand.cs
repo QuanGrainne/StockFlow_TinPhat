@@ -55,6 +55,9 @@ public class CompleteTransferCommandHandler : IRequestHandler<CompleteTransferCo
             return Result.Failure<TransferDetailDto>("Phiếu chuyển không có mặt hàng nào.");
         }
 
+        var warehouseError = await TransferHelper.ValidateWarehousesAsync(_context, transfer.SourceWarehouseId, transfer.DestWarehouseId, cancellationToken);
+        if (warehouseError != null) return Result.Failure<TransferDetailDto>(warehouseError);
+        await _context.AcquireTransactionLockAsync($"transfer-issue:{transfer.SourceWarehouseId}", cancellationToken);
         var productIds = transfer.DtlStockTransferItems.Select(i => i.ProductId).Distinct().ToList();
         var products = await _context.MstProducts
             .Where(p => productIds.Contains(p.ProductId))
@@ -62,6 +65,8 @@ public class CompleteTransferCommandHandler : IRequestHandler<CompleteTransferCo
 
         // Cho phép xuất chuyển khi tồn kho không đủ (tồn kho xuất có thể âm), giống chính sách nhập / trả hàng.
         // Màn hình tạo phiếu đã cảnh báo và yêu cầu xác nhận khi SL chuyển vượt tồn.
+        if (products.Values.Any(p => p.IsActive == false))
+            return Result.Failure<TransferDetailDto>("Phiếu có hàng đã ngừng kinh doanh. Vui lòng kiểm tra lại trước khi xuất.");
         var missing = productIds.Where(id => !products.ContainsKey(id)).ToList();
         if (missing.Count > 0)
         {

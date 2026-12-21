@@ -584,7 +584,7 @@ export default function CreatePriceBookModal({
                                 { key: 'LATEST_PURCHASE', label: 'Giá nhập cuối' },
                                 { key: 'STANDARD', label: 'Bảng giá chung' },
                                 ...existingPriceBooks
-                                  .filter(pb => !pb.isDefault && (!editingPriceBook || pb.priceBookId !== editingPriceBook.priceBookId))
+                                  .filter(pb => pb.isActive && !pb.isDefault && (!editingPriceBook || pb.priceBookId !== editingPriceBook.priceBookId))
                                   .map(pb => ({ key: `PB_${pb.priceBookId}`, label: pb.priceBookName })),
                               ]
                                 .filter(opt => !baseSearchKeyword.trim() || opt.label.toLowerCase().includes(baseSearchKeyword.toLowerCase().trim()))

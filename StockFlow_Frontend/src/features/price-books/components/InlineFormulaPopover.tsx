@@ -236,7 +236,7 @@ export default function InlineFormulaPopover({
                   { key: 'COST', label: 'Giá vốn' },
                   { key: 'STANDARD', label: 'Bảng giá chung' },
                   ...existingPriceBooks
-                    .filter(pb => pb.priceBookId !== priceBook.priceBookId && !pb.isDefault)
+                    .filter(pb => pb.isActive && pb.priceBookId !== priceBook.priceBookId && !pb.isDefault)
                     .map(pb => ({ key: `PB_${pb.priceBookId}`, label: pb.priceBookName })),
                 ]
                   .filter(opt => !searchKeyword.trim() || opt.label.toLowerCase().includes(searchKeyword.toLowerCase().trim()))

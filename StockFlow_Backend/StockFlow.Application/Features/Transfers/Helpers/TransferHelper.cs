@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using StockFlow.Application.Features.Transfers.DTOs;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
@@ -10,6 +11,31 @@ namespace StockFlow.Application.Features.Transfers.Helpers;
 
 public static class TransferHelper
 {
+    public static async Task<string?> ValidateWarehousesAsync(IStockFlowDbContext db, int source, int destination, CancellationToken ct)
+    {
+        if (source <= 0 || destination <= 0 || source == destination)
+            return "Vui lòng chọn hai kho chuyển và nhận khác nhau.";
+        var count = await db.MstWarehouses.CountAsync(w =>
+            (w.WarehouseId == source || w.WarehouseId == destination) && w.IsActive != false, ct);
+        return count == 2 ? null : "Kho chuyển hoặc kho nhận không tồn tại hoặc đã ngừng hoạt động.";
+    }
+
+    public static async Task<string?> ValidateDraftAsync(IStockFlowDbContext db, int source, int destination,
+        string? notes, List<CreateTransferItemRequest> items, CancellationToken ct)
+    {
+        if (items.Any(i => i == null || i.ProductId <= 0))
+            return "Dòng hàng chuyển không hợp lệ.";
+        if (notes?.Trim().Length > 500 || items.Any(i => i.Notes?.Trim().Length > 500))
+            return "Ghi chú phiếu và từng dòng hàng tối đa 500 ký tự.";
+        var ids = items.Select(i => i.ProductId).Distinct().ToArray();
+        if (ids.Length != items.Count)
+            return "Hàng hóa bị trùng. Vui lòng gộp số lượng theo đơn vị cơ bản.";
+        var error = await ValidateWarehousesAsync(db, source, destination, ct);
+        if (error != null) return error;
+        var count = await db.MstProducts.CountAsync(p => ids.Contains(p.ProductId) && p.IsActive != false, ct);
+        return count == ids.Length ? null : "Có hàng hóa không tồn tại hoặc đã ngừng kinh doanh.";
+    }
+
     /// <summary>
     /// Khóa theo phiếu chuyển (pg_advisory_xact_lock): xuất / nhận / hủy / sửa cùng một phiếu chạy tuần tự,
     /// request đến sau đọc lại trạng thái mới nên không nhận / xuất 2 lần, không vừa nhận vừa hủy (DEF-IT-01).

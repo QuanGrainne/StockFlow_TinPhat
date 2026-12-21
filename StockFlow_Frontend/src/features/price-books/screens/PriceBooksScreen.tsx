@@ -16,7 +16,7 @@ import { apiClient } from '@/lib/api/client';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { formatCost } from '@/lib/utils/cost';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, isVndInput, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 
 interface CategoryItem {
   categoryId: number;
@@ -54,7 +54,9 @@ export default function PriceBooksClient() {
   const [loading, setLoading] = useState<boolean>(false);
 
   // Inline edited prices: key is `${productId}_${priceBookId}` => newPrice
-  const [editedPrices, setEditedPrices] = useState<Record<string, number>>({});
+  const [editedPrices, setEditedPrices] = useState<Record<string, number | null>>({});
+  const editVersions = useRef(new Map<number, string | null>());
+  const editedCosts = useRef(new Map<string, number>());
   const [savingPrices, setSavingPrices] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
 
@@ -173,13 +175,13 @@ export default function PriceBooksClient() {
   }, [loadMatrix]);
 
   // Track Inline price edit (rowId: productId, hoặc "productId:mãĐơnVị" với dòng đơn vị quy đổi)
-  const handlePriceChange = (rowId: number | string, priceBookId: number, rawVal: string) => {
-    const num = Number(rawVal.replace(/\D/g, ''));
-    const key = `${rowId}_${priceBookId}`;
-    setEditedPrices(prev => ({
-      ...prev,
-      [key]: num,
-    }));
+  const handlePriceChange = (row: PriceBookMatrixItem, bookId: number, value: number | null) => {
+    const key = `${rowIdOf(row)}_${bookId}`;
+    if (!editVersions.current.has(bookId)) {
+      editVersions.current.set(bookId, priceBooks.find(b => b.priceBookId === bookId)?.updatedAt ?? null);
+    }
+    editedCosts.current.set(key, row.costPrice);
+    setEditedPrices(prev => ({ ...prev, [key]: value }));
   };
 
   // Save Inline Edits
@@ -189,7 +191,12 @@ export default function PriceBooksClient() {
 
     for (const k of keys) {
       const price = editedPrices[k];
-      if (!Number.isFinite(price) || price < 0 || price > MAX_PRICE_BOOK_PRICE) {
+      if (price === null) {
+        api.warning({ title: 'Vui lòng nhập đơn giá. Nếu bán với giá 0, hãy nhập số 0.' });
+        priceInputRefs.current.get(k)?.focus();
+        return;
+      }
+      if (!Number.isSafeInteger(price) || price < 0 || price > MAX_PRICE_BOOK_PRICE) {
         api.warning({
           title: 'Đơn giá không hợp lệ',
           description: `Đơn giá phải từ 0 đến ${MAX_PRICE_BOOK_PRICE.toLocaleString('vi-VN')} đ.`,
@@ -198,6 +205,8 @@ export default function PriceBooksClient() {
       }
     }
 
+    const risky = keys.filter(k => editedPrices[k] === 0 || editedPrices[k]! < (editedCosts.current.get(k) ?? 0));
+    if (risky.length && !window.confirm(`Có ${risky.length} đơn giá bằng 0 hoặc thấp hơn giá vốn. Bạn vẫn muốn lưu?`)) return;
     setSavingPrices(true);
     try {
       // Group by priceBookId
@@ -209,14 +218,13 @@ export default function PriceBooksClient() {
         const bookId = Number(k.slice(sep + 1));
         if (!grouped[bookId]) grouped[bookId] = [];
         grouped[bookId].push(
-          unitCode ? { productId: prodId, price: editedPrices[k], unitCode } : { productId: prodId, price: editedPrices[k] }
+          unitCode ? { productId: prodId, price: editedPrices[k]!, unitCode } : { productId: prodId, price: editedPrices[k]! }
         );
       }
 
-      for (const bookIdStr of Object.keys(grouped)) {
-        const bookId = Number(bookIdStr);
-        await priceBookService.updatePrices(bookId, grouped[bookId]);
-      }
+      await priceBookService.savePriceBatch(
+        Object.entries(grouped).map(([id, items]) => ({ priceBookId: Number(id), expectedUpdatedAt: editVersions.current.get(Number(id)), items }))
+      );
 
       // Đồng bộ vào localStorage để màn hình Danh mục hàng hóa cập nhật giá bán mới tức thì
       try {
@@ -229,7 +237,7 @@ export default function PriceBooksClient() {
             let changed = false;
             items.forEach((it: { productId?: number; id?: number; standardPrice?: number }) => {
               const k = `${it.productId || it.id}_${defaultBookId}`;
-              if (editedPrices[k] !== undefined) {
+              if (editedPrices[k] != null) {
                 it.standardPrice = editedPrices[k];
                 changed = true;
               }
@@ -253,8 +261,10 @@ export default function PriceBooksClient() {
         description: `Đã cập nhật đơn giá và tự động tính toán lại các bảng giá liên kết theo công thức.`,
       });
 
+      editVersions.current.clear();
+      editedCosts.current.clear();
       setEditedPrices({});
-      loadMatrix();
+      await Promise.all([loadPriceBooks(), loadMatrix()]);
     } catch (err: unknown) {
       api.error({
         title: 'Lỗi lưu giá',
@@ -364,10 +374,10 @@ export default function PriceBooksClient() {
       setSelectedPriceBookIds(prev => prev.filter(x => x !== id));
       await loadPriceBooks();
       await loadMatrix();
-    } catch {
+    } catch (err) {
       api.error({
         title: 'Lỗi xóa bảng giá',
-        description: 'Không thể xóa bảng giá này. Vui lòng thử lại.',
+        description: err instanceof Error && err.message ? err.message : 'Không thể xóa bảng giá này. Vui lòng thử lại.',
       });
     }
   };
@@ -501,21 +511,16 @@ export default function PriceBooksClient() {
           // 1. Nếu đang BẬT "Tự động cập nhật theo giá chung" (isAutoUpdate = true):
           // Giá tự động tính theo công thức từ Bảng giá chung, CHƯA ĐƯỢC PHÉP SỬA TRỰC TIẾP
           if (isAutoUpdate) {
-            let basePrice = 0;
-            if (defaultBookId) {
-              const defEditKey = `${record.productId}_${defaultBookId}`;
-              basePrice = defEditKey in editedPrices ? editedPrices[defEditKey] : (record.prices[defaultBookId] ?? 0);
-            }
-            if (book?.formulaBaseType === 'COST') {
-              basePrice = record.costPrice;
-            }
-
+            // Use the saved result unless its source has a pending inline edit.
+            const sourceId = book?.formulaBaseType === 'PRICE_BOOK'
+              ? book.formulaBasePriceBookId
+              : book?.formulaBaseType === 'STANDARD' ? defaultBookId : null;
+            const sourceEdit = sourceId ? editedPrices[`${record.productId}_${sourceId}`] : null;
             let computedPrice = record.prices[bookId] ?? 0;
-            if (book?.formulaOperator && book?.formulaValue) {
-              const delta = book.formulaUnit === 'PERCENT'
-                ? basePrice * (book.formulaValue / 100)
-                : book.formulaValue;
-              computedPrice = Math.max(0, Math.round(book.formulaOperator === '-' ? basePrice - delta : basePrice + delta));
+            if (sourceEdit != null && book) {
+              const value = book.formulaValue ?? 0;
+              const delta = book.formulaUnit === 'PERCENT' ? sourceEdit * (value / 100) : value;
+              computedPrice = Math.max(0, Math.round(book.formulaOperator === '-' ? sourceEdit - delta : sourceEdit + delta));
             }
 
             const isLoss = !isDefaultBook && record.costPrice > 0 && computedPrice > 0 && computedPrice < record.costPrice;
@@ -542,7 +547,8 @@ export default function PriceBooksClient() {
           // ĐƯỢC PHÉP CHỈNH SỬA TRỰC TIẾP!
           const editKey = `${rowId}_${bookId}`;
           const isEdited = editKey in editedPrices;
-          const currentVal = isEdited ? editedPrices[editKey] : (record.prices[bookId] ?? 0);
+          const blank = editedPrices[editKey] === null;
+          const currentVal = editedPrices[editKey] ?? record.prices[bookId] ?? 0;
           const isLoss = !isDefaultBook && record.costPrice > 0 && currentVal > 0 && currentVal < record.costPrice;
           const isOverLimit = currentVal > MAX_PRICE_BOOK_PRICE;
           const isPopoverOpen = formulaPopoverCell?.productId === record.productId && formulaPopoverCell?.bookId === bookId;
@@ -569,7 +575,7 @@ export default function PriceBooksClient() {
                     existingPriceBooks={priceBooks}
                     totalCount={totalCount}
                     onApplySingle={newPrice => {
-                      handlePriceChange(record.productId, bookId, newPrice.toString());
+                      handlePriceChange(record, bookId, newPrice);
                     }}
                     onApplyAll={async formula => {
                       await priceBookService.updatePriceBook(bookId, {
@@ -622,18 +628,32 @@ export default function PriceBooksClient() {
                       else priceInputRefs.current.delete(editKey);
                     }}
                     type="text"
-                    value={currentVal ? currencyFormatter.format(currentVal) : '0'}
+                    value={blank ? '' : currencyFormatter.format(currentVal)}
+                    disabled={savingPrices}
+                    aria-invalid={blank || isOverLimit}
+                    onPaste={e => {
+                      if (!isVndInput(e.clipboardData.getData('text'))) {
+                        e.preventDefault();
+                        api.warning({ title: 'Đơn giá phải là số nguyên không âm, ví dụ 100.000.' });
+                      }
+                    }}
+                    onBeforeInput={e => {
+                      const data = (e.nativeEvent as InputEvent).data;
+                      if (data && /[^0-9]/.test(data) && (e.nativeEvent as InputEvent).inputType === 'insertText') e.preventDefault();
+                    }}
                     onFocus={() => setFocusedCell(editKey)}
                     onBlur={() => setTimeout(() => setFocusedCell(prev => prev === editKey ? null : prev), 250)}
                     onChange={e => {
                       // Chặn ký tự ngay lúc gõ nếu vượt mốc đơn giá 10^12
+                      if (!e.target.value) return handlePriceChange(record, bookId, null);
+                      if (/[^0-9.]/.test(e.target.value)) return;
                       const result = guardUnitPriceKeystroke(e.target, currentVal, MAX_UNIT_PRICE_DIGITS);
                       if (!result) return; // bị chặn, DOM đã tự khôi phục, không đổi state
                       pricePendingCaret.current.set(editKey, result.digitsBeforeCaret);
-                      handlePriceChange(rowId, bookId, result.numericValue.toString());
+                      handlePriceChange(record, bookId, result.numericValue);
                     }}
                     className={`h-8 w-full rounded border px-2.5 text-right text-xs font-semibold outline-none transition ${
-                      isOverLimit
+                      blank || isOverLimit
                         ? 'border-rose-500 bg-rose-50 text-rose-700 font-bold ring-1 ring-rose-400 focus:border-rose-600 focus:ring-rose-300'
                         : isLoss
                         ? 'border-rose-400 bg-rose-50 text-rose-600 font-bold ring-1 ring-rose-300 focus:border-rose-500 focus:ring-rose-200'
@@ -659,7 +679,7 @@ export default function PriceBooksClient() {
     });
 
     return baseCols;
-  }, [displayedBookIds, defaultBookId, priceBooks, editedPrices, formulaPopoverCell, focusedCell, totalCount]);
+  }, [displayedBookIds, defaultBookId, priceBooks, savingPrices, api, editedPrices, formulaPopoverCell, focusedCell, totalCount]);
 
   const editedCount = Object.keys(editedPrices).length;
 

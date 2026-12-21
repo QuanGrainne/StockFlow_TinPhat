@@ -32,6 +32,20 @@ internal static class ProductFormValidation
         return null;
     }
 
+    public static async Task<string?> OtherReferenceAsync(IStockFlowDbContext db, int id, CancellationToken ct)
+    {
+        if (await db.DtlStockTransferItems.AnyAsync(i => i.ProductId == id, ct)) return "phiếu chuyển hàng";
+        if (await db.DtlStocktakeItems.AnyAsync(i => i.ProductId == id, ct)) return "phiếu kiểm kho";
+        if (await db.DtlPurchaseOrderItems.AnyAsync(i => i.ProductId == id, ct)) return "đơn mua hàng";
+        if (await db.DtlPurchaseReturnItems.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.DtlReturnRequestItems.AnyAsync(i => i.ProductId == id, ct)) return "phiếu trả hàng";
+        if (await db.MstBoms.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.DtlBomItems.AnyAsync(i => i.MaterialId == id, ct)) return "định mức nguyên vật liệu";
+        if (await db.DtlProductionPlanItems.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.DtlProductionOrderItems.AnyAsync(i => i.ProductId == id, ct)) return "kế hoạch hoặc lệnh sản xuất";
+        return null;
+    }
+
     public static string NormalizeName(string name) =>
         string.Join(" ", name.Normalize().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 

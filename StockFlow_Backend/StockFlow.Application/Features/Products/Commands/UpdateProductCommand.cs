@@ -1,4 +1,5 @@
 using MediatR;
+using StockFlow.Application.Features.PriceBooks.Services;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
@@ -48,7 +49,7 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             req.CategoryId, req.CategoryName, req.BaseUnitId, req.Uom, req.Brand, req.LocationName,
             req.Description, req.Dimensions, req.LeadTimeDays, req.ImageUrl, cancellationToken);
         if (formError != null) return Result.Failure<ProductDto>(formError);
-        var stocks = req.WarehouseStocks ?? new List<ProductWarehouseQuantity>();
+        var stocks = req.WarehouseStocks?.ToList() ?? new List<ProductWarehouseQuantity>();
         var stockError = await ProductFormValidation.CheckStocksAsync(_context, _currentUser, stocks, req.InitialStock, cancellationToken);
         if (stockError != null) return Result.Failure<ProductDto>(stockError);
 
@@ -172,11 +173,13 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             product.CategoryId = cat.CategoryId;
         }
 
+        var previousUnitId = product.BaseUnitId;
         if (req.BaseUnitId.HasValue && req.BaseUnitId.Value > 0)
         {
             product.BaseUnitId = req.BaseUnitId.Value;
         }
-        else if (!string.IsNullOrWhiteSpace(req.Uom))
+        else if (!string.IsNullOrWhiteSpace(req.Uom) &&
+                 !string.Equals(req.Uom.Trim(), product.BaseUnit?.UnitName, StringComparison.OrdinalIgnoreCase))
         {
             var uomName = req.Uom.Trim();
             var unit = await _context.MstUnits
@@ -195,6 +198,14 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             }
             product.BaseUnitId = unit.UnitId;
         }
+
+        if (product.BaseUnitId != previousUnitId &&
+            (product.TrxInventoryBalances.Any(i => i.Quantity != 0) ||
+             await _context.TrxInventoryTransactions.AnyAsync(i => i.ProductId == product.ProductId, cancellationToken) ||
+             await _context.DtlOrderItems.AnyAsync(i => i.ProductId == product.ProductId, cancellationToken) ||
+             await _context.DtlGoodsReceiptItems.AnyAsync(i => i.ProductId == product.ProductId, cancellationToken) ||
+             await ProductFormValidation.OtherReferenceAsync(_context, product.ProductId, cancellationToken) != null))
+            return Result.Failure<ProductDto>("Không thể đổi đơn vị cơ bản khi hàng còn tồn kho hoặc đã có chứng từ.");
 
         if (req.CostPrice.HasValue)
         {
@@ -246,7 +257,7 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
                 : InventoryCosting.CostOf(product.TrxInventoryBalances, newCost);
         }
 
-        if (req.StandardPrice.HasValue)
+        if (req.StandardPrice.HasValue && req.StandardPrice != product.StandardPrice)
         {
             product.StandardPrice = req.StandardPrice.Value;
 
@@ -257,8 +268,13 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             if (defaultBookItem != null)
             {
                 defaultBookItem.Price = req.StandardPrice.Value;
-                defaultBookItem.UpdatedAt = DateTime.UtcNow;
+                defaultBookItem.UpdatedAt = VietnamTime.Now;
             }
+            var defaultBook = await _context.MstPriceBooks.FirstOrDefaultAsync(b => b.IsDefault, cancellationToken);
+            if (defaultBook != null) defaultBook.UpdatedAt = VietnamTime.Now;
+            var error = await LinkedPrices.PropagateAsync(_context, defaultBook?.PriceBookId, true,
+                new Dictionary<int, decimal> { [product.ProductId] = req.StandardPrice.Value }, cancellationToken);
+            if (error != null) return Result.Failure<ProductDto>(error);
         }
 
         if (req.MinSafeStock.HasValue)
@@ -341,36 +357,11 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
 
         if (req.InitialStock.HasValue)
         {
-            var targetWhId = req.InitialWarehouseId;
-            if (!targetWhId.HasValue || targetWhId.Value <= 0)
-            {
-                var firstWh = await _context.MstWarehouses.FirstOrDefaultAsync(w => w.IsActive != false, cancellationToken);
-                targetWhId = firstWh?.WarehouseId ?? 1;
-            }
-
-            if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == targetWhId.Value && w.IsActive != false, cancellationToken)
-                || !await _currentUser.HasWarehouseAccessAsync(targetWhId.Value, cancellationToken))
-                return Result.Failure<ProductDto>("Kho không hợp lệ hoặc bạn không có quyền cập nhật tồn kho.");
-            var balance = product.TrxInventoryBalances.FirstOrDefault(b => b.WarehouseId == targetWhId.Value);
-            if (balance != null)
-            {
-                balance.Quantity = req.InitialStock.Value;
-                if (product.MovingAverageCost.HasValue)
-                {
-                    balance.UnitCost = product.MovingAverageCost.Value;
-                }
-            }
-            else
-            {
-                await _context.TrxInventoryBalances.AddAsync(new TrxInventoryBalance
-                {
-                    ProductId = product.ProductId,
-                    WarehouseId = targetWhId.Value,
-                    Quantity = req.InitialStock.Value,
-                    UnitCost = product.MovingAverageCost ?? 0,
-                    LastUpdated = DateTime.UtcNow,
-                }, cancellationToken);
-            }
+            if (req.InitialWarehouseId is not > 0)
+                return Result.Failure<ProductDto>("Vui lòng chọn kho cần điều chỉnh tồn.");
+            stocks.Add(new ProductWarehouseQuantity(req.InitialWarehouseId.Value, req.InitialStock.Value));
+            var error = await ProductFormValidation.CheckStocksAsync(_context, _currentUser, stocks, null, cancellationToken);
+            if (error != null) return Result.Failure<ProductDto>(error);
         }
 
         await _context.SaveChangesAsync(cancellationToken);

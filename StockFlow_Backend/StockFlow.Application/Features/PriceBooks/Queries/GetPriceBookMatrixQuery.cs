@@ -173,8 +173,11 @@ public class GetPriceBookMatrixQueryHandler : IRequestHandler<GetPriceBookMatrix
         var productIds = pagedProducts.Select(p => p.ProductId).ToList();
 
         // 4. Lấy trước giá của các sản phẩm trên các bảng giá đang chọn
+        var lookupIds = targetBookIds.Concat(targetBooks.Values
+            .Where(b => b.FormulaBaseType == "PRICE_BOOK" && b.FormulaBasePriceBookId.HasValue)
+            .Select(b => b.FormulaBasePriceBookId!.Value)).Distinct().ToArray();
         var priceItems = await _context.DtlPriceBookItems
-            .Where(pi => targetBookIds.Contains(pi.PriceBookId) && productIds.Contains(pi.ProductId))
+            .Where(pi => lookupIds.Contains(pi.PriceBookId) && productIds.Contains(pi.ProductId))
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
@@ -253,7 +256,14 @@ public class GetPriceBookMatrixQueryHandler : IRequestHandler<GetPriceBookMatrix
                 {
                     if (targetBooks.TryGetValue(bookId, out var targetBook) && !string.IsNullOrWhiteSpace(targetBook.FormulaBaseType))
                     {
-                        decimal sourcePrice = targetBook.FormulaBaseType == "COST" ? costPrice : standardBasePrice;
+                        var sourcePrice = targetBook.FormulaBaseType switch
+                        {
+                            "COST" => costPrice,
+                            "LATEST_PURCHASE" => latestPurchasePrice,
+                            "PRICE_BOOK" when targetBook.FormulaBasePriceBookId is int id =>
+                                priceMap.GetValueOrDefault((p.ProductId, id), standardBasePrice),
+                            _ => standardBasePrice
+                        };
                         prices[bookId] = PriceFormulaCalculator.CalculatePrice(
                             sourcePrice,
                             targetBook.FormulaOperator,

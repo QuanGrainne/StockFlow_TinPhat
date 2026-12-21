@@ -55,6 +55,18 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
             return Result.Failure<TransferDetailDto>($"Chỉ phiếu ở trạng thái 'Đang chuyển' mới có thể nhận hàng. Trạng thái hiện tại: {transfer.Status}.");
         }
 
+        var lines = command.Request.Items;
+        if (lines == null || lines.Count == 0 || lines.Count != transfer.DtlStockTransferItems.Count)
+            return Result.Failure<TransferDetailDto>("Vui lòng gửi đủ từng dòng hàng nhận, kể cả dòng nhận 0.");
+        if (lines.Any(i => i == null || i.TransferItemId is not > 0) ||
+            lines.Select(i => i.TransferItemId).Distinct().Count() != lines.Count)
+            return Result.Failure<TransferDetailDto>("Mã dòng hàng nhận bị thiếu hoặc trùng.");
+        if (command.Request.Notes?.Trim().Length > 500 || lines.Any(i => i.Notes?.Trim().Length > 500))
+            return Result.Failure<TransferDetailDto>("Ghi chú nhận và từng dòng hàng tối đa 500 ký tự.");
+        var byId = lines.ToDictionary(i => i.TransferItemId!.Value);
+        if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == transfer.DestWarehouseId && w.IsActive != false, cancellationToken))
+            return Result.Failure<TransferDetailDto>("Kho nhận không tồn tại hoặc đã ngừng hoạt động.");
+
         var productIds = transfer.DtlStockTransferItems.Select(i => i.ProductId).Distinct().ToList();
         var products = await _context.MstProducts
             .Where(p => productIds.Contains(p.ProductId))
@@ -64,35 +76,21 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
         bool hasDiscrepancy = false;
         foreach (var item in transfer.DtlStockTransferItems)
         {
-            var reqItem = command.Request.Items?.FirstOrDefault(ri =>
-                (ri.TransferItemId.HasValue && ri.TransferItemId.Value == item.TransferItemId) ||
-                ri.ProductId == item.ProductId);
+            if (!byId.TryGetValue(item.TransferItemId, out var reqItem) || reqItem.ProductId != item.ProductId ||
+                !products.TryGetValue(item.ProductId, out var product))
+                return Result.Failure<TransferDetailDto>("Dòng hàng nhận không khớp với phiếu chuyển.");
 
             var sent = item.Quantity ?? 0;
-            if (reqItem != null)
-            {
-                var label = products.TryGetValue(item.ProductId, out var p)
-                    ? $"{p.ProductCode} - {p.ProductName}"
-                    : $"#{item.ProductId}";
-                if (reqItem.ReceivedQuantity != decimal.Truncate(reqItem.ReceivedQuantity))
-                    return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận phải là số nguyên.");
-                if (reqItem.ReceivedQuantity < 0)
-                {
-                    return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận không được âm.");
-                }
-                if (reqItem.ReceivedQuantity > MoneyValidationConstants.MaxQuantity)
-                {
-                    return Result.Failure<TransferDetailDto>(
-                        $"Hàng {label}: số lượng nhận không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
-                }
-                if (reqItem.ReceivedQuantity > sent)
-                {
-                    return Result.Failure<TransferDetailDto>(
-                        $"Hàng {label}: số lượng nhận ({reqItem.ReceivedQuantity:0.###}) không được lớn hơn số lượng chuyển ({sent:0.###}).");
-                }
-            }
-
-            decimal actualReceived = reqItem?.ReceivedQuantity ?? sent;
+            var actualReceived = reqItem.ReceivedQuantity;
+            var label = $"{product.ProductCode} - {product.ProductName}";
+            if (actualReceived != decimal.Truncate(actualReceived))
+                return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận phải là số nguyên.");
+            if (actualReceived < 0)
+                return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận không được âm.");
+            if (actualReceived > MoneyValidationConstants.MaxQuantity)
+                return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận vượt giới hạn cho phép.");
+            if (actualReceived > sent)
+                return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận ({actualReceived:0.###}) không được lớn hơn số lượng chuyển ({sent:0.###}).");
             if (actualReceived < sent)
             {
                 hasDiscrepancy = true;
@@ -121,16 +119,10 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
         // 2. CHỈ cộng đúng SL_Nhận vào kho nhận, theo giá vốn lúc xuất → giá vốn kho nhận tính lại bình quân
         foreach (var item in transfer.DtlStockTransferItems)
         {
-            var reqItem = command.Request.Items?.FirstOrDefault(ri =>
-                (ri.TransferItemId.HasValue && ri.TransferItemId.Value == item.TransferItemId) ||
-                ri.ProductId == item.ProductId);
-
-            decimal actualReceived = reqItem?.ReceivedQuantity ?? (item.Quantity ?? 0);
+            var reqItem = byId[item.TransferItemId];
+            var actualReceived = reqItem.ReceivedQuantity;
             item.ReceivedQuantity = actualReceived;
-            if (reqItem != null)
-            {
-                item.ReceiveNotes = string.IsNullOrWhiteSpace(reqItem.Notes) ? null : reqItem.Notes.Trim();
-            }
+            item.ReceiveNotes = string.IsNullOrWhiteSpace(reqItem.Notes) ? null : reqItem.Notes.Trim();
 
             var product = products[item.ProductId];
             var unitCost = item.UnitCost
