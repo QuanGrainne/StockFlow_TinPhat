@@ -21,6 +21,8 @@ internal static class ProductFormValidation
         if (initialStock.HasValue || stocks.Any(s => s == null || s.WarehouseId <= 0 ||
             s.Quantity is < 0 or > MoneyValidationConstants.MaxQuantity))
             return "Dữ liệu tồn kho không hợp lệ.";
+        if (stocks.Any(s => decimal.Truncate(s.Quantity) != s.Quantity))
+            return "Số lượng tồn từng kho phải là số nguyên.";
         var ids = stocks.Select(s => s.WarehouseId).ToArray();
         if (ids.Distinct().Count() != ids.Length) return "Kho bị trùng.";
         if (await db.MstWarehouses.CountAsync(w => ids.Contains(w.WarehouseId) && w.IsActive != false, ct) != ids.Length)

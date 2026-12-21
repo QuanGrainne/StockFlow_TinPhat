@@ -1,5 +1,6 @@
 'use client';
 
+import { confirmPurchasePrices } from '@/features/purchases/utils/confirmPurchasePrices';
 import LimitedText from '@/components/LimitedText';
 import {
   StarFilled,
@@ -51,6 +52,7 @@ import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react'
 import * as XLSX from 'xlsx';
 import PurchaseFilterSidebar from '@/features/purchases/components/PurchaseFilterSidebar';
 import { purchasePayableError } from '../utils/payableLimit';
+import { purchaseOrderService } from '@/features/purchase-orders/services/purchaseOrderService';
 import { purchaseService } from '@/features/purchases/services/purchaseService';
 import { printPurchaseReceipt } from '@/features/purchases/utils/printPurchaseReceipt';
 import { PurchaseListRecord, PurchaseDetail, PurchaseItem, PurchasePayment, PurchaseReturnSummary, isProductionReturn } from '@/features/purchases/types';
@@ -330,6 +332,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
   // Action Modals State
   const [completingRecord, setCompletingRecord] = useState<PurchaseListRecord | null>(null);
   const [completePaidAmount, setCompletePaidAmount] = useState<number>(0);
+  const [completeDeposit, setCompleteDeposit] = useState(0);
   const [completePaymentMethod, setCompletePaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
 
   const [cancellingRecord, setCancellingRecord] = useState<PurchaseListRecord | null>(null);
@@ -539,10 +542,18 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
 
   // ─── 3. Action Handlers (Complete, Cancel, Print, Duplicate) ───────────────
 
-  function openCompleteModal(record: PurchaseListRecord) {
-    setCompletingRecord(record);
-    setCompletePaidAmount(record.totalAmount);
-    setCompletePaymentMethod('CASH');
+  async function openCompleteModal(record: PurchaseListRecord) {
+    try {
+      const detail = await purchaseService.getPurchaseById(record.grId);
+      const po = detail.purchaseOrderId ? await purchaseOrderService.getPurchaseOrder(detail.purchaseOrderId) : null;
+      const deposit = Math.min(po?.depositAmount ?? 0, detail.totalAmount);
+      setCompleteDeposit(deposit);
+      setCompletingRecord({ ...record, totalAmount: detail.totalAmount });
+      setCompletePaidAmount(detail.totalAmount - deposit);
+      setCompletePaymentMethod('CASH');
+    } catch {
+      message.error('Không tải được số tiền đã trả trước. Vui lòng mở lại phiếu.');
+    }
   }
 
   async function handleConfirmComplete() {
@@ -555,6 +566,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
         message.warning(limitError);
         return;
       }
+      if (!(await confirmPurchasePrices(detail.partnerId, detail.items.filter(i => i.quantity > 0)))) return;
       const res = await purchaseService.completePurchase(completingRecord.grId, {
         paidAmount: completePaidAmount,
         paymentMethod: completePaymentMethod,
@@ -567,7 +579,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
       setPurchases((prev) =>
         prev.map((p) =>
           p.grId === completingRecord.grId
-            ? { ...p, status: 'COMPLETED', paidAmount: completePaidAmount, debtAmount: Math.max(0, p.totalAmount - completePaidAmount) }
+            ? { ...p, status: 'COMPLETED', paidAmount: res.paidAmount, debtAmount: res.debtAmount }
             : p
         )
       );
@@ -1617,7 +1629,10 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                 className="w-full font-medium"
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                Công nợ còn lại sau thanh toán: <strong>{currencyFormatter.format(Math.max(0, completingRecord.totalAmount - completePaidAmount))} đ</strong>
+                {completeDeposit > 0 && <>Trừ tiền trả trước: {currencyFormatter.format(completeDeposit)} đ<br /></>}
+                {completePaidAmount + completeDeposit > completingRecord.totalAmount
+                  ? <label className="inline-flex items-center gap-1.5"><input type="radio" checked readOnly /> Tiền thừa tính vào công nợ NCC</label> : 'Còn nợ trên phiếu'}{' '}
+                <strong>{currencyFormatter.format(Math.abs(completingRecord.totalAmount - completeDeposit - completePaidAmount))} đ</strong>
               </p>
             </div>
 

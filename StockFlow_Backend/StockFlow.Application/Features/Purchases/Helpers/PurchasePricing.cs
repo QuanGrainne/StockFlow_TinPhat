@@ -49,7 +49,7 @@ public static class PurchasePricing
 
     public static string? ValidatePayableIncrease(decimal? currentPayable, decimal debtDelta)
     {
-        if (debtDelta > 0 && (currentPayable ?? 0) + debtDelta > MaxMoneyAmount)
+        if (Math.Abs((currentPayable ?? 0) + debtDelta) > MaxMoneyAmount)
         {
             return $"Công nợ nhà cung cấp sau giao dịch vượt quá giới hạn tối đa cho phép ({MaxMoneyAmount:N0} đ).";
         }

@@ -32,6 +32,8 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
 
     public async Task<Result<PurchaseDetailDto>> Handle(CompletePurchaseCommand command, CancellationToken cancellationToken)
     {
+        using var transaction = await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync($"goods-receipt:{command.Id}", cancellationToken);
         var receipt = await _context.TrxGoodsReceipts
             .Include(r => r.Warehouse)
             .Include(r => r.Partner)
@@ -56,6 +58,23 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             return Result.Failure<PurchaseDetailDto>("Phiếu nhập hàng này đã bị hủy, không thể hoàn thành.");
         }
 
+        if (!string.Equals(receipt.Status, "DRAFT", StringComparison.OrdinalIgnoreCase))
+            return Result.Failure<PurchaseDetailDto>("Chỉ được hoàn thành phiếu nhập tạm.");
+        if (PurchaseValidation.Payment(command.Request.PaidAmount, command.Request.PaymentMethod) is string paymentError)
+            return Result.Failure<PurchaseDetailDto>(paymentError);
+        if (receipt.Partner == null)
+            return Result.Failure<PurchaseDetailDto>("Không tìm thấy nhà cung cấp.");
+        if (PurchaseValidation.Active(receipt.Warehouse, receipt.Partner,
+            receipt.DtlGoodsReceiptItems.Select(i => i.Product)) is string activeError)
+            return Result.Failure<PurchaseDetailDto>(activeError);
+        var lines = receipt.DtlGoodsReceiptItems.Select(i => new CreatePurchaseItemRequest(
+            i.ProductId, PurchaseStockOps.Quantity(i), i.UnitPrice ?? 0, i.DiscountPercent ?? 0,
+            LotId: i.LotId, DefectQuantity: i.DefectiveQty ?? 0)).ToList();
+        foreach (var line in lines)
+            if (PurchaseItemMapper.ValidateQuantities(line) is string quantityError)
+                return Result.Failure<PurchaseDetailDto>(quantityError);
+        if (await PurchaseValidation.LotsAsync(_context, lines, cancellationToken) is string lotError)
+            return Result.Failure<PurchaseDetailDto>(lotError);
         if (receipt.DtlGoodsReceiptItems.Count == 0)
         {
             return Result.Failure<PurchaseDetailDto>("Phiếu nhập hàng không có mặt hàng nào để nhập kho.");
@@ -77,8 +96,12 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
         // (giá / mặt hàng đã kiểm lúc lưu phiếu tạm nên không kiểm lại)
         if (receipt.PurchaseOrderId.HasValue)
         {
-            var orderedAt = await _context.TrxPurchaseOrders.Where(o => o.PoId == receipt.PurchaseOrderId.Value)
-                .Select(o => o.OrderDate).FirstOrDefaultAsync(cancellationToken);
+            await _context.AcquireTransactionLockAsync($"purchase-order:{receipt.PurchaseOrderId.Value}", cancellationToken);
+            var po = await _context.TrxPurchaseOrders.AsNoTracking()
+                .FirstOrDefaultAsync(o => o.PoId == receipt.PurchaseOrderId.Value, cancellationToken);
+            if (po == null || po.Status is not (PurchaseOrderHelper.Ordered or PurchaseOrderHelper.Partial))
+                return Result.Failure<PurchaseDetailDto>("Phiếu đặt không còn ở trạng thái chờ nhập hàng.");
+            var orderedAt = po.OrderDate;
             if (VietnamTime.Before(VietnamTime.Now, orderedAt))
                 return Result.Failure<PurchaseDetailDto>("Thời gian nhập không được trước lúc đặt hàng.");
             var poLineError = await PurchaseOrderHelper.ValidateReceiptLinesAsync(
@@ -94,8 +117,6 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
         int warehouseId = receipt.WarehouseId;
         // Thời điểm xác nhận nhập kho theo giờ Việt Nam
         DateTime receivedDate = VietnamTime.Now;
-
-        using var transaction = await _context.BeginTransactionAsync(cancellationToken);
 
         try
         {
@@ -127,6 +148,7 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
                     transactionDate: receivedDate);
             }
 
+            totalAmount = SupplierDebtCalculator.RoundReceiptTotal(totalAmount);
             // 2. Xử lý thanh toán & Công nợ
             var totalLimitError = PurchasePricing.ValidateTotalAmount(totalAmount, totalAmount);
             if (totalLimitError != null)
@@ -142,7 +164,7 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             decimal depositApplied = receipt.PurchaseOrderId.HasValue
                 ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, receipt.PurchaseOrderId.Value, receipt.GrId, totalAmount, cancellationToken)
                 : 0;
-            decimal paidNow = Math.Clamp(command.Request.PaidAmount, 0, totalAmount - depositApplied);
+            decimal paidNow = Math.Min(command.Request.PaidAmount, totalAmount - depositApplied);
             decimal paidAmount = depositApplied + paidNow;
             decimal debtAmount = Math.Max(0, totalAmount - paidAmount);
 
@@ -165,16 +187,11 @@ public class CompletePurchaseCommandHandler : IRequestHandler<CompletePurchaseCo
             }
 
             // Phần trả trước đã trừ công nợ lúc trả nên cộng lại ở đây (nợ tăng = tiền hàng − tiền trả thêm lúc nhập)
-            if (debtAmount + depositApplied > 0 && receipt.Partner != null)
-            {
-                var payableError = PurchasePricing.ValidatePayableIncrease(receipt.Partner.CurrentPayable, debtAmount + depositApplied);
-                if (payableError != null)
-                {
-                    if (transaction != null) await transaction.RollbackAsync(cancellationToken);
-                    return Result.Failure<PurchaseDetailDto>(payableError);
-                }
-                receipt.Partner.CurrentPayable = (receipt.Partner.CurrentPayable ?? 0) + debtAmount + depositApplied;
-            }
+            var payableError = PurchasePricing.ValidatePayableIncrease(receipt.Partner.CurrentPayable, totalAmount - command.Request.PaidAmount);
+            if (payableError != null) return Result.Failure<PurchaseDetailDto>(payableError);
+            receipt.Partner.CurrentPayable = (receipt.Partner.CurrentPayable ?? 0) + debtAmount + depositApplied;
+            await SupplierExcessPayment.RecordAsync(_context, receipt.Partner, command.Request.PaidAmount - paidNow,
+                command.Request.PaymentMethod, receivedDate, currentUserId, receipt.GrCode, receipt.GrId, cancellationToken);
 
             // Mặt hàng NCC chưa có trong danh sách "Mặt hàng cung cấp" thì thêm vào (gợi ý NCC khi đặt hàng, BUG-03)
             await ProductSupplierLinks.EnsureFromReceiptAsync(_context, receipt.PartnerId,

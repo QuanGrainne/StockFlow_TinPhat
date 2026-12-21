@@ -31,18 +31,22 @@ public static class PurchaseItemMapper
 
     /// <summary>
     /// Kiểm tra SL đạt / SL lỗi của dòng nhập. Trả về thông báo lỗi hoặc null.
-    /// - SL lỗi: không âm, tối đa 2 chữ số thập phân.
+    /// - SL lỗi: số nguyên không âm.
     /// - SL đạt không âm; SL thực nhận (đạt + lỗi) phải &gt; 0. SL đạt = 0 khi cả dòng là hàng lỗi
     ///   (vẫn lưu dòng để lập phiếu trả hàng lỗi cho NCC).
     /// </summary>
     public static string? ValidateQuantities(CreatePurchaseItemRequest item)
     {
+        if (item.DiscountPercent is < 0 or > 100)
+            return $"Giảm giá của sản phẩm #{item.ProductId} phải từ 0% đến 100%.";
         if (item.DefectQuantity < 0)
             return $"Số lượng lỗi của sản phẩm ID #{item.ProductId} không được âm.";
-        if (decimal.Round(item.DefectQuantity, 2) != item.DefectQuantity)
-            return $"Số lượng lỗi của sản phẩm ID #{item.ProductId} có tối đa 2 chữ số thập phân.";
+        if (PurchaseValidation.IsFractional(item.DefectQuantity))
+            return $"Số lượng lỗi của sản phẩm ID #{item.ProductId} phải là số nguyên.";
         if (item.Quantity < 0)
             return $"Số lượng đạt của sản phẩm ID #{item.ProductId} không được âm.";
+        if (PurchaseValidation.IsFractional(item.Quantity))
+            return $"Số lượng đạt của sản phẩm #{item.ProductId} phải là số nguyên.";
         if (item.Quantity + item.DefectQuantity <= 0)
             return $"Số lượng nhận của sản phẩm ID #{item.ProductId} phải lớn hơn 0.";
         return null;

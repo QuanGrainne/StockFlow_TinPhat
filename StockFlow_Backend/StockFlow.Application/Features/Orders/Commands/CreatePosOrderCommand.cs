@@ -48,6 +48,7 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
             // số trong thông báo khớp MoneyValidationConstants.MaxQuantity
             item.RuleFor(i => i.Quantity)
                 .GreaterThan(0).WithMessage("Số lượng sản phẩm phải lớn hơn 0 (POS-005, POS-006).")
+                .Must(q => q == decimal.Truncate(q)).WithMessage("Số lượng phải là số nguyên dương.")
                 .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
                 .WithMessage("Số lượng sản phẩm vượt quá giới hạn 1.000.000.000.000 (POS-008).");
 

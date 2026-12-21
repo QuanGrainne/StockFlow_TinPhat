@@ -142,6 +142,10 @@ export function buildProductImport(
     const code = text(row, idx.code);
     const name = text(row, idx.name);
     if (!code && !name) return;
+    for (const column of [idx.stock, idx.minStock, idx.maxStock]) {
+      const raw = text(row, column);
+      if (raw && !/^\d+$/.test(raw)) throw new Error(`Dòng ${i + 2}: tồn kho và ngưỡng tồn phải là số nguyên không âm.`);
+    }
     const activeRaw = num(row, idx.isActive);
     const directRaw = num(row, idx.isDirectSale);
     parsed.push({
@@ -238,7 +242,7 @@ export function buildProductImport(
           Barcode: '',
           CostPrice: u.row.costPrice ?? round(baseCost * u.rate),
           SalePrice: u.row.salePrice ?? round(baseSale * u.rate),
-          Stock: round(stock / u.rate),
+          Stock: Math.floor(stock / u.rate),
         })),
       ];
       const attributes = base.attrs.map((a) => ({ Name: a.name, Values: [a.value] }));

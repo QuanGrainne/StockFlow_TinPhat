@@ -93,81 +93,23 @@ export function fmtDateOnly(value?: string | null): string {
 
 export const isDateInRange = (iso: string): boolean => iso >= PLAN_MIN_DATE && iso <= PLAN_MAX_DATE;
 
-/** Cho phép gõ dở nhóm nghìn và phần thập phân. parsePlanQty kiểm tra lại khi lưu. */
+/** SL kế hoạch nhập bằng chữ số, không tự bỏ dấu để tránh biến 1,5 thành 15. */
 export function allowPlanQtyInput(text: string): boolean {
-  if (text === '') return true;
-  const plain = /^\d+(?:[.,]\d{0,2})?$/;
-  const grouping = /^\d{1,3}(?:\.\d{3})*\.\d{0,3}$/;
-  const groupedDecimal = /^\d{1,3}(?:\.\d{3})+,\d{0,2}$/;
-  return (plain.test(text) || grouping.test(text) || groupedDecimal.test(text)) && !planQtyExceedsMax(text);
+  return /^(?:[1-9]\d*)?$/.test(text) && !digitStringExceeds(text, MAX_QUANTITY_DIGITS);
 }
 
 export interface QtyParseResult {
   value: number;
   error: string | null;
-  /** Giá trị đã hiểu, hiện dưới ô khi người dùng có gõ dấu chấm (dễ nhầm hàng nghìn / thập phân) */
   hint: string | null;
 }
 
-/**
- * Tách chuỗi số lượng đang gõ thành phần nguyên (đã bỏ dấu phân cách nghìn) và phần thập phân.
- * Phân biệt dấu thập phân đúng như parsePlanQty: dấu ',' ở bất kỳ đâu, hoặc dấu '.' đứng trước
- * 1–2 chữ số cuối chuỗi ('1000.5'). Dấu '.' trước đúng 3 chữ số là phân cách nghìn ('1.000').
- */
-export function splitPlanQty(text: string): { integerDigits: string; decimals: string } {
-  const s = text.replace(/\s/g, '');
-  const commaAt = s.indexOf(',');
-  const dotDecimal = commaAt < 0 ? /\.(\d{1,2})$/.exec(s) : null;
-  if (commaAt >= 0) return { integerDigits: s.slice(0, commaAt).replace(/\D/g, ''), decimals: s.slice(commaAt + 1) };
-  if (dotDecimal) {
-    return { integerDigits: s.slice(0, s.length - dotDecimal[0].length).replace(/\D/g, ''), decimals: dotDecimal[1] };
-  }
-  return { integerDigits: s.replace(/\D/g, ''), decimals: '' };
-}
-
-/**
- * Chuỗi đang gõ đã vượt mốc số lượng 10^12 hay chưa — so sánh bằng chuỗi chữ số, không qua Number
- * để không mất độ chính xác với số lớn. Dùng để chặn ngay lúc gõ / dán, trước khi vào state.
- * Đúng bằng mốc thì cho qua, nhưng thêm phần thập phân khác 0 là vượt ('1.000.000.000.000,5').
- */
-export function planQtyExceedsMax(text: string): boolean {
-  const { integerDigits, decimals } = splitPlanQty(text);
-  if (digitStringExceeds(integerDigits, MAX_QUANTITY_DIGITS)) return true;
-  return integerDigits.replace(/^0+(?=\d)/, '') === MAX_QUANTITY_DIGITS && /[1-9]/.test(decimals);
-}
-
-/**
- * Đọc số lượng người dùng gõ theo kiểu Việt Nam (V-05):
- * - Dấu phẩy là phần thập phân: "10,5" → 10,5.
- * - Dấu chấm theo sau đúng 3 chữ số là phân cách hàng nghìn: "1.000" → 1000; "1.000,5" → 1000,5.
- * - Dấu chấm theo sau 1–2 chữ số là phần thập phân: "10.5" → 10,5.
- * - Không nhận khoảng trắng, số âm, ký hiệu khoa học (1e3), quá 2 chữ số thập phân,
- *   vượt mốc số lượng chung 1.000.000.000.000 (ô nhập đã chặn sẵn bằng planQtyExceedsMax).
- */
 export function parsePlanQty(text: string): QtyParseResult {
-  const s = text;
-  if (!s) return { value: NaN, error: 'Vui lòng nhập số lượng.', hint: null };
-
-  let normalized: string | null = null;
-  if (/^\d+$/.test(s)) normalized = s;
-  else if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) normalized = s.replace(/\./g, '').replace(',', '.');
-  else if (/^\d+[.,]\d{1,2}$/.test(s)) normalized = s.replace(',', '.');
-
-  if (normalized === null) {
-    if (s.startsWith('-')) return { value: NaN, error: 'Số lượng phải lớn hơn 0.', hint: null };
-    if (/^\d+([.,]\d+)?$/.test(s)) return { value: NaN, error: 'Số lượng có tối đa 2 chữ số thập phân.', hint: null };
-    return {
-      value: NaN,
-      error: 'Số lượng không đúng định dạng. Dùng dấu phẩy cho phần thập phân, dấu chấm phân cách hàng nghìn (VD 1.000,5).',
-      hint: null,
-    };
-  }
-
-  const value = Number(normalized);
-  const hint = s.includes('.') ? `Hiểu là: ${String(value).replace('.', ',')}` : null;
-  if (!(value > 0)) return { value, error: 'Số lượng phải lớn hơn 0.', hint };
-  if (value > PLAN_MAX_QTY) return { value, error: 'Số lượng tối đa 1.000.000.000.000.', hint };
-  return { value, error: null, hint };
+  const value = Number(text);
+  const error = !text ? 'Vui lòng nhập số lượng.'
+    : !/^\d+$/.test(text) || value <= 0 ? 'Số lượng phải là số nguyên dương.'
+    : value > PLAN_MAX_QTY ? 'Số lượng tối đa 1.000.000.000.000.' : null;
+  return { value: error ? NaN : value, error, hint: null };
 }
 
 export interface PlanFormLine {

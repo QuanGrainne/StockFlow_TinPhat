@@ -250,6 +250,7 @@ function CartQtyInput({
       inputMode="numeric"
       value={value}
       onChange={(e) => {
+        if (!/^\d*$/.test(e.target.value)) return;
         const result = guardUnitPriceKeystroke(e.target, value, MAX_QUANTITY_DIGITS, (v) => String(v));
         if (!result) return; // bị chặn, DOM đã tự khôi phục số trơn cũ, không gọi onChange
         pendingCaretDigits.current = result.digitsBeforeCaret;

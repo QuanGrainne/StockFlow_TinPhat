@@ -4,6 +4,7 @@
 // nhập SL đạt / SL lỗi từng mặt hàng → hệ thống tự sinh phiếu nhập Hoàn thành theo đơn giá, % giảm giá của phiếu đặt,
 // cộng tồn kho SL đạt (giá vốn BQ gia quyền), ghi công nợ NCC và cập nhật trạng thái phiếu đặt.
 
+import { confirmPurchasePrices } from '@/features/purchases/utils/confirmPurchasePrices';
 import BusinessTimeInput from '@/components/BusinessTimeInput';
 import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
 import LimitedText from '@/components/LimitedText';
@@ -53,13 +54,20 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'BANK_TRANSFER'>('CASH');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState<{ id: string; text: string } | null>(null);
+  const warn = (id: string, text: string) => {
+    setIssue({ id, text });
+    requestAnimationFrame(() => document.getElementById(id)?.focus());
+  };
 
   // Giảm giá phiếu đặt chỉ áp vào lần nhập đầu tiên (giống backend)
   const receivedBefore = po.receipts.some((r) => r.status === 'COMPLETED');
   const orderDiscount = receivedBefore ? 0 : po.discountAmount || 0;
 
-  const setLine = (productId: number, patch: Partial<Line>) =>
+  const setLine = (productId: number, patch: Partial<Line>) => {
+    setIssue(null);
     setLines((prev) => prev.map((l) => (l.productId === productId ? { ...l, ...patch } : l)));
+  };
 
   const lineTotal = (productId: number, accepted: number) => {
     const item = orderItems.find((i) => i.productId === productId);
@@ -70,24 +78,29 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
   const goodsTotal = lines.reduce((s, l) => s + lineTotal(l.productId, l.accepted), 0);
   const discount = Math.min(orderDiscount, goodsTotal);
   const payable = Math.round(goodsTotal - discount);
+  const deposit = Math.min(po.depositAmount ?? 0, payable);
+  const remaining = payable - deposit;
   const totalAccepted = lines.reduce((s, l) => s + l.accepted, 0);
   const totalDefect = lines.reduce((s, l) => s + l.defect, 0);
 
   const submit = async () => {
     const dateError = actualError(receivedAt, 'Thời gian nhập hàng', po.orderDate);
-    if (dateError) return message.warning(dateError);
+    if (dateError) return warn('receive-time', dateError);
     const active = lines.filter((l) => l.accepted > 0 || l.defect > 0);
     if (active.length === 0) {
-      message.warning('Vui lòng nhập số lượng nhận của ít nhất 1 mặt hàng.');
-      return;
+      return warn('receive-' + orderItems[0]?.productId, 'Vui lòng nhập số lượng nhận của ít nhất 1 mặt hàng.');
     }
-    if (active.some((l) => l.accepted <= 0)) {
-      message.warning('Số lượng đạt phải lớn hơn 0. Mặt hàng lỗi toàn bộ thì để trống dòng và ghi chú lý do.');
-      return;
-    }
-    if (active.some((l) => l.accepted > MAX_QUANTITY || l.defect > MAX_QUANTITY || l.accepted + l.defect > MAX_QUANTITY)) {
-      message.warning(`Số lượng nhập mỗi mặt hàng không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`);
-      return;
+    for (const item of orderItems) {
+      const line = lines.find(l => l.productId === item.productId);
+      if (!line || (!line.accepted && !line.defect)) continue;
+      const id = 'receive-' + item.productId;
+      const remaining = round2(item.orderedQty - item.receivedQty);
+      if (!Number.isInteger(line.accepted) || line.accepted <= 0) return warn(id, 'Số lượng đạt phải là số nguyên dương.');
+      if (!Number.isInteger(line.defect) || line.defect < 0) return warn(id + '-defect', 'Số lượng lỗi phải là số nguyên không âm.');
+      if (line.accepted + line.defect > Math.min(remaining, MAX_QUANTITY)) {
+        return warn(line.accepted > remaining ? id : id + '-defect',
+          'SL giao gồm cả hàng lỗi không được vượt ' + Math.min(remaining, MAX_QUANTITY).toLocaleString('vi-VN') + '.');
+      }
     }
     // Tổng tiền/aggregate dùng mốc 10^24 — so sánh bằng chuỗi chữ số, không qua Number để không mất độ chính xác
     if (
@@ -98,8 +111,7 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
       return;
     }
     if (totalDefect > 0 && !notes.trim()) {
-      message.warning('Có hàng lỗi — vui lòng ghi chú lý do / hướng xử lý (trả NCC, đổi hàng...).');
-      return;
+      return warn('receive-notes', 'Có hàng lỗi, vui lòng ghi chú lý do và hướng xử lý.');
     }
     if (notes.trim().length > 500) {
       message.warning('Ghi chú không được vượt quá 500 ký tự.');
@@ -107,9 +119,11 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
     }
     setSaving(true);
     try {
+      if (!(await confirmPurchasePrices(po.partnerId,
+        orderItems.filter(item => active.some(line => line.productId === item.productId && line.accepted > 0))))) return;
       const updated = await purchaseOrderService.receivePurchaseOrder(po.poId, {
         receivedDate: receivedAt ? vnIso(receivedAt) : undefined,
-        paidAmount: Math.min(paidAmount, payable),
+        paidAmount,
         paymentMethod,
         notes: notes.trim() || null,
         lines: active.map((l) => ({ productId: l.productId, quantity: l.accepted, defectQuantity: l.defect })),
@@ -168,17 +182,21 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                       <td className="py-2 px-3 text-right font-mono">{qty(item.receivedQty)}</td>
                       <td className="py-2 px-3 text-right">
                         <DecimalInput
+                          id={'receive-' + item.productId}
                           value={line.accepted}
                           onChange={(v) => setLine(item.productId, { accepted: v ?? 0 })}
                           className={qtyInputCls}
                         />
+                        {issue?.id === 'receive-' + item.productId && <p role="alert" className="text-xs text-red-600">{issue.text}</p>}
                       </td>
                       <td className="py-2 px-3 text-right">
                         <DecimalInput
+                          id={'receive-' + item.productId + '-defect'}
                           value={line.defect}
                           onChange={(v) => setLine(item.productId, { defect: v ?? 0 })}
                           className={`${qtyInputCls} ${line.defect > 0 ? '!border-[#fb2c36] text-[#fb2c36]' : ''}`}
                         />
+                        {issue?.id === 'receive-' + item.productId + '-defect' && <p role="alert" className="text-xs text-red-600">{issue.text}</p>}
                       </td>
                       <td className="py-2 px-3 text-right font-mono">
                         {fmt(item.unitPrice)}
@@ -196,17 +214,19 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
             <div className="space-y-3">
               <label className="block">
                 <span className="block text-[12px] font-semibold text-[#677484] mb-1">Thời gian nhập</span>
-                <BusinessTimeInput label="Thời gian nhập hàng" earliest={po.orderDate} value={receivedAt} onChange={(e) => setReceivedAt(e.target.value)} className={`${inputCls} w-full`} />
+                <BusinessTimeInput id="receive-time" label="Thời gian nhập hàng" earliest={po.orderDate} value={receivedAt} onChange={(e) => { setReceivedAt(e.target.value); setIssue(null); }} className={`${inputCls} w-full`} />
+                {issue?.id === 'receive-time' && <span role="alert" className="text-xs text-red-600">{issue.text}</span>}
               </label>
               <label className="block">
                 <span className="block text-[12px] font-semibold text-[#677484] mb-1">
                   Ghi chú {totalDefect > 0 && <span className="text-[#fb2c36]">* (bắt buộc khi có hàng lỗi)</span>}
                 </span>
                 <LimitedText as="textarea"
+                  id="receive-notes"
                   rows={3}
                   maxLength={500}
                   value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
+                  onChange={(e) => { setNotes(e.target.value); setIssue(null); }}
                   placeholder={totalDefect > 0 ? 'Lý do lỗi, hướng xử lý (trả NCC, đổi hàng...)' : 'Ghi chú phiếu nhập'}
                   className={`w-full px-2.5 py-2 rounded-[8px] border focus:outline-none text-[13px] resize-none ${
                     notes.length >= 500
@@ -214,6 +234,7 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                       : 'border-slate-300 focus:border-[#0070f4]'
                   }`}
                 />
+                {issue?.id === 'receive-notes' && <span role="alert" className="text-xs text-red-600">{issue.text}</span>}
               </label>
             </div>
 
@@ -232,9 +253,12 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                 <dt className="text-[#677484]">Giảm giá phiếu {receivedBefore && <span className="text-[11px]">(đã áp ở lần nhập trước)</span>}</dt>
                 <dd className="font-mono">{fmt(discount)}</dd>
               </div>
+              {deposit > 0 && <div className="flex justify-between">
+                <dt>Trừ tiền trả trước</dt><dd>{fmt(deposit)}</dd>
+              </div>}
               <div className="flex justify-between border-t border-slate-200 pt-2">
                 <dt className="font-semibold">Cần trả NCC</dt>
-                <dd className="font-mono font-semibold">{fmt(payable)}</dd>
+                <dd className="font-mono font-semibold">{fmt(remaining)}</dd>
               </div>
               <div className="flex items-center justify-between gap-3">
                 <dt className="text-[#677484]">Tiền trả NCC</dt>
@@ -253,14 +277,14 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                     blockOnExceed
                     maxDigits={MAX_PAYMENT_AMOUNT_DIGITS}
                     errorMessage={`Tiền trả NCC không được vượt quá ${MAX_PAYMENT_AMOUNT.toLocaleString('vi-VN')} đ.`}
-                    onChange={(v) => setPaidAmount(Math.min(v, payable))}
+                    onChange={setPaidAmount}
                     className="w-32"
                   />
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-[#677484]">Tính vào công nợ</dt>
-                <dd className="font-mono">{fmt(Math.max(0, payable - paidAmount))}</dd>
+                <dt className="text-[#677484]">{paidAmount > remaining ? <label className="inline-flex items-center gap-1.5"><input type="radio" checked readOnly /> Tiền thừa tính vào công nợ NCC</label> : 'Tính vào công nợ'}</dt>
+                <dd className="font-mono">{fmt(Math.abs(remaining - paidAmount))}</dd>
               </div>
             </dl>
           </div>

@@ -58,6 +58,13 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
     public async Task<Result<PurchaseDetailDto>> Handle(CreatePurchaseCommand command, CancellationToken cancellationToken)
     {
         var req = command.Request;
+        var status = req.Status?.Trim().ToUpperInvariant();
+        if (status is not ("DRAFT" or "COMPLETED"))
+            return Result.Failure<PurchaseDetailDto>("Trạng thái phiếu nhập không hợp lệ.");
+        if (status == "DRAFT" && req.PaidAmount != 0)
+            return Result.Failure<PurchaseDetailDto>("Phiếu nhập tạm không ghi nhận thanh toán.");
+        if (PurchaseValidation.Payment(req.PaidAmount, req.PaymentMethod) is string paymentError)
+            return Result.Failure<PurchaseDetailDto>(paymentError);
 
         // 1. Kiểm tra tính hợp lệ của danh sách mặt hàng nhập
         if (req.Items == null || req.Items.Count == 0)
@@ -81,10 +88,8 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
         {
             return Result.Failure<PurchaseDetailDto>(MoneyLimits.TotalTooLargeMessage("phiếu nhập hàng"));
         }
-        if (!MoneyLimits.IsWithin(Math.Max(0, req.PaidAmount)))
-        {
-            return Result.Failure<PurchaseDetailDto>($"Tiền trả nhà cung cấp vượt quá giới hạn {MoneyLimits.MaxAmountText}.");
-        }
+        if (await PurchaseValidation.LotsAsync(_context, req.Items, cancellationToken) is string lotError)
+            return Result.Failure<PurchaseDetailDto>(lotError);
 
         // 2. Xác định kho nhận hàng (nếu không truyền, lấy kho đầu tiên được phân quyền của user)
         int warehouseId;
@@ -167,6 +172,9 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             return Result.Failure<PurchaseDetailDto>("Một số sản phẩm trong phiếu nhập không tồn tại trong danh mục.");
         }
 
+        if (PurchaseValidation.Active(warehouse, partner, products.Values) is string activeError)
+            return Result.Failure<PurchaseDetailDto>(activeError);
+
         // 5. Sinh mã phiếu nhập: PN000001, PN000002... hoặc sử dụng mã người dùng nhập
         string grCode;
         if (DocumentCode.Validate(req.PurchaseCode, "PN", "Mã phiếu nhập") is { } codeError)
@@ -205,8 +213,6 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             purchaseOrder.UpdatedAt = VietnamTime.Now;
             purchaseOrder.UpdatedBy = currentUserId;
         }
-
-        string status = string.Equals(req.Status?.Trim(), "DRAFT", StringComparison.OrdinalIgnoreCase) ? "DRAFT" : "COMPLETED";
 
         // Thực hiện lưu trữ trong Database Transaction đảm bảo tính toàn vẹn tuyệt đối
         using var transaction = await _context.BeginTransactionAsync(cancellationToken);
@@ -265,6 +271,8 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
 
             // Tính tiền: phân bổ giảm giá phiếu vào giá vốn từng dòng
             var pricing = PurchasePricing.Compute(req.Items, req.DiscountAmount);
+            if (PurchaseValidation.Discount(req.DiscountAmount, pricing.GoodsTotal) is string discountError)
+                return Result.Failure<PurchaseDetailDto>(discountError);
             decimal totalAmount = Math.Round(pricing.NetTotal, 0, MidpointRounding.AwayFromZero);
             var totalLimitError = PurchasePricing.ValidateTotalAmount(pricing.GoodsTotal, totalAmount);
             if (totalLimitError != null)
@@ -277,9 +285,7 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
             decimal debtAmount = 0;
             if (status == "COMPLETED")
             {
-                paidAmount = Math.Clamp(req.PaidAmount, 0, totalAmount);
-                debtAmount = Math.Max(0, totalAmount - paidAmount);
-                var payableError = PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, debtAmount);
+                var payableError = PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, totalAmount - req.PaidAmount);
                 if (payableError != null)
                 {
                     if (transaction != null) await transaction.RollbackAsync(cancellationToken);
@@ -340,7 +346,7 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 var depositApplied = purchaseOrder != null
                     ? await PurchaseOrderDeposit.ApplyToReceiptAsync(_context, purchaseOrder.PoId, goodsReceipt.GrId, totalAmount, cancellationToken)
                     : 0;
-                var paidNow = Math.Clamp(req.PaidAmount, 0, totalAmount - depositApplied);
+                var paidNow = Math.Min(req.PaidAmount, totalAmount - depositApplied);
                 paidAmount = depositApplied + paidNow;
                 debtAmount = Math.Max(0, totalAmount - paidAmount);
 
@@ -368,6 +374,8 @@ public class CreatePurchaseCommandHandler : IRequestHandler<CreatePurchaseComman
                 {
                     partner.CurrentPayable = (partner.CurrentPayable ?? 0) + debtAmount + depositApplied;
                 }
+                await SupplierExcessPayment.RecordAsync(_context, partner, req.PaidAmount - paidNow,
+                    req.PaymentMethod, receivedDate, currentUserId, grCode, goodsReceipt.GrId, cancellationToken);
 
                 // Mặt hàng NCC chưa có trong danh sách "Mặt hàng cung cấp" thì thêm vào (gợi ý NCC khi đặt hàng, BUG-03)
                 await ProductSupplierLinks.EnsureFromReceiptAsync(_context, partner.PartnerId,

@@ -230,6 +230,7 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                           inputMode="numeric"
                           value={l.quantity}
                           onChange={(e) => {
+                            if (!/^\d*$/.test(e.target.value)) return;
                             const v = acceptDigits(e.target.value, l.quantity, MAX_QUANTITY_DIGITS);
                             if (v !== null) setQty(l, v);
                           }}

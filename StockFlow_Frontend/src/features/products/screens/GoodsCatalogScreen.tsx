@@ -5232,6 +5232,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               <input
                                 type="text"
                                 inputMode="numeric"
+                                onBeforeInput={(e) => { if (/\D/.test(e.data)) e.preventDefault(); }}
+                                onPaste={(e) => { if (/\D/.test(e.clipboardData.getData('text'))) e.preventDefault(); }}
                                 value={formatThousands(curQty)}
                                 onChange={(e) => {
                                   if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
@@ -5840,6 +5842,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   <input
                                     type="text"
                                     inputMode="numeric"
+                                    onBeforeInput={(e) => { if (/\D/.test(e.data)) e.preventDefault(); }}
+                                    onPaste={(e) => { if (/\D/.test(e.clipboardData.getData('text'))) e.preventDefault(); }}
                                     value={formatThousands(v.stock)}
                                     onChange={(e) => {
                                       if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');

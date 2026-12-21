@@ -43,13 +43,13 @@ public class ApproveProductionOrderCommandValidator : AbstractValidator<ApproveP
         {
             line.RuleFor(l => l.AcceptedQuantity)
                 .GreaterThanOrEqualTo(0).WithMessage("Số lượng đạt không được âm.")
-                .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng đạt có tối đa 2 chữ số thập phân.")
+                .Must(q => ProductionHelper.HasMaxScale(q, 0))
+                .WithMessage("Số lượng đạt phải là số nguyên.")
                 .MustBeValidQuantity();
             line.RuleFor(l => l.DefectQuantity)
                 .GreaterThanOrEqualTo(0).WithMessage("Số lượng lỗi không được âm.")
-                .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng lỗi có tối đa 2 chữ số thập phân.")
+                .Must(q => ProductionHelper.HasMaxScale(q, 0))
+                .WithMessage("Số lượng lỗi phải là số nguyên.")
                 .MustBeValidQuantity();
             line.RuleFor(l => l.DefectReason)
                 .NotEmpty().When(l => l.DefectQuantity > 0).WithMessage("Vui lòng nhập lý do lỗi.")

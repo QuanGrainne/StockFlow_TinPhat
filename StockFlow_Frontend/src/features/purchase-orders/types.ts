@@ -12,6 +12,7 @@ export interface PurchaseOrderListItem {
   partnerCode: string;
   partnerName: string;
   orderDate?: string | null;
+  expectedDate?: string | null;
   status: PurchaseOrderStatus;
   createdByName: string;
   totalOrderedQty: number;
