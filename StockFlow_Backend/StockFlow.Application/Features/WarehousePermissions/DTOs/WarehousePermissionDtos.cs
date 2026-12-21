@@ -60,8 +60,9 @@ public record WarehouseStaffAccessDto(
 
 public class UpdateWarehouseAccessRequest
 {
-    public List<string>? AssignedWarehouses { get; set; } = new();
-    public List<int>? WarehouseIds { get; set; } = new();
+    public List<string>? PreviousWarehouses { get; set; }
+    public List<string>? AssignedWarehouses { get; set; }
+    public List<int>? WarehouseIds { get; set; }
 }
 
 public class CreateWarehouseRequest

@@ -20,7 +20,7 @@ export function getStoredRole(): UserRole {
       const u = JSON.parse(userStr) as { roles?: unknown; role?: unknown };
       const primaryRoleStr = Array.isArray(u.roles) && u.roles.length > 0 ? u.roles[0] : (u.role ?? '');
       const upper = String(primaryRoleStr).toUpperCase();
-      if (upper.includes('ADMIN')) return 'ADMIN';
+      if (upper === 'ADMIN' || upper === 'ROLE_ADMIN') return 'ADMIN';
       if (upper.includes('MGR') || upper.includes('MANAGER')) return 'MANAGER';
       if (upper.includes('WAREHOUSE')) return 'WAREHOUSE';
       if (upper.includes('PROD')) return 'PRODUCTION';

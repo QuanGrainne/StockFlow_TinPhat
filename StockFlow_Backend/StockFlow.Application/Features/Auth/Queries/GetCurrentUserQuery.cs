@@ -40,7 +40,7 @@ public class GetCurrentUserQueryHandler : IRequestHandler<GetCurrentUserQuery, R
             .ToList();
 
         var warehouses = user.JncUserWarehouseAccesses
-            .Where(w => w.Warehouse != null)
+            .Where(w => w.Warehouse != null && w.Warehouse.IsActive != false)
             .Select(w => new WarehouseSummaryDto(
                 w.WarehouseId,
                 w.Warehouse.WarehouseCode ?? "",
@@ -54,14 +54,13 @@ public class GetCurrentUserQueryHandler : IRequestHandler<GetCurrentUserQuery, R
 
         var roleEntity = user.JncUserRoles.FirstOrDefault()?.Role;
         var primaryRoleName = roleEntity?.RoleName ?? (roles.FirstOrDefault() ?? "Nhân viên");
-        var roleTitle = PermissionConstants.ToRoleDisplayName(primaryRoleName);
+        var roleTitle = user.JobTitle ?? PermissionConstants.ToRoleDisplayName(primaryRoleName);
         var staffCode = (user.Username?.ToLower() == "admin" || user.UserId == 1)
             ? "NV-ADMIN"
             : user.StaffCode ?? $"NV-NV{user.UserId:D3}";
-        var avatar = !string.IsNullOrEmpty(user.Avatar)
-            ? user.Avatar
-            : (user.UserId == 1 ? "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80" : null);
+        var avatar = user.Avatar;
 
+        var featureCodes = await _permissionService.GetFeatureCodesAsync(user.UserId, cancellationToken);
         var response = new CurrentUserResponse(
             user.UserId,
             user.Username ?? "",
@@ -74,7 +73,8 @@ public class GetCurrentUserQueryHandler : IRequestHandler<GetCurrentUserQuery, R
             permissions,
             avatar,
             staffCode,
-            roleTitle);
+            roleTitle,
+            FeatureConstants.Features.Where(f => featureCodes.Contains(f.Code)).Select(f => f.Id).ToList());
 
         return Result.Success(response);
     }

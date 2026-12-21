@@ -1,4 +1,5 @@
 using MediatR;
+using StockFlow.Application.Features.Admin;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
@@ -33,6 +34,8 @@ public class UpdateWarehouseAccessCommandHandler
             return Result.Failure<WarehouseStaffAccessDto>("Chỉ có Quản trị viên (Admin) mới có quyền phân bổ kho làm việc cho nhân sự.");
         }
 
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("staff-catalog", cancellationToken);
         var user = await _context.SecUsers
             .Include(u => u.JncUserRoles)
                 .ThenInclude(ur => ur.Role)
@@ -45,46 +48,12 @@ public class UpdateWarehouseAccessCommandHandler
             return Result.Failure<WarehouseStaffAccessDto>("Không tìm thấy thông tin nhân sự.");
         }
 
-        var allWarehouses = await _context.MstWarehouses.ToListAsync(cancellationToken);
-
-        // Resolve target warehouse IDs
-        var targetWarehouseIds = new HashSet<int>();
-
-        if (command.Request.WarehouseIds != null && command.Request.WarehouseIds.Count > 0)
-        {
-            foreach (var wid in command.Request.WarehouseIds)
-            {
-                if (allWarehouses.Any(w => w.WarehouseId == wid))
-                {
-                    targetWarehouseIds.Add(wid);
-                }
-            }
-        }
-
-        if (command.Request.AssignedWarehouses != null && command.Request.AssignedWarehouses.Count > 0)
-        {
-            foreach (var codeOrId in command.Request.AssignedWarehouses)
-            {
-                var trimmed = codeOrId.Trim();
-                var whByCode = allWarehouses.FirstOrDefault(w => 
-                    string.Equals(w.WarehouseCode, trimmed, StringComparison.OrdinalIgnoreCase) ||
-                    (int.TryParse(trimmed, out var wid) && w.WarehouseId == wid) ||
-                    (trimmed.Equals("WH-HN-01", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K001" || (w.WarehouseName != null && w.WarehouseName.Contains("Gia Lâm")))) ||
-                    (trimmed.Equals("K001", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-01" || (w.WarehouseName != null && w.WarehouseName.Contains("Gia Lâm")))) ||
-                    (trimmed.Equals("WH-HN-02", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K002" || (w.WarehouseName != null && w.WarehouseName.Contains("Đông Anh")))) ||
-                    (trimmed.Equals("K002", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-02" || (w.WarehouseName != null && w.WarehouseName.Contains("Đông Anh")))) ||
-                    (trimmed.Equals("WH-HN-03", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K003" || (w.WarehouseName != null && w.WarehouseName.Contains("Hà Đông")))) ||
-                    (trimmed.Equals("K003", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-03" || (w.WarehouseName != null && w.WarehouseName.Contains("Hà Đông")))) ||
-                    (trimmed.Equals("WH-HN-04", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K004" || (w.WarehouseName != null && w.WarehouseName.Contains("Hoàn Kiếm")))) ||
-                    (trimmed.Equals("K004", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-04" || (w.WarehouseName != null && w.WarehouseName.Contains("Hoàn Kiếm"))))
-                );
-                
-                if (whByCode != null)
-                {
-                    targetWarehouseIds.Add(whByCode.WarehouseId);
-                }
-            }
-        }
+        if (!StaffRules.WarehousesUnchanged(user, command.Request.PreviousWarehouses))
+            return Result.Failure<WarehouseStaffAccessDto>(StaffRules.StaleAccess);
+        var warehouses = await StaffRules.WarehousesAsync(_context, command.Request.AssignedWarehouses,
+            command.Request.WarehouseIds, cancellationToken);
+        if (warehouses == null) return Result.Failure<WarehouseStaffAccessDto>(StaffRules.WarehouseError);
+        var targetWarehouseIds = warehouses.Select(w => w.WarehouseId).ToHashSet();
 
         // Remove access not in target
         var accessesToRemove = user.JncUserWarehouseAccesses
@@ -116,7 +85,12 @@ public class UpdateWarehouseAccessCommandHandler
             }
         }
 
+        if (!currentAccessWarehouseIds.SetEquals(targetWarehouseIds))
+            _context.RecordAccessChange("Phân quyền kho", $"{user.Username} (#{user.UserId})",
+                $"Kho: [{string.Join(", ", currentAccessWarehouseIds.Order())}] → [{string.Join(", ", targetWarehouseIds.Order())}]");
         await _context.SaveChangesAsync(cancellationToken);
+
+        if (tx != null) await tx.CommitAsync(cancellationToken);
 
         // Reload user accesses
         var updatedAccesses = await _context.JncUserWarehouseAccesses

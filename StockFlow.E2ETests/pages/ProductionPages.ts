@@ -148,7 +148,7 @@ export class FinishedGoodsPage {
   }
 
   get lot(): Locator {
-    return this.page.getByPlaceholder('Để trống = theo mã lệnh');
+    return this.page.getByRole('textbox', { name: 'Số lô thành phẩm' });
   }
 
   /** Ô "Kho nhận thành phẩm *": select đầu tiên của hộp duyệt */

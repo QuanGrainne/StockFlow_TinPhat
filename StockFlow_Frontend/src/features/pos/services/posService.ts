@@ -1,7 +1,7 @@
 // src/features/pos/services/posService.ts
 // Service tương tác API sản phẩm, khách hàng, bảng giá, đơn hàng POS với backend
 
-import { apiClient } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 import { PosProduct, PosCustomer, PosCategory, PosPriceBook } from '../types';
 import { parseSaleUnits } from '@/lib/products/saleUnits';
 
@@ -135,7 +135,7 @@ export const posService = {
       }
       return [];
     } catch (e) {
-      console.error('Lỗi khi tải sản phẩm POS:', e);
+      logApiError('Lỗi khi tải sản phẩm POS:', e);
       return [];
     }
   },
@@ -155,7 +155,7 @@ export const posService = {
       }
       return [];
     } catch (e) {
-      console.error('Lỗi khi tải danh mục POS:', e);
+      logApiError('Lỗi khi tải danh mục POS:', e);
       return [];
     }
   },
@@ -227,7 +227,7 @@ export const posService = {
       }
       return priceMap;
     } catch (e) {
-      console.error('Lỗi khi tải ma trận giá POS:', e);
+      logApiError('Lỗi khi tải ma trận giá POS:', e);
       return {};
     }
   },
@@ -263,7 +263,7 @@ export const posService = {
       }
       return [];
     } catch (e) {
-      console.error('Lỗi khi tải khách hàng POS:', e);
+      logApiError('Lỗi khi tải khách hàng POS:', e);
       return [];
     }
   },
@@ -288,7 +288,7 @@ export const posService = {
       const qs = sp.toString() ? `?${sp.toString()}` : '';
       return await apiClient.get<any>(`/api/orders${qs}`);
     } catch (e) {
-      console.error('Lỗi khi tải đơn hàng POS:', e);
+      logApiError('Lỗi khi tải đơn hàng POS:', e);
       return { items: [], totalCount: 0 };
     }
   },

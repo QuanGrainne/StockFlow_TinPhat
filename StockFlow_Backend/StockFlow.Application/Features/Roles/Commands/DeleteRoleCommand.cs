@@ -20,26 +20,14 @@ public class DeleteRoleCommandHandler : IRequestHandler<DeleteRoleCommand, Resul
     public async Task<Result<bool>> Handle(DeleteRoleCommand command, CancellationToken cancellationToken)
     {
         var key = command.RoleIdOrCode.Trim();
-        int? parsedId = null;
-        if (key.StartsWith("ROLE-", StringComparison.OrdinalIgnoreCase) && int.TryParse(key[5..], out var num))
-        {
-            parsedId = num;
-        }
-        else if (int.TryParse(key, out var directId))
-        {
-            parsedId = directId;
-        }
-
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("role-catalog", cancellationToken);
         var roles = await _context.SecRoles
             .Include(r => r.JncUserRoles)
             .Include(r => r.Permissions)
             .ToListAsync(cancellationToken);
 
-        var role = roles.FirstOrDefault(r => 
-            (parsedId.HasValue && r.RoleId == parsedId.Value) ||
-            (r.RoleName != null && r.RoleName.Equals(key, StringComparison.OrdinalIgnoreCase)) ||
-            (r.Description != null && r.Description.Contains($"[CODE:{key}]", StringComparison.OrdinalIgnoreCase)) ||
-            PermissionConstants.ToRoleCode(r.RoleName ?? "").Equals(key, StringComparison.OrdinalIgnoreCase));
+        var role = RoleIdentity.Resolve(roles, key);
 
         if (role == null)
         {
@@ -61,7 +49,9 @@ public class DeleteRoleCommandHandler : IRequestHandler<DeleteRoleCommand, Resul
         role.Permissions.Clear();
         _context.SecRoles.Remove(role);
 
+        _context.RecordAccessChange("Xóa vai trò", RoleIdentity.Code(role.RoleName, role.Description), role.RoleName ?? key);
         await _context.SaveChangesAsync(cancellationToken);
+        if (tx != null) await tx.CommitAsync(cancellationToken);
         return Result.Success(true);
     }
 }

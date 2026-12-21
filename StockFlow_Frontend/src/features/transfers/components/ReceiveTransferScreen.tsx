@@ -3,6 +3,7 @@
 
 'use client';
 
+import { logApiError } from '@/lib/api/client';
 import BusinessTimeInput from '@/components/BusinessTimeInput';
 import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
 import LimitedText from '@/components/LimitedText';
@@ -318,7 +319,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
         onClose();
       }, 800);
     } catch (err) {
-      console.error('Lỗi nhận hàng:', err);
+      logApiError('Lỗi nhận hàng:', err);
       showToast(err instanceof Error ? err.message : 'Có lỗi xảy ra khi xác nhận nhận hàng!', 'error');
     } finally {
       setIsSubmitting(false);

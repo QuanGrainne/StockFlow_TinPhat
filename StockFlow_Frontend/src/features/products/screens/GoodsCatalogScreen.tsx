@@ -3,6 +3,7 @@
 // Hỗ trợ thiết kế Tạo hàng hóa StockFlow chuẩn với Đơn vị tính, Thuộc tính và Ma trận biến thể
 // Hỗ trợ cả TỰ NHẬP (free text) và TỰ CHỌN (dropdown suggestions) cho tất cả các trường dữ liệu
 
+import { logApiError } from '@/lib/api/client';
 import MasterCodeInput from '@/components/MasterCodeInput';
 import { masterCodeError } from '@/utils/masterCode';
 import { tabSession } from '@/lib/auth/tabSession';
@@ -2531,8 +2532,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         setEditModalOpen(false);
       }
     } catch (err: any) {
-      console.error('Lỗi lưu CSDL:', err);
-      alert(`Lỗi khi lưu vào cơ sở dữ liệu: ${err?.message || 'Không thể kết nối máy chủ backend'}`);
+      logApiError('Lỗi lưu CSDL:', err);
+      alert(err?.message || 'Không thể lưu hàng hóa. Vui lòng thử lại.');
     } finally {
       setIsSaving(false);
     }
@@ -2628,7 +2629,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         }
         showToast(`Đã xóa vĩnh viễn hàng hóa ${item.code} khỏi cơ sở dữ liệu thành công!`);
       } catch (err: any) {
-        console.error('Lỗi khi xóa khỏi CSDL:', err);
+        logApiError('Lỗi khi xóa khỏi CSDL:', err);
         const errMsg = err?.message || 'Thao tác xóa thất bại';
         if (
           window.confirm(

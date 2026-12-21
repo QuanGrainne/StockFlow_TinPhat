@@ -22,10 +22,12 @@ public class AuthController(IMediator mediator) : ControllerBase
     [AllowAnonymous]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
-        var result = await mediator.Send(new LoginCommand(request.Username, request.Password));
+        var result = await mediator.Send(new LoginCommand(request.Username, request.Password, request.NewPassword, request.ConfirmNewPassword));
 
         if (!result.IsSuccess)
         {
+            if (result.Error == StockFlow.Application.Features.Auth.TemporaryPassword.ChangeRequired)
+                return BadRequest(new { message = result.Error, mustChangePassword = true });
             return BadRequest(new { message = result.Error });
         }
 

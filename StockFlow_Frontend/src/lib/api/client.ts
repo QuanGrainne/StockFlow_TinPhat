@@ -94,6 +94,18 @@ export const isBusinessError = (e: unknown): boolean => {
   return status === 400 || status === 409;
 };
 
+// Service và màn hình có thể cùng bắt một lỗi. Chỉ ghi một lần cho mỗi đối tượng lỗi.
+const loggedApiErrors = new WeakSet<object>();
+
+export function logApiError(context: string, error: unknown): void {
+  if (isBusinessError(error)) return;
+  if (error !== null && typeof error === 'object') {
+    if (loggedApiErrors.has(error)) return;
+    loggedApiErrors.add(error);
+  }
+  console.error(context, error);
+}
+
 /**
  * Backend gắn mã lỗi ở đầu câu theo kiểu "PHONE_EXISTS:Số điện thoại ... đã tồn tại."
  * Tách mã ra khỏi câu hiển thị ngay tại đây, để 49 chỗ đang hiện thẳng `err.message` không

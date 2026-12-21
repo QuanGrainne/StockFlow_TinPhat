@@ -12,7 +12,7 @@ namespace StockFlow.Application.Features.Roles.Commands;
 /// Mỗi chức năng lưu thành mã quyền FEAT_* trong bảng quyền của vai trò; quyền phân hệ (MODULE_ACTION)
 /// được suy ra lại từ các chức năng được tick. Chỉ cập nhật các vai trò có trong yêu cầu.
 /// </summary>
-public record SaveRoleFeaturesCommand(Dictionary<string, List<string>> Matrix) : IRequest<Result<bool>>;
+public record SaveRoleFeaturesCommand(Dictionary<string, List<string>> Matrix, Dictionary<string, List<string>>? Previous = null) : IRequest<Result<bool>>;
 
 public class SaveRoleFeaturesCommandHandler : IRequestHandler<SaveRoleFeaturesCommand, Result<bool>>
 {
@@ -28,6 +28,8 @@ public class SaveRoleFeaturesCommandHandler : IRequestHandler<SaveRoleFeaturesCo
         if (command.Matrix == null || command.Matrix.Count == 0)
             return Result.Failure<bool>("Không có dữ liệu phân quyền để lưu.");
 
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("role-catalog", cancellationToken);
         var roles = await _context.SecRoles
             .Include(r => r.Permissions)
             .ToListAsync(cancellationToken);
@@ -36,16 +38,29 @@ public class SaveRoleFeaturesCommandHandler : IRequestHandler<SaveRoleFeaturesCo
         var targets = new List<(SecRole Role, HashSet<string> FeatureIds)>();
         foreach (var (roleCode, featureIds) in command.Matrix)
         {
-            var normalized = PermissionConstants.ToRoleCode(roleCode);
-            var role = roles.FirstOrDefault(r =>
-                PermissionConstants.ToRoleCode(r.RoleName ?? "").Equals(normalized, StringComparison.OrdinalIgnoreCase) ||
-                (r.RoleName != null && r.RoleName.Equals(roleCode, StringComparison.OrdinalIgnoreCase)));
+            var role = RoleIdentity.Resolve(roles, roleCode);
             if (role == null)
                 return Result.Failure<bool>($"Không tìm thấy vai trò '{roleCode}' trong hệ thống.");
 
-            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var id in featureIds ?? new List<string>())
+            if (targets.Any(t => t.Role.RoleId == role.RoleId) || featureIds == null)
+                return Result.Failure<bool>("Vai trò bị trùng hoặc thiếu danh sách chức năng.");
+            var normalized = RoleIdentity.Code(role.RoleName, role.Description);
+            if (command.Previous != null)
             {
+                var stored = role.Permissions.Select(p => p.PermissionCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var current = stored.Contains(FeatureConstants.ConfiguredMarker)
+                    ? FeatureConstants.Features.Where(f => stored.Contains(f.Code)).Select(f => f.Id).ToList()
+                    : FeatureConstants.GetDefaultFeatureIds(normalized);
+                if (normalized == "ROLE_ADMIN") current.AddRange(FeatureConstants.AdminLockedFeatureIds);
+                if (!command.Previous.TryGetValue(roleCode, out var previous) || previous == null ||
+                    !current.ToHashSet(StringComparer.OrdinalIgnoreCase).SetEquals(previous))
+                    return Result.Failure<bool>($"Quyền của {role.RoleName} đã thay đổi. Hãy tải lại trang trước khi lưu.");
+            }
+
+            var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in featureIds)
+            {
+                if (string.IsNullOrWhiteSpace(id)) return Result.Failure<bool>("Mã chức năng không được trống.");
                 var def = FeatureConstants.FindById(id);
                 if (def == null) return Result.Failure<bool>($"Chức năng '{id}' không hợp lệ.");
                 ids.Add(def.Id);
@@ -86,10 +101,24 @@ public class SaveRoleFeaturesCommandHandler : IRequestHandler<SaveRoleFeaturesCo
 
         foreach (var (role, ids) in targets)
         {
-            var codes = FeatureConstants.DeriveModulePermissionCodes(ids);
+            var codes = ids.Count == 0 ? new HashSet<string>() : FeatureConstants.DeriveModulePermissionCodes(ids);
+            // Preserve manual restrictions on actions that were already controlled by the old features.
+            var old = role.Permissions.Select(p => p.PermissionCode).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var previousIds = old.Contains(FeatureConstants.ConfiguredMarker)
+                ? FeatureConstants.Features.Where(f => old.Contains(f.Code)).Select(f => f.Id).ToList()
+                : FeatureConstants.GetDefaultFeatureIds(RoleIdentity.Code(role.RoleName, role.Description));
+            if (previousIds.Count > 0 && (old.Contains(FeatureConstants.ConfiguredMarker) || old.Any(c => !FeatureConstants.IsFeatureCode(c))))
+            {
+                var previouslyDerived = FeatureConstants.DeriveModulePermissionCodes(previousIds);
+                codes.RemoveWhere(c => previouslyDerived.Contains(c) && !old.Contains(c));
+            }
             codes.UnionWith(ids.Select(FeatureConstants.ToCode));
             codes.Add(FeatureConstants.ConfiguredMarker);
 
+            var added = FeatureConstants.Features.Where(f => ids.Contains(f.Id) && !previousIds.Contains(f.Id)).Select(f => f.Name);
+            var removed = FeatureConstants.Features.Where(f => !ids.Contains(f.Id) && previousIds.Contains(f.Id)).Select(f => f.Name);
+            _context.RecordAccessChange("Phân quyền chức năng", RoleIdentity.Code(role.RoleName, role.Description),
+                $"Cấp: {string.Join(", ", added.DefaultIfEmpty("—"))}. Thu hồi: {string.Join(", ", removed.DefaultIfEmpty("—"))}.");
             role.Permissions.Clear();
             foreach (var code in codes)
             {
@@ -98,6 +127,7 @@ public class SaveRoleFeaturesCommandHandler : IRequestHandler<SaveRoleFeaturesCo
         }
 
         await _context.SaveChangesAsync(cancellationToken);
+        if (tx != null) await tx.CommitAsync(cancellationToken);
         return Result.Success(true);
     }
 }

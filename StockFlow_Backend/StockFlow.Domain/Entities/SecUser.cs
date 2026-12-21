@@ -6,6 +6,9 @@ namespace StockFlow.Domain.Entities;
 public partial class SecUser
 {
     public int UserId { get; set; }
+    public string? JobTitle { get; set; }
+    public int SessionVersion { get; set; }
+    public DateTime? TemporaryPasswordExpiresAt { get; set; }
 
     public string? StaffCode { get; set; }
 
