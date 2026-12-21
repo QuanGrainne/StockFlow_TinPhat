@@ -304,12 +304,16 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             var prod = products[item.ProductId];
             decimal origPrice = item.OriginalPrice > 0 ? item.OriginalPrice : (item.UnitPrice > 0 ? item.UnitPrice : (prod.StandardPrice ?? 0));
             string itemDiscType = string.Equals(item.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
-            decimal itemDiscValue = Math.Max(0, item.DiscountValue > 0 ? item.DiscountValue : item.DiscountPercent);
+            decimal itemDiscValue = item.DiscountValue > 0 ? item.DiscountValue : item.DiscountPercent;
+            if (item.DiscountValue < 0 || item.DiscountPercent is < 0 or > 100 ||
+                item.DiscountAmount < 0 || item.DiscountAmount > origPrice * item.Quantity ||
+                !SalesDiscount.IsValid(origPrice, itemDiscType, itemDiscValue))
+                return Result<PosOrderResultDto>.Failure($"Giảm giá của {prod.ProductCode} phải từ 0 đến 100% hoặc không vượt đơn giá, tối đa 2 chữ số thập phân.");
 
             decimal discPerUnit = 0;
             if (itemDiscType == "PERCENT")
             {
-                discPerUnit = Math.Min(origPrice, Math.Round(origPrice * (itemDiscValue / 100m), 2));
+                discPerUnit = SalesDiscount.Percentage(origPrice, itemDiscValue);
             }
             else
             {
@@ -352,12 +356,15 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
 
         // Tính toán giảm giá toàn bộ hóa đơn (Cấp đơn hàng theo % hoặc VNĐ)
         string orderDiscountType = string.Equals(req.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
-        decimal orderDiscountValue = Math.Max(0, req.DiscountValue);
+        decimal orderDiscountValue = req.DiscountValue;
+        if (!SalesDiscount.IsValid(serverSubTotal, orderDiscountType, orderDiscountValue) ||
+            req.DiscountAmount < 0 || req.DiscountAmount > serverSubTotal)
+            return Result<PosOrderResultDto>.Failure("Giảm giá hóa đơn phải từ 0 đến 100% hoặc không vượt tổng tiền hàng, tối đa 2 chữ số thập phân.");
         decimal orderDiscountAmount = 0;
 
         if (orderDiscountType == "PERCENT")
         {
-            orderDiscountAmount = Math.Round(serverSubTotal * (orderDiscountValue / 100m), 2);
+            orderDiscountAmount = SalesDiscount.Percentage(serverSubTotal, orderDiscountValue);
         }
         else
         {

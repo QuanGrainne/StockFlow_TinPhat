@@ -133,7 +133,16 @@ const resetPaid = (t: PosTab): number | null => t.paid;
 
 /** Giảm giá trên 1 đơn vị (không vượt đơn giá). Giá trị âm (VND) = bán cao hơn đơn giá. */
 const unitDiscount = (price: number, mode: DiscountMode, value: number) =>
-  Math.min(price, mode === 'PERCENT' ? Math.round((price * Math.min(value, 100)) / 100) : value);
+  Math.min(price, mode === 'PERCENT' ? Math.round((price * Math.round(value * 100)) / 10_000) : value);
+
+function discountError(base: number, mode: DiscountMode, value: number, allowMarkup = false) {
+  if (!Number.isFinite(value) || Number(value.toFixed(2)) !== value)
+    return 'Giảm giá chỉ được có tối đa 2 chữ số thập phân.';
+  if (mode === 'PERCENT' && (value < 0 || value > 100)) return 'Giảm giá phải từ 0 đến 100%.';
+  if (mode === 'VND' && ((!allowMarkup && value < 0) || value > base))
+    return `Giảm giá phải từ 0 đến ${fmt(base)} đ.`;
+  return null;
+}
 
 /** Ngày giờ API (giờ VN, không múi giờ) → giá trị ô datetime-local */
 function toLocalInput(value?: string | null): string | null {
@@ -303,6 +312,7 @@ function DiscountPopover({
     };
   }, [onClose]);
 
+  const [percentText, setPercentText] = useState<string | null>(null);
   const disc = unitDiscount(base, mode, value);
   const sale = base - disc;
   const belowCost = !!resultLabel && costPrice > 0 && sale < costPrice;
@@ -332,13 +342,32 @@ function DiscountPopover({
           <input
             inputMode="decimal"
             autoFocus
-            value={value}
-            onChange={(e) => onChange('PERCENT', Math.min(100, Number(e.target.value.replace(/[^\d.]/g, '')) || 0))}
+            value={percentText ?? value}
+            onBlur={() => setPercentText(null)}
+            onChange={(e) => {
+              const raw = e.target.value.replace(',', '.');
+              if (!/^\d*(\.\d{0,2})?$/.test(raw) || Number(raw) > 100) {
+                message.warning('Giảm giá phải từ 0 đến 100%, tối đa 2 chữ số thập phân.');
+                return;
+              }
+              setPercentText(raw);
+              onChange('PERCENT', Number(raw) || 0);
+            }}
             onFocus={(e) => e.target.select()}
             className="w-full bg-transparent text-right border-b border-slate-300 focus:border-[#0070f4] outline-none py-0.5"
           />
         ) : (
-          <MoneyInput value={Math.max(0, value)} onChange={(v) => onChange('VND', Math.min(v, base))} max={MAX_UNIT_PRICE} blockOnExceed autoFocus />
+          <MoneyInput
+            value={Math.max(0, value)}
+            onChange={(v) => {
+              if (v > base) {
+                message.warning(`Giảm giá không được vượt quá ${fmt(base)} đ.`);
+                return;
+              }
+              onChange('VND', v);
+            }}
+            max={MAX_UNIT_PRICE} blockOnExceed autoFocus
+          />
         )}
         <div className="flex shrink-0">
           {(['VND', 'PERCENT'] as DiscountMode[]).map((m) => (
@@ -901,7 +930,9 @@ export default function PosScreen() {
   /** Đặt hàng: tiền đã trả trước (khi sửa đơn) + trả thêm lần này không vượt giá trị đơn */
   const bookingPaidTotal = isBooking ? (tab.bookingPaid ?? 0) + paid : 0;
   /** Số tiền tạo QR payOS: hóa đơn = Khách thanh toán; đặt hàng = tiền trả trước đã nhập, chưa nhập thì phần còn lại của đơn */
-  const payosAmount = Math.round(isBooking ? (paid > 0 ? paid : Math.max(0, due - (tab.bookingPaid ?? 0))) : paid);
+  const payosAmount = isBooking && paid === 0 ? Math.max(0, due - (tab.bookingPaid ?? 0)) : paid;
+  // Khi giao một phần, chỉ dùng phần giảm giá cố định tối đa bằng giá trị hàng giao.
+  const invoiceDiscountValue = lockBookingInvoice && tab.discountMode === 'VND' ? orderDiscount : tab.discountValue;
 
   const qtyByProduct = useMemo(() => {
     const m = new Map<number, number>();
@@ -1227,9 +1258,47 @@ export default function PosScreen() {
     return [bookName ? `[Bảng giá: ${bookName}]` : '', tab.notes.trim(), ...lineNotes].filter(Boolean).join(' ');
   };
 
+  const validateAmounts = (amount: number) => {
+    if (!Number.isFinite(amount) || amount < 0 || amount > MAX_PAYMENT_AMOUNT)
+      return `Tiền khách trả phải từ 0 đến ${fmt(MAX_PAYMENT_AMOUNT)} đ.`;
+    for (const line of tab.lines) {
+      if (!Number.isInteger(line.quantity) || line.quantity < 0 || line.quantity > MAX_QUANTITY)
+        return `${line.code}: số lượng phải là số nguyên từ 0 đến ${fmt(MAX_QUANTITY)}.`;
+      if (lockBookingInvoice && line.quantity === 0) continue;
+      if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0 || line.unitPrice > MAX_UNIT_PRICE || lineCalc(line).sale > MAX_UNIT_PRICE)
+        return `${line.code}: đơn giá và giá bán phải từ 0 đến ${fmt(MAX_UNIT_PRICE)} đ.`;
+      const error = discountError(line.unitPrice, line.discountMode, line.discountValue, true);
+      if (error) return `${line.code}: ${error}`;
+    }
+    if (tab.lines.length) return discountError(subTotal, tab.discountMode, invoiceDiscountValue);
+    return null;
+  };
+
+  // Chỉ gọi sau khi đã kiểm tra đơn như lúc lưu. API vẫn kiểm tra lại khi chốt.
+  const openPaymentQr = () => {
+    if (tab.payosPaid || payosQr || submitting) return;
+    if (!Number.isInteger(payosAmount) || payosAmount <= 0 || payosAmount > 10_000_000_000)
+      return message.error('Số tiền tạo QR phải là số nguyên từ 1 đến 10.000.000.000 đ.');
+    if (isBooking && (tab.bookingPaid ?? 0) + payosAmount > due)
+      return message.error('Tiền trả trước không được vượt giá trị đơn đặt hàng.');
+    if (!isBooking && tab.customer && payosAmount < dueNow) {
+      const remaining = tab.customer.creditLimit - tab.customer.currentDebt - depositApplied;
+      if (tab.customer.creditLimit <= 0 || dueNow - payosAmount > remaining)
+        return message.error('Phần còn nợ vượt hạn mức. Hãy tăng số tiền thanh toán hoặc duyệt hạn mức trước khi tạo QR.');
+    }
+    setPayosQr({
+      tabId: tab.id,
+      amount: payosAmount,
+      kind: isBooking ? 'POS_BOOKING' : 'POS_INVOICE',
+      referenceCode: tab.bookingCode || tab.lines[0]?.code || null,
+    });
+  };
+
   // ── Đặt hàng: lưu đơn đặt (không trừ kho), khách có thể trả trước ──
   /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
-  const handleSaveBooking = async (confirmed = false) => {
+  const handleSaveBooking = async (confirmed = false, requestQr = false) => {
+    const error = validateAmounts(requestQr ? payosAmount : paid);
+    if (error) return message.error(error);
     const scheduleError = deliveryError(tab.deliveryDate, tab.bookingId ? tab.orderDate : saleTime, tab.originalDeliveryDate);
     if (scheduleError) return message.error(scheduleError);
     const notes = buildNotes();
@@ -1250,6 +1319,7 @@ export default function PosScreen() {
     if (bookingPaidTotal > due) return message.error(`Tiền khách trả trước (${fmt(bookingPaidTotal)}) vượt quá giá trị đơn (${fmt(due)}).`);
     const saleError = !tab.bookingId && saleTime && actualError(saleTime, 'Thời gian đặt hàng');
     if (saleError) return message.error(saleError);
+    if (requestQr) return openPaymentQr();
     if (!confirmed) {
       setConfirmSubmit('BOOKING');
       return;
@@ -1298,6 +1368,11 @@ export default function PosScreen() {
 
   /** Lưu thay đổi vào đơn đặt (hỏi xác nhận) → nạp lại tab hóa đơn theo đơn mới rồi mới thanh toán */
   const handleSaveBookingEdits = async (confirmed = false) => {
+    const error = validateAmounts(paid);
+    if (error) return message.error(error);
+    if (!canBooking) return message.error('Bạn chưa được phân quyền sửa đơn đặt hàng.');
+    if (tab.warehouseId && tab.warehouseId !== warehouseId)
+      return message.error('Vui lòng chuyển về chi nhánh xử lý đơn đặt hàng.');
     const scheduleError = deliveryError(tab.deliveryDate, tab.bookingId ? tab.orderDate : saleTime, tab.originalDeliveryDate);
     if (scheduleError) return message.error(scheduleError);
     const notes = buildNotes();
@@ -1371,11 +1446,13 @@ export default function PosScreen() {
 
   // ── Thanh toán ──
   /** remainderChoice: undefined = chưa hỏi; true/false = đã chọn ở hộp "Khách lấy thiếu" (tạo đơn chờ / chỉ thanh toán) */
-  const handleCheckout = async (remainderChoice?: boolean, confirmed = false) => {
+  const handleCheckout = async (remainderChoice?: boolean, confirmed = false, requestQr = false) => {
     if (tab.kind === 'RETURN') return; // tab Trả hàng có nút TRẢ HÀNG riêng
-    if (isBooking) return handleSaveBooking(confirmed);
+    if (isBooking) return handleSaveBooking(confirmed, requestQr);
     if (isEditingBooking) return message.warning('Đang sửa đơn đặt: bấm "Lưu đơn đặt" (hoặc "Hủy sửa") trước khi thanh toán.');
     if (submitting) return;
+    const error = validateAmounts(paid);
+    if (error) return message.error(error);
     if (!canInvoice) return message.error('Vai trò của bạn chưa được phân quyền chức năng Bán hàng.');
     if (!warehouseId) return message.error('Chưa xác định chi nhánh làm việc. Vui lòng chọn chi nhánh ở góc trên.');
     if (tab.lines.length === 0) return message.warning('Hóa đơn chưa có hàng hóa.');
@@ -1408,6 +1485,7 @@ export default function PosScreen() {
     if (tab.warehouseId && tab.warehouseId !== warehouseId)
       return message.error('Hóa đơn của đơn đặt hàng phải xuất từ chi nhánh xử lý của đơn — hãy đổi chi nhánh làm việc.');
     if (!tab.customer && paid < dueNow) return message.error('Khách lẻ phải thanh toán đủ. Chọn khách hàng để ghi nợ phần còn thiếu.');
+    if (requestQr) return openPaymentQr();
 
     // Hóa đơn từ đơn đặt: khách lấy ít hơn số đặt → hỏi tạo đơn chờ cho phần còn lại hay chỉ thanh toán
     if (tab.bookingId && tab.bookingItems && remainderChoice === undefined) {
@@ -1447,7 +1525,7 @@ export default function PosScreen() {
       paymentMethod: tab.payMethod,
       subTotal,
       discountType: tab.discountMode === 'PERCENT' ? 'PERCENT' : 'AMOUNT',
-      discountValue: tab.discountValue,
+      discountValue: invoiceDiscountValue,
       discountAmount: orderDiscount,
       totalAmount: due,
       paidAmount: paid,
@@ -2376,16 +2454,8 @@ export default function PosScreen() {
                   <>
                     <button
                       type="button"
-                      disabled={payosAmount <= 0 || tab.lines.length === 0}
-                      onClick={() =>
-                        setPayosQr({
-                          tabId: tab.id,
-                          amount: payosAmount,
-                          kind: isBooking ? 'POS_BOOKING' : 'POS_INVOICE',
-                          // Mã đơn hiển thị: mã đơn đặt (nếu có), không thì mã hàng của dòng đầu (VD HH000009)
-                          referenceCode: tab.bookingCode || tab.lines[0]?.code || null,
-                        })
-                      }
+                      disabled={submitting || payosAmount <= 0 || tab.lines.length === 0}
+                      onClick={() => void handleCheckout(undefined, false, true)}
                       className="w-full h-10 rounded-lg bg-[#0070f4] hover:bg-[#005ac3] text-white text-[14px] font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <QrCode size={16} /> Tạo QR thanh toán · {fmt(payosAmount)}
@@ -2400,12 +2470,10 @@ export default function PosScreen() {
 
             {isBooking ? (
               <>
-                {/* Tiền khách đã trả trừ khách cần trả.
-                    Dương = Tiền thừa trả khách; âm = phần khách còn phải trả → "Tính vào công nợ" (khách lẻ: "Còn thiếu") */}
                 <div className="flex items-center justify-between">
-                  <span>{bookingPaidTotal < due ? (tab.customer ? 'Tính vào công nợ' : 'Còn thiếu') : 'Tiền thừa trả khách'}</span>
-                  <span className={`font-semibold ${bookingPaidTotal < due ? 'text-[#fb2c36]' : ''}`}>
-                    {bookingPaidTotal < due ? `- ${fmt(due - bookingPaidTotal)}` : fmt(bookingPaidTotal - due)}
+                  <span>{bookingPaidTotal > due ? 'Tiền trả trước vượt giá trị đơn' : 'Còn phải thanh toán'}</span>
+                  <span className={`font-semibold ${bookingPaidTotal > due ? 'text-[#fb2c36]' : ''}`}>
+                    {fmt(Math.abs(due - bookingPaidTotal))}
                   </span>
                 </div>
                 {/* Thời gian giao hàng dự kiến */}

@@ -126,6 +126,8 @@ public class SalesBookingCommandHandler :
         foreach (var i in req.Items)
         {
             var prod = products[i.ProductId];
+            if (!SalesDiscount.IsValid(i.OriginalPrice, i.DiscountType, i.DiscountValue))
+                return Fail($"Giảm giá của {prod.ProductCode} phải từ 0 đến 100% hoặc không vượt đơn giá, tối đa 2 chữ số thập phân.");
             var saleUnit = ProductSaleUnits.Find(prod, i.UnitName);
             if (saleUnit == null)
                 return Fail($"Hàng '{prod.ProductName}' ({prod.ProductCode}) không có đơn vị \"{i.UnitName}\" trong thiết lập đơn vị tính.");
@@ -137,8 +139,8 @@ public class SalesBookingCommandHandler :
         {
             var type = string.Equals(i.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
             var perUnit = type == "PERCENT"
-                ? Math.Min(i.OriginalPrice, Math.Round(i.OriginalPrice * Math.Min(i.DiscountValue, 100) / 100m, 0))
-                : Math.Min(i.OriginalPrice, i.DiscountValue);
+                ? SalesDiscount.Percentage(i.OriginalPrice, i.DiscountValue)
+                : i.DiscountValue;
             var unitPrice = i.OriginalPrice - perUnit;
             return new DtlOrderItem
             {
@@ -156,9 +158,11 @@ public class SalesBookingCommandHandler :
         }).ToList();
         var subTotal = lines.Sum(l => l.LineTotal);
         var orderDiscType = string.Equals(req.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
-        var orderDisc = Math.Min(subTotal, orderDiscType == "PERCENT"
-            ? Math.Round(subTotal * Math.Min(req.DiscountValue, 100) / 100m, 0)
-            : req.DiscountValue);
+        if (!SalesDiscount.IsValid(subTotal, orderDiscType, req.DiscountValue))
+            return Fail("Giảm giá đơn đặt phải từ 0 đến 100% hoặc không vượt tổng tiền hàng, tối đa 2 chữ số thập phân.");
+        var orderDisc = orderDiscType == "PERCENT"
+            ? SalesDiscount.Percentage(subTotal, req.DiscountValue)
+            : req.DiscountValue;
         var total = subTotal - orderDisc;
 
         var alreadyPaid = booking?.PaidAmount ?? 0;
