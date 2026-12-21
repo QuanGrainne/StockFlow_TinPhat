@@ -47,7 +47,11 @@ public static class PurchaseOrderHelper
     {
         if (items == null || items.Count == 0) return "Phiếu đặt hàng nhập phải có ít nhất 1 mặt hàng.";
         if (items.Any(i => i.Quantity <= 0)) return "Số lượng đặt phải lớn hơn 0.";
+        if (items.Any(i => PurchaseValidation.IsFractional(i.Quantity)))
+            return "Số lượng đặt phải là số nguyên.";
         if (items.Any(i => i.UnitPrice < 0)) return "Đơn giá không được âm.";
+        if (items.Any(i => i.DiscountPercent is < 0 or > 100))
+            return "Giảm giá từng dòng phải từ 0% đến 100%.";
         // Chặn số vô lý / tràn cột numeric trước khi ghi DB (trước đây lỗi 500, nay báo rõ giới hạn)
         if (items.Any(i => i.Quantity > PurchasePricing.MaxQuantity))
             return $"Số lượng đặt mỗi dòng không được vượt quá {PurchasePricing.MaxQuantity:N0}.";

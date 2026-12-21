@@ -27,6 +27,8 @@ public class CancelPurchaseReturnHandler : IRequestHandler<CancelPurchaseReturnC
         if (!_currentUser.UserId.HasValue)
             return Result.Failure<bool>("Không xác định được người dùng đăng nhập.");
 
+        await using var transaction = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync($"purchase-return:{command.Id}", ct);
         var ret = await _context.TrxPurchaseReturns
             .Include(r => r.DtlPurchaseReturnItems)
             .FirstOrDefaultAsync(r => r.PurchaseReturnId == command.Id, ct);
@@ -34,10 +36,11 @@ public class CancelPurchaseReturnHandler : IRequestHandler<CancelPurchaseReturnC
             return Result.Failure<bool>($"Không tìm thấy phiếu trả hàng nhập #{command.Id}.");
         if (!await _currentUser.HasWarehouseAccessAsync(ret.WarehouseId, ct))
             return Result.Failure<bool>("Bạn không có quyền truy cập phiếu trả hàng của kho này.");
+        if (ret.GrId is int linkedReceiptId)
+            await _context.AcquireTransactionLockAsync($"goods-receipt:{linkedReceiptId}", ct);
         if (PurchaseReturnLogic.Is(ret.Status, PurchaseReturnLogic.Cancelled))
             return Result.Failure<bool>("Phiếu trả hàng nhập này đã bị hủy trước đó.");
 
-        await using var transaction = await _context.BeginTransactionAsync(ct);
         try
         {
             if (PurchaseReturnLogic.Is(ret.Status, PurchaseReturnLogic.Completed))

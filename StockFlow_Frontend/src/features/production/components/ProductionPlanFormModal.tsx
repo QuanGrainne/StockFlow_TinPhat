@@ -497,9 +497,9 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
                       </td>
                       <td className="py-1.5 px-2 text-right">
                         <input
-                          inputMode="decimal"
+                          inputMode="numeric"
                           value={l.quantityText}
-                          placeholder="VD 1.000,5"
+                          placeholder="VD 1000"
                           onChange={(e) => onQuantityChange(e, l)}
                           className={`${lineInput} w-24 text-right ${err ? 'border-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'}`}
                         />

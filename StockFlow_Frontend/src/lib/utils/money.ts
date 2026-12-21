@@ -19,6 +19,11 @@ export const MAX_QUANTITY = 1_000_000_000_000;
 /** Chuỗi chữ số thô của mốc số lượng 10^12, dùng cho chặn ký tự ngay lúc gõ */
 export const MAX_QUANTITY_DIGITS = '1000000000000';
 
+export function parseSheetQuantity(raw: unknown): number {
+  const text = String(raw ?? '').trim();
+  return /^\d+$/.test(text) ? Number(text) : NaN;
+}
+
 /** Trị tuyệt đối tối đa cho ô lọc tiền và số lượng. */
 export const MAX_FILTER_DIGITS = '1000000000000';
 

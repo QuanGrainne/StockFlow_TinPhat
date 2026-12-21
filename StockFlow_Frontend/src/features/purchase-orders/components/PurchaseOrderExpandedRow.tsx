@@ -3,6 +3,7 @@
 // Chi tiết Phiếu đặt hàng nhập dạng dòng mở rộng — cùng bố cục với màn Nhập hàng / Nhà cung cấp:
 //   [Thông tin: đối chiếu SL đặt ↔ SL đã nhập] [Lịch sử nhập hàng]
 
+import { vnToday } from '@/utils/businessTime';
 import LimitedText from '@/components/LimitedText';
 import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -229,6 +230,8 @@ export default function PurchaseOrderExpandedRow({ poId, colSpan, onClose, onCha
                   title={po.expectedDate ? undefined : 'Chưa có ngày giao: MRP chỉ hiển thị, không tính hàng đặt này vào nguồn cung'}
                 >
                   {po.expectedDate ? formatDateOnlyVN(po.expectedDate) : <span className="text-[#677484]">Chưa có</span>}
+                  {(po.status === 'ORDERED' || po.status === 'PARTIAL') && po.expectedDate && po.expectedDate < vnToday() &&
+                    <span className="ml-2 text-red-700 font-semibold">Quá hạn giao hàng</span>}
                 </div>
               </div>
               <div>

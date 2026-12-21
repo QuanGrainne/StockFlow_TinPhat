@@ -70,6 +70,8 @@ public static class StocktakeLogic
             .ToList();
         if (lines.Count == 0)
             return Result.Failure<bool>("Vui lòng chọn ít nhất 1 hàng hóa để kiểm kho.");
+        if (requested.Any(l => l.ActualQty != decimal.Truncate(l.ActualQty)))
+            return Result.Failure<bool>("Số lượng thực tế phải là số nguyên không âm.");
         if (lines.Any(l => l.Actual < 0))
             return Result.Failure<bool>("Số lượng thực tế không được âm.");
         if (lines.Any(l => l.Actual > MoneyValidationConstants.MaxQuantity))

@@ -1,3 +1,4 @@
+using StockFlow.Application.Features.Purchases.Helpers;
 using System.Globalization;
 using FluentValidation;
 using MediatR;
@@ -55,6 +56,8 @@ public class CreateSupplierPaymentCommandHandler
         CancellationToken cancellationToken)
     {
         var req = command.Request;
+        if (PurchaseValidation.Payment(req.Amount, req.PaymentMethod) is string paymentError)
+            return Result.Failure<SupplierPaymentResultDto>(paymentError);
         var paymentDate = VietnamTime.From(req.PaymentDate);
         if (VietnamTime.IsFuture(paymentDate))
             return Result.Failure<SupplierPaymentResultDto>("Thời gian thanh toán không được ở tương lai.");

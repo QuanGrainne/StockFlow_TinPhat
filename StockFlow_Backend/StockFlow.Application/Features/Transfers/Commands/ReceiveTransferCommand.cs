@@ -74,6 +74,8 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
                 var label = products.TryGetValue(item.ProductId, out var p)
                     ? $"{p.ProductCode} - {p.ProductName}"
                     : $"#{item.ProductId}";
+                if (reqItem.ReceivedQuantity != decimal.Truncate(reqItem.ReceivedQuantity))
+                    return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận phải là số nguyên.");
                 if (reqItem.ReceivedQuantity < 0)
                 {
                     return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận không được âm.");

@@ -119,9 +119,9 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
             {
                 return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: Mô tả tối đa {TextLengthRules.Note} ký tự.");
             }
-            // File danh mục KiotViet có thể chứa hàng đang âm tồn nên không chặn tồn âm khi import, chỉ chặn số quá lớn
+            // Áp dụng cùng giới hạn tồn kho như khi nhập trực tiếp.
             var numericError = ProductNumericLimits.Validate(
-                pReq.CostPrice, pReq.StandardPrice, pReq.StockQuantity < 0 ? null : pReq.StockQuantity,
+                pReq.CostPrice, pReq.StandardPrice, pReq.StockQuantity,
                 pReq.MinSafeStock, pReq.MaxSafeStock, null, pReq.Weight);
             if (numericError != null)
             {

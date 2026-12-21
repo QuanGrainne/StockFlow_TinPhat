@@ -143,7 +143,7 @@ function suggestedInputs(groups: MaterialGroup[], needs: Record<number, number>)
   return Object.fromEntries(
     groups.map((g) => {
       const need = g.requirements.reduce((s, r) => addQty(s, needs[r.requirementId] ?? 0), 0);
-      const suggest = Math.max(0, Math.min(need, g.availableQty ?? 0));
+      const suggest = Math.max(0, Math.min(Math.ceil(need), Math.floor(g.availableQty ?? 0)));
       return [g.materialId, suggest > 0 ? String(round2(suggest)) : ''];
     })
   );
@@ -325,11 +325,11 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   async function submit(confirmed = false) {
     if (!detail) return;
     if (badBatch) {
-      message.error('SL sản xuất đợt này của ' + badBatch.productCode + ' phải lớn hơn 0, tối đa 1.000.000.000.000 và có tối đa 2 chữ số thập phân.');
+      message.error('SL sản xuất đợt này của ' + badBatch.productCode + ' phải lớn hơn 0, tối đa 1.000.000.000.000 và là số nguyên.');
       return;
     }
     if (anyInvalid) {
-      message.error('SL thực xuất từ 0 đến 1.000.000.000.000, tối đa 2 chữ số thập phân và không vượt tồn kho.');
+      message.error('SL thực xuất từ 0 đến 1.000.000.000.000, chỉ nhận số nguyên và không vượt tồn kho.');
       return;
     }
     if (totalQty <= 0) {
@@ -453,7 +453,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                     </td>
                     <td className="py-1 px-3">
                       <input
-                        inputMode="decimal"
+                        inputMode="numeric"
                         disabled={!checked || isSupplementary}
                         aria-invalid={invalidBatch(oi.productId)}
                         value={batchQtys[oi.productId] ?? ''}
@@ -566,7 +566,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                   <td className={`py-2 px-3 text-right ${available <= 0 ? 'text-[#fb2c36]' : ''}`}>{fmtQty(g.availableQty)}</td>
                   <td className="py-1.5 px-3">
                     <input
-                      inputMode="decimal"
+                      inputMode="numeric"
                       disabled={noProduct}
                       value={inputs[g.materialId] ?? ''}
                       onChange={(e) =>
@@ -589,10 +589,10 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
       </div>
 
       {badBatch && (
-        <p className="mt-2 text-xs text-[#fb2c36]">SL sản xuất đợt này của {badBatch.productCode} phải lớn hơn 0 và có tối đa 2 chữ số thập phân.</p>
+        <p className="mt-2 text-xs text-[#fb2c36]">SL sản xuất đợt này của {badBatch.productCode} phải lớn hơn 0 và là số nguyên.</p>
       )}
       {anyInvalid && (
-        <p className="mt-2 text-xs text-[#fb2c36]">SL thực xuất từ 0 đến 1.000.000.000.000, tối đa 2 chữ số thập phân và không vượt tồn kho.</p>
+        <p className="mt-2 text-xs text-[#fb2c36]">SL thực xuất từ 0 đến 1.000.000.000.000, chỉ nhận số nguyên và không vượt tồn kho.</p>
       )}
 
       <div className="mt-3">

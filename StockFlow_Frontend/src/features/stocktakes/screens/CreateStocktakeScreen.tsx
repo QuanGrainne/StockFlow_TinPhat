@@ -36,7 +36,7 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import type { SaveStocktakePayload } from '@/features/stocktakes/types';
-import { formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
+import { parseSheetQuantity, formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 interface Row {
@@ -315,9 +315,14 @@ export default function CreateStocktakeScreen() {
       const lines = data
         .map((r) => ({
           code: String(r['Mã hàng'] ?? r['Ma hang'] ?? r['code'] ?? '').trim(),
-          actual: Number(String(r['Thực tế'] ?? r['Thuc te'] ?? r['actual'] ?? '').replace(/,/g, '')),
+          actual: parseSheetQuantity(r['Thực tế'] ?? r['Thuc te'] ?? r['actual']),
         }))
         .filter((l) => l.code);
+      const badQuantity = lines.find(l => !Number.isSafeInteger(l.actual) || l.actual < 0 || l.actual > MAX_QUANTITY);
+      if (badQuantity) {
+        showToast(`${badQuantity.code}: số lượng phải là số nguyên không âm, tối đa 1.000.000.000.000.`, 'error');
+        return;
+      }
       if (lines.length === 0) {
         showToast('File không có dữ liệu. Cần 2 cột "Mã hàng" và "Thực tế".', 'error');
         return;
@@ -691,7 +696,7 @@ export default function CreateStocktakeScreen() {
                         <DecimalInput
                           value={r.actualQty === null ? null : inUnit(r, r.actualQty)}
                           onChange={(v) => updateActual(r.productId, v)}
-                          decimals={3}
+                          decimals={0}
                           placeholder="Nhập SL"
                           title={
                             r.actualQty !== null && r.actualQty > MAX_QUANTITY

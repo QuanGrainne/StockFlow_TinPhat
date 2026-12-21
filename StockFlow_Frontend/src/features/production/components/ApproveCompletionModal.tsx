@@ -80,7 +80,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
       const producible = producibleFromIssued(detail.materials, it.plannedQuantity, it.id, undefined, items.length > 1);
       const maxApprovable =
         producible == null ? null : Math.max(0, Math.round((producible - producedSoFar(detail.receipts, it.productId)) * 100) / 100);
-      const suggest = maxApprovable == null ? 0 : Math.min(remaining, maxApprovable);
+      const suggest = maxApprovable == null ? 0 : Math.floor(Math.min(remaining, maxApprovable));
       return {
         productionOrderItemId: it.id,
         productCode: it.productCode,
@@ -132,7 +132,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     }
     const badIdx = parsed.findIndex((p) => p.acceptedBad || p.defectBad);
     if (badIdx >= 0) {
-      message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải ≥ 0 và tối đa 2 chữ số thập phân.`);
+      message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải là số nguyên không âm.`);
       return false;
     }
     const missing = lines.find((l, i) => l.maxApprovable == null && parsed[i].accepted + parsed[i].defect > 0);
@@ -299,7 +299,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         </td>
                         <td className="py-1 px-3">
                           <input
-                            inputMode="decimal"
+                            inputMode="numeric"
                             value={l.accepted}
                             onChange={(e) => guardQtyInput(e.currentTarget, l.accepted, (v) => updateLine(i, { accepted: v }))}
                             className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none ${
@@ -313,7 +313,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         </td>
                         <td className="py-1 px-3">
                           <input
-                            inputMode="decimal"
+                            inputMode="numeric"
                             value={l.defect}
                             onChange={(e) => guardQtyInput(e.currentTarget, l.defect, (v) => updateLine(i, { defect: v }))}
                             placeholder="0"

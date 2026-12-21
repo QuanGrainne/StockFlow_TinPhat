@@ -11,6 +11,7 @@ namespace StockFlow.API.Controllers;
 /// <summary>Phiếu đặt hàng nhập: đặt trước với NCC, đối chiếu số lượng đặt ↔ thực nhập.</summary>
 [ApiController]
 [Route("api/purchase-orders")]
+[PreventDuplicatePurchase]
 public class PurchaseOrdersController : ControllerBase
 {
     private readonly IMediator _mediator;

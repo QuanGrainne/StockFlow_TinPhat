@@ -76,6 +76,8 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
             return Result.Failure<TransferDetailDto>($"Giá chuyển không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} đ.");
         }
 
+        if (req.Items.Any(it => it.Quantity <= 0 || it.Quantity != decimal.Truncate(it.Quantity)))
+            return Result.Failure<TransferDetailDto>("Số lượng chuyển phải là số nguyên dương.");
         if (req.Items.Any(it => it.Quantity > MoneyValidationConstants.MaxQuantity))
         {
             return Result.Failure<TransferDetailDto>($"Số lượng chuyển không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");

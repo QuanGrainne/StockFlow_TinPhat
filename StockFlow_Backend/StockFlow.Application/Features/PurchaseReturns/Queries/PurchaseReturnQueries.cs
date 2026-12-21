@@ -137,7 +137,22 @@ public class PurchaseReturnQueryHandler :
         if (!await _currentUser.HasWarehouseAccessAsync(ret.WarehouseId, ct))
             return Result.Failure<PurchaseReturnDetailDto>("Bạn không có quyền truy cập phiếu trả hàng của kho này.");
         var payments = await PurchaseReturnLogic.LoadPaymentsAsync(_context, ret, ct);
-        return Result.Success(await PurchaseReturnLogic.WithOffsetAsync(_context, PurchaseReturnLogic.ToDetail(ret, payments), ct));
+        var detail = PurchaseReturnLogic.ToDetail(ret, payments);
+        if (ret.GrId == null && ret.Status == PurchaseReturnLogic.Draft)
+        {
+            var ids = detail.Items.Select(i => i.ProductId).ToList();
+            var stock = await _context.TrxInventoryBalances.AsNoTracking()
+                .Where(b => b.WarehouseId == ret.WarehouseId && b.LotId == null && b.LocationId == null &&
+                    ids.Contains(b.ProductId))
+                .GroupBy(b => b.ProductId)
+                .Select(g => new { ProductId = g.Key, Quantity = g.Sum(b => b.Quantity ?? 0) })
+                .ToDictionaryAsync(b => b.ProductId, b => b.Quantity, ct);
+            detail = detail with
+            {
+                Items = detail.Items.Select(i => i with { CurrentStock = stock.GetValueOrDefault(i.ProductId) }).ToList()
+            };
+        }
+        return Result.Success(await PurchaseReturnLogic.WithOffsetAsync(_context, detail, ct));
     }
 
     public async Task<Result<ReturnSourceDto>> Handle(GetPurchaseReturnSourceQuery request, CancellationToken ct)
@@ -163,9 +178,8 @@ public class PurchaseReturnQueryHandler :
         var stocks = await _context.TrxInventoryBalances
             .AsNoTracking()
             .Where(b => b.WarehouseId == receipt.WarehouseId && productIds.Contains(b.ProductId))
-            .GroupBy(b => b.ProductId)
-            .Select(g => new { g.Key, Qty = g.Sum(b => b.Quantity ?? 0) })
-            .ToDictionaryAsync(x => x.Key, x => x.Qty, ct);
+            .Select(b => new { b.ProductId, b.LocationId, b.LotId, b.Quantity })
+            .ToListAsync(ct);
 
         var items = receipt.DtlGoodsReceiptItems
             .OrderBy(i => i.GrItemId)
@@ -185,7 +199,8 @@ public class PurchaseReturnQueryHandler :
                     done,
                     Math.Max(0, received - done),
                     PurchaseReturnLogic.GrImportPrice(i),
-                    stocks.GetValueOrDefault(i.ProductId),
+                    stocks.FirstOrDefault(b => b.ProductId == i.ProductId &&
+                        b.LocationId == i.LocationId && b.LotId == i.LotId)?.Quantity ?? 0,
                     i.UnitLandedCost ?? PurchaseReturnLogic.GrImportPrice(i));
             })
             .ToList();
