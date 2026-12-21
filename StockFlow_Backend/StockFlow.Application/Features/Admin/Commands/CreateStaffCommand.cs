@@ -31,7 +31,6 @@ public class CreateStaffCommandValidator : AbstractValidator<CreateStaffCommand>
         RuleFor(x => x.Request.Role)
             .NotEmpty().WithMessage("Vai trò không được để trống.");
 
-        // BR-35: Admin tự nhập mật khẩu thì phải đủ mạnh; để trống → dùng mật khẩu mặc định TinPhat@2026 (đã đạt BR-35)
         RuleFor(x => x.Request.Password!)
             .Cascade(CascadeMode.Stop)
             .StrongPassword()
@@ -52,78 +51,43 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
 
     public async Task<Result<StaffDto>> Handle(CreateStaffCommand command, CancellationToken cancellationToken)
     {
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("staff-catalog", cancellationToken);
         var req = command.Request;
+        if (req.Status is not (null or "ACTIVE" or "LOCKED"))
+            return Result.Failure<StaffDto>("Trạng thái tài khoản không hợp lệ.");
+        var profileError = StaffRules.ProfileError(req.Title, req.Avatar);
+        if (profileError != null) return Result.Failure<StaffDto>(profileError);
+        if (req.Password != null && req.Password != req.Password.Trim())
+            return Result.Failure<StaffDto>("Mật khẩu không được có khoảng trắng đầu hoặc cuối.");
+        var error = await StaffRules.ValidateAsync(_context, null, req.Name, req.Username, req.Phone, req.Email, cancellationToken);
+        if (error != null) return Result.Failure<StaffDto>(error);
+        var selectedWarehouses = await StaffRules.WarehousesAsync(_context, req.AssignedWarehouses ?? new List<string>(), null, cancellationToken);
+        if (selectedWarehouses == null) return Result.Failure<StaffDto>(StaffRules.WarehouseError);
+
         if (MasterCode.Validate(req.Code, CodeKind.Staff) is { } codeError)
             return Result.Failure<StaffDto>(codeError);
         var staffCode = string.IsNullOrWhiteSpace(req.Code) ? null : req.Code.ToUpperInvariant();
         if (staffCode != null && await _context.SecUsers.AnyAsync(u => u.StaffCode == staffCode, cancellationToken))
             return Result.Failure<StaffDto>("Mã nhân viên đã tồn tại.");
 
-        // 1. Tên đăng nhập: Bắt buộc từ req.Username
-        var username = req.Username?.Trim().ToLower();
-        if (string.IsNullOrWhiteSpace(username))
-        {
-            return Result.Failure<StaffDto>("Tên đăng nhập không được để trống.");
-        }
-
-        var existingUser = await _context.SecUsers.FirstOrDefaultAsync(u => 
-            u.Username == username || 
-            (!string.IsNullOrWhiteSpace(req.Email) && u.Email == req.Email.Trim()), 
-            cancellationToken);
-
-        if (existingUser != null)
-        {
-            if (existingUser.Username == username)
-            {
-                return Result.Failure<StaffDto>($"Tên đăng nhập '{username}' đã tồn tại trong hệ thống. Vui lòng chọn tên đăng nhập khác.");
-            }
-            if (!string.IsNullOrWhiteSpace(req.Email) && existingUser.Email == req.Email.Trim())
-            {
-                return Result.Failure<StaffDto>($"Email '{req.Email}' đã được sử dụng cho một tài khoản khác.");
-            }
-        }
-
-        // 2. Xác định vai trò linh hoạt theo ID, Mã hoặc Tên vai trò trong CSDL
-        var roleInput = (req.Role ?? "").Trim();
-        int? parsedRoleId = null;
-        if (roleInput.StartsWith("ROLE-", StringComparison.OrdinalIgnoreCase) && int.TryParse(roleInput[5..], out var rNum))
-        {
-            parsedRoleId = rNum;
-        }
-        else if (int.TryParse(roleInput, out var directRid))
-        {
-            parsedRoleId = directRid;
-        }
-
-        var allRoles = await _context.SecRoles.ToListAsync(cancellationToken);
-        var role = allRoles.FirstOrDefault(r =>
-            (parsedRoleId.HasValue && r.RoleId == parsedRoleId.Value) ||
-            string.Equals(r.RoleName, roleInput, StringComparison.OrdinalIgnoreCase) ||
-            (r.Description != null && r.Description.Contains($"[CODE:{roleInput}]", StringComparison.OrdinalIgnoreCase)) ||
-            string.Equals(PermissionConstants.ToRoleCode(r.RoleName ?? ""), PermissionConstants.ToRoleCode(roleInput), StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(PermissionConstants.ToRoleCode(r.RoleName ?? ""), roleInput, StringComparison.OrdinalIgnoreCase) ||
-            string.Equals(r.RoleName, PermissionConstants.ToRoleDisplayName(roleInput), StringComparison.OrdinalIgnoreCase) ||
-            (roleInput.Equals("ADMIN", StringComparison.OrdinalIgnoreCase) && r.RoleName != null && r.RoleName.Contains("Admin", StringComparison.OrdinalIgnoreCase)) ||
-            (roleInput.Equals("MANAGER", StringComparison.OrdinalIgnoreCase) && r.RoleName != null && r.RoleName.Contains("Manager", StringComparison.OrdinalIgnoreCase)) ||
-            (roleInput.Equals("SALES", StringComparison.OrdinalIgnoreCase) && r.RoleName != null && (r.RoleName.Contains("Sales", StringComparison.OrdinalIgnoreCase) || r.RoleName.Contains("Bán hàng", StringComparison.OrdinalIgnoreCase))) ||
-            (roleInput.Equals("WAREHOUSE", StringComparison.OrdinalIgnoreCase) && r.RoleName != null && (r.RoleName.Contains("Warehouse", StringComparison.OrdinalIgnoreCase) || r.RoleName.Contains("Kho", StringComparison.OrdinalIgnoreCase))) ||
-            (roleInput.Equals("PRODUCTION", StringComparison.OrdinalIgnoreCase) && r.RoleName != null && (r.RoleName.Contains("Production", StringComparison.OrdinalIgnoreCase) || r.RoleName.Contains("Sản xuất", StringComparison.OrdinalIgnoreCase)))
-        );
-
+        var username = req.Username!.Trim().ToLowerInvariant();
+        if (username == "admin") return Result.Failure<StaffDto>("Tên đăng nhập này dành cho quản trị viên.");
+        var roleInput = req.Role?.Trim() ?? "";
+        var role = RoleIdentity.Resolve(await _context.SecRoles.ToListAsync(cancellationToken), roleInput);
         if (role == null)
         {
             return Result.Failure<StaffDto>($"Không tìm thấy vai trò '{req.Role}' trong hệ thống.");
         }
 
         // Chặn tạo thêm nhân viên với vai trò Quản trị viên (ROLE_ADMIN)
-        if (role.RoleId == 1 || (role.RoleName != null && role.RoleName.Contains("Admin", StringComparison.OrdinalIgnoreCase)) || roleInput.Equals("ROLE_ADMIN", StringComparison.OrdinalIgnoreCase) || roleInput.Equals("ADMIN", StringComparison.OrdinalIgnoreCase))
+        if (role.RoleId == 1 || RoleIdentity.Code(role.RoleName, role.Description) == "ROLE_ADMIN")
         {
             return Result.Failure<StaffDto>("Không thể tạo tài khoản nhân viên với vai trò Quản trị viên (ROLE_ADMIN). Vai trò này chỉ dành riêng cho tài khoản Admin ban đầu.");
         }
 
-        // 3. Mật khẩu khởi tạo (ưu tiên mật khẩu người dùng nhập trong form, mặc định TinPhat@2026)
-        var passwordToHash = !string.IsNullOrWhiteSpace(req.Password) ? req.Password.Trim() : "TinPhat@2026";
-        var defaultPasswordHash = _passwordHasher.Hash(passwordToHash);
+        if (string.IsNullOrWhiteSpace(req.Password)) return Result.Failure<StaffDto>("Vui lòng nhập mật khẩu ban đầu.");
+        var defaultPasswordHash = _passwordHasher.Hash(req.Password.Trim());
 
         var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 
@@ -131,9 +95,10 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
         {
             StaffCode = staffCode,
             Username = username,
-            FullName = req.Name.Trim(),
-            Email = req.Email?.Trim() ?? "",
-            Phone = req.Phone?.Trim() ?? "",
+            FullName = StaffRules.NormalizeName(req.Name),
+            JobTitle = string.IsNullOrWhiteSpace(req.Title) ? null : req.Title.Trim(),
+            Email = req.Email?.Trim().ToLowerInvariant() ?? "",
+            Phone = PhoneRules.Key(req.Phone),
             Avatar = string.IsNullOrWhiteSpace(req.Avatar) ? null : req.Avatar.Trim(),
             PasswordHash = defaultPasswordHash,
             IsActive = req.Status?.ToUpper() != "LOCKED",
@@ -161,64 +126,29 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
         await _context.JncUserRoles.AddAsync(userRole, cancellationToken);
 
         // 5. Gán phân quyền kho (JncUserWarehouseAccess)
-        var assignedWarehouses = new List<string>();
-        if (req.AssignedWarehouses != null && req.AssignedWarehouses.Count > 0)
+        var assignedWarehouses = selectedWarehouses.Select(wh => wh.WarehouseCode!).ToList();
+        foreach (var wh in selectedWarehouses)
         {
-            var allWarehouses = await _context.MstWarehouses.ToListAsync(cancellationToken);
-            var selectedWarehouses = new List<MstWarehouse>();
-
-            foreach (var whInput in req.AssignedWarehouses.Where(w => !string.IsNullOrWhiteSpace(w)))
+            await _context.JncUserWarehouseAccesses.AddAsync(new JncUserWarehouseAccess
             {
-                var input = whInput.Trim();
-                var matched = allWarehouses.FirstOrDefault(w =>
-                    string.Equals(w.WarehouseCode, input, StringComparison.OrdinalIgnoreCase) ||
-                    (int.TryParse(input, out var wid) && w.WarehouseId == wid) ||
-                    (input.Equals("WH-HN-01", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K001" || (w.WarehouseName != null && w.WarehouseName.Contains("Gia Lâm")))) ||
-                    (input.Equals("K001", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-01" || (w.WarehouseName != null && w.WarehouseName.Contains("Gia Lâm")))) ||
-                    (input.Equals("WH-HN-02", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K002" || (w.WarehouseName != null && w.WarehouseName.Contains("Đông Anh")))) ||
-                    (input.Equals("K002", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-02" || (w.WarehouseName != null && w.WarehouseName.Contains("Đông Anh")))) ||
-                    (input.Equals("WH-HN-03", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K003" || (w.WarehouseName != null && w.WarehouseName.Contains("Hà Đông")))) ||
-                    (input.Equals("K003", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-03" || (w.WarehouseName != null && w.WarehouseName.Contains("Hà Đông")))) ||
-                    (input.Equals("WH-HN-04", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "K004" || (w.WarehouseName != null && w.WarehouseName.Contains("Hoàn Kiếm")))) ||
-                    (input.Equals("K004", StringComparison.OrdinalIgnoreCase) && (w.WarehouseCode == "WH-HN-04" || (w.WarehouseName != null && w.WarehouseName.Contains("Hoàn Kiếm"))))
-                );
-
-                if (matched != null && !selectedWarehouses.Any(sw => sw.WarehouseId == matched.WarehouseId))
-                {
-                    selectedWarehouses.Add(matched);
-                }
-            }
-
-            foreach (var wh in selectedWarehouses)
-            {
-                await _context.JncUserWarehouseAccesses.AddAsync(new JncUserWarehouseAccess
-                {
-                    UserId = newUser.UserId,
-                    WarehouseId = wh.WarehouseId,
-                    AssignedAt = now
-                }, cancellationToken);
-                assignedWarehouses.Add(wh.WarehouseCode!);
-            }
+                UserId = newUser.UserId,
+                WarehouseId = wh.WarehouseId,
+                AssignedAt = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified)
+            }, cancellationToken);
         }
-
+        _context.RecordAccessChange("Tạo nhân viên", $"{username} (#{newUser.UserId})",
+            $"Vai trò: {role.RoleName}. Kho: {string.Join(", ", assignedWarehouses.DefaultIfEmpty("—"))}");
         await _context.SaveChangesAsync(cancellationToken);
+        if (tx != null) await tx.CommitAsync(cancellationToken);
 
-        var finalRoleCode = PermissionConstants.ToRoleCode(role.RoleName ?? $"ROLE_{role.RoleId}");
-        if (role.Description != null)
-        {
-            var match = System.Text.RegularExpressions.Regex.Match(role.Description, @"\[CODE:([^\]]+)\]");
-            if (match.Success)
-            {
-                finalRoleCode = match.Groups[1].Value.Trim();
-            }
-        }
+        var finalRoleCode = RoleIdentity.Code(role.RoleName, role.Description);
         var finalRoleTitle = PermissionConstants.ToRoleDisplayName(role.RoleName ?? "Nhân viên");
 
         var response = new StaffDto(
             Id: newUser.UserId.ToString(),
             Code: newUser.StaffCode ?? $"NV-NV{newUser.UserId:D3}",
             Name: newUser.FullName ?? "",
-            Title: string.IsNullOrWhiteSpace(req.Title) ? finalRoleTitle : req.Title,
+            Title: newUser.JobTitle ?? finalRoleTitle,
             Email: newUser.Email ?? "",
             Phone: newUser.Phone ?? "",
             Department: req.Department ?? "",
@@ -227,7 +157,9 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
             AssignedWarehouses: assignedWarehouses,
             Status: newUser.IsActive == false ? "LOCKED" : "ACTIVE",
             Avatar: newUser.Avatar,
-            Username: newUser.Username
+            Username: newUser.Username,
+            JobTitle: newUser.JobTitle,
+            Version: ((newUser.UpdatedAt?.Ticks ?? 0) / 10 * 10).ToString()
         );
 
         return Result.Success(response);

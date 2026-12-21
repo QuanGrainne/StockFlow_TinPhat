@@ -21,7 +21,10 @@ public class JwtTokenGenerator : IJwtTokenGenerator
         string username,
         string fullName,
         IEnumerable<string> roles,
-        IEnumerable<int> warehouseIds)
+        IEnumerable<int> warehouseIds) => GenerateToken(userId, username, fullName, roles, warehouseIds, 0);
+
+    public string GenerateToken(int userId, string username, string fullName, IEnumerable<string> roles,
+        IEnumerable<int> warehouseIds, int sessionVersion)
     {
         var secretKey = _configuration["Jwt:SecretKey"]
             ?? throw new InvalidOperationException("Jwt:SecretKey configuration is missing.");
@@ -35,6 +38,7 @@ public class JwtTokenGenerator : IJwtTokenGenerator
         {
             new(ClaimTypes.NameIdentifier, userId.ToString()),
             new(ClaimTypes.Name, username),
+            new("SessionVersion", sessionVersion.ToString()),
             new("FullName", fullName),
             new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
         };

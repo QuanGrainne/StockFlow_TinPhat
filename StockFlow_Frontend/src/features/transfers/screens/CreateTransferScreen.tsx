@@ -3,6 +3,7 @@
 
 'use client';
 
+import { isBusinessError, logApiError } from '@/lib/api/client';
 import BusinessTimeInput from '@/components/BusinessTimeInput';
 import { actualError, vnMinute } from '@/utils/businessTime';
 import LimitedText from '@/components/LimitedText';
@@ -124,27 +125,6 @@ export default function CreateTransferScreen() {
         setUserDisplay(name);
       }
 
-      adminService.getStaffList().then((list) => {
-        if (list && list.length > 0 && u) {
-          const matched = list.find(
-            (s) =>
-              (s.username && u.username && s.username.toLowerCase() === u.username.toLowerCase()) ||
-              (s.code && u.code && s.code.toUpperCase() === u.code.toUpperCase()) ||
-              (s.email && u.email && s.email.toLowerCase() === u.email.toLowerCase()) ||
-              (s.name && u.fullName && s.name.toLowerCase() === u.fullName.toLowerCase())
-          );
-          if (matched) {
-            setCurrentUser((prev) => ({
-              ...prev,
-              avatar: prev.avatar || matched.avatar || null,
-              code: prev.code || matched.code,
-              title: prev.title || matched.title || matched.roleTitle,
-              name: prev.name || matched.name,
-            }));
-            setUserDisplay(matched.name || (u?.fullName || u?.username || 'Quản trị viên Hệ thống'));
-          }
-        }
-      }).catch(() => undefined); // T18: getStaffList ném lỗi khi API lỗi; ở đây chỉ để lấy avatar nên bỏ qua.
     } catch {
       // ignore
     }
@@ -201,7 +181,8 @@ export default function CreateTransferScreen() {
         const facs = await adminService.getWarehouseFacilities();
         setFacilities(facs);
       } catch (err) {
-        console.error('Failed to load facilities:', err);
+        logApiError('Failed to load facilities:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
     loadFacilities();
@@ -245,7 +226,8 @@ export default function CreateTransferScreen() {
           }
         }
       } catch (err) {
-        console.error('Failed to load edit transfer:', err);
+        logApiError('Failed to load edit transfer:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
     loadEditData();
@@ -346,7 +328,8 @@ export default function CreateTransferScreen() {
         setSearchResults(prods);
         setShowSearchDropdown(true);
       } catch (err) {
-        console.error('Error searching products:', err);
+        logApiError('Error searching products:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       } finally {
         setIsSearching(false);
       }
@@ -393,7 +376,8 @@ export default function CreateTransferScreen() {
           })
         );
       } catch (err) {
-        console.error('Lỗi cập nhật tồn kho nhận theo chi nhánh:', err);
+        logApiError('Lỗi cập nhật tồn kho nhận theo chi nhánh:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
 
@@ -773,7 +757,7 @@ export default function CreateTransferScreen() {
         router.push('/transfers');
       }, 900);
     } catch (err: any) {
-      console.error('Error saving transfer:', err);
+      logApiError('Error saving transfer:', err);
       showToast(err.message || 'Có lỗi xảy ra khi lưu phiếu chuyển hàng!', 'error');
     } finally {
       setIsSubmitting(false);

@@ -53,8 +53,7 @@ public class CurrentUserService : ICurrentUserService
             if (!IsAuthenticated) return false;
             return Roles.Any(r => 
                 r.Equals("ADMIN", StringComparison.OrdinalIgnoreCase) ||
-                r.Equals("ROLE_ADMIN", StringComparison.OrdinalIgnoreCase) ||
-                r.Contains("ADMIN", StringComparison.OrdinalIgnoreCase));
+                r.Equals("ROLE_ADMIN", StringComparison.OrdinalIgnoreCase));
         }
     }
 

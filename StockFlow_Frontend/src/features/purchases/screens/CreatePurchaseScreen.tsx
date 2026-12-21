@@ -3,6 +3,7 @@
 
 'use client';
 
+import { isBusinessError, logApiError } from '@/lib/api/client';
 import { confirmPurchasePrices } from '@/features/purchases/utils/confirmPurchasePrices';
 import BusinessTimeInput from '@/components/BusinessTimeInput';
 import { actualError, vnIso, vnMinute } from '@/utils/businessTime';
@@ -34,7 +35,6 @@ import {
   Image as ImageIcon,
 } from 'lucide-react';
 import { useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
-import { adminService } from '@/features/admin/services/adminService';
 import { productService, BackendProduct } from '@/features/products/services/productService';
 import { supplierService } from '@/features/suppliers/services/supplierService';
 import { purchasePayableError } from '../utils/payableLimit';
@@ -292,27 +292,6 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         setUserDisplay(name);
       }
 
-      adminService.getStaffList().then((list) => {
-        if (list && list.length > 0 && u) {
-          const matched = list.find(
-            (s) =>
-              (s.username && u.username && s.username.toLowerCase() === u.username.toLowerCase()) ||
-              (s.code && u.code && s.code.toUpperCase() === u.code.toUpperCase()) ||
-              (s.email && u.email && s.email.toLowerCase() === u.email.toLowerCase()) ||
-              (s.name && u.fullName && s.name.toLowerCase() === u.fullName.toLowerCase())
-          );
-          if (matched) {
-            setCurrentUser((prev) => ({
-              ...prev,
-              avatar: prev.avatar || matched.avatar || null,
-              code: prev.code || matched.code,
-              title: prev.title || matched.title || matched.roleTitle,
-              name: prev.name || matched.name,
-            }));
-            setUserDisplay(matched.name || (u?.fullName || u?.username || 'Quản trị viên Hệ thống'));
-          }
-        }
-      }).catch(() => undefined); // T18: getStaffList ném lỗi khi API lỗi; ở đây chỉ để lấy avatar nên bỏ qua.
     } catch {
       // ignore
     }
@@ -650,7 +629,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           }
         }
       } catch (err) {
-        console.error('Failed to load edit purchase:', err);
+        logApiError('Failed to load edit purchase:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
     loadEditData();
@@ -738,8 +718,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           if (po.orderDate) setPurchaseDateTime(vnMinute(po.orderDate));
         }
       } catch (err) {
-        console.error('Lỗi tải phiếu đặt hàng nhập:', err);
-        showToast('Không tải được phiếu đặt hàng nhập', 'error');
+        logApiError('Lỗi tải phiếu đặt hàng nhập:', err);
+        showToast(isBusinessError(err) && err instanceof Error ? err.message : 'Không tải được phiếu đặt hàng nhập', 'error');
       }
     }
     loadOrder();
@@ -784,8 +764,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           showToast(`${ids.length - picked.length} hàng hóa không còn kinh doanh nên không được thêm`, 'warning');
         }
       } catch (err) {
-        console.error('Lỗi nạp hàng hóa đã chọn:', err);
-        showToast('Không tải được hàng hóa đã chọn', 'error');
+        logApiError('Lỗi nạp hàng hóa đã chọn:', err);
+        showToast(isBusinessError(err) && err instanceof Error ? err.message : 'Không tải được hàng hóa đã chọn', 'error');
       }
     }
     loadPrefill();
@@ -846,7 +826,8 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         setSearchResults(prods);
         setShowSearchDropdown(true);
       } catch (err) {
-        console.error('Error searching products:', err);
+        logApiError('Error searching products:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       } finally {
         setIsSearching(false);
       }

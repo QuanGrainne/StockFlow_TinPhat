@@ -1,10 +1,12 @@
 // src/features/admin/screens/WarehousePermissionsScreen.tsx
 // Màn hình 3.2.1.9: Danh sách phân quyền kho (Data Isolation) theo giao diện AI Studio Ảnh 4
 
+import { getStoredRole } from '@/lib/navigation/currentRole';
+import { useAdminDialog } from '../AdminDialog';
 import LimitedText from '@/components/LimitedText';
 import MasterCodeInput from '@/components/MasterCodeInput';
 import { masterCodeError } from '@/utils/masterCode';
-import { tabSession } from '@/lib/auth/tabSession';
+import { accessChanged, focusInvalid, useFormGuard } from '../useFormGuard';
 import React, { useState, useEffect } from 'react';
 import {
   Warehouse,
@@ -20,7 +22,8 @@ import {
   Pencil,
   Trash2,
 } from 'lucide-react';
-import { StaffAccount, WarehouseFacility } from '../types';
+import type { WarehouseStaff } from '../services/staffService';
+import { WarehouseFacility } from '../types';
 import { adminService } from '../services/adminService';
 import { refreshAuthorizedWarehouses } from '@/lib/warehouse/useActiveWarehouse';
 import { SHORT_TEXT_MAX_LENGTH } from '@/lib/utils/textLimits';
@@ -48,15 +51,18 @@ export const getNextWarehouseCode = (list: WarehouseFacility[]): string => {
 };
 
 export const WarehousePermissionsScreen: React.FC = () => {
+  const { ask, notify } = useAdminDialog();
+  const canManage = getStoredRole() === 'ADMIN';
   const [facilities, setFacilities] = useState<WarehouseFacility[]>([]);
-  const [staffList, setStaffList] = useState<StaffAccount[]>([]);
+  const [staffList, setStaffList] = useState<WarehouseStaff[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [warehouseFilter, setWarehouseFilter] = useState('ALL');
 
   // Modal Phân quyền kho
   const [modalOpen, setModalOpen] = useState(false);
-  const [selectedStaff, setSelectedStaff] = useState<StaffAccount | null>(null);
+  const [selectedStaff, setSelectedStaff] = useState<WarehouseStaff | null>(null);
   const [selectedWarehouses, setSelectedWarehouses] = useState<string[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -84,15 +90,18 @@ export const WarehousePermissionsScreen: React.FC = () => {
 
   const loadData = async () => {
     setLoading(true);
+    setLoadFailed(false);
     try {
       const [facs, staffs] = await Promise.all([
-        adminService.getWarehouseFacilities(),
-        adminService.getStaffList(),
+        adminService.getWarehouseFacilities(true),
+        adminService.getWarehouseStaff(),
       ]);
       setFacilities(facs);
       setStaffList(staffs);
       // Đồng bộ danh sách kho được phân quyền dùng chung (Header, bộ lọc kho các màn)
       void refreshAuthorizedWarehouses();
+    } catch {
+      setLoadFailed(true);
     } finally {
       setLoading(false);
     }
@@ -107,52 +116,46 @@ export const WarehousePermissionsScreen: React.FC = () => {
     setTimeout(() => setToastMessage(null), 2500);
   };
 
-  const handleOpenPermModal = (staff: StaffAccount) => {
+  const handleOpenPermModal = (staff: WarehouseStaff) => {
     setSelectedStaff(staff);
     setSelectedWarehouses(staff.assignedWarehouses || []);
     setModalOpen(true);
   };
 
+  const [saving, setSaving] = useState(false);
+  const previous = selectedStaff?.assignedWarehouses || [];
+  const permsDirty = previous.length !== selectedWarehouses.length ||
+    previous.some(code => !selectedWarehouses.includes(code));
+  const createDirty = !!(newWhName || newWhCode || newWhAddress || newWhArea !== '3,500 m²');
+  const editDirty = !!editingWh && (editWhName.trim() !== editingWh.name ||
+    editWhAddress.trim() !== editingWh.address || editWhArea.trim() !== (editingWh.area || '3,500 m²'));
+  const canClose = useFormGuard((modalOpen && permsDirty) || (createWhModalOpen && createDirty) ||
+    (editWhModalOpen && editDirty), saving || isCreatingWh || isUpdatingWh);
+  const codeIssue = /mã/i.test(createWhError) ? createWhError : '';
+  const addressIssue = /địa chỉ/i.test(createWhError) ? createWhError : '';
+  const nameIssue = codeIssue || addressIssue ? '' : createWhError;
+  const editAddressIssue = /địa chỉ/i.test(editWhError) ? editWhError : '';
+  const editNameIssue = editAddressIssue ? '' : editWhError;
+  useEffect(() => {
+    if (createWhError || editWhError) focusInvalid();
+  }, [createWhError, editWhError]);
+
   const handleSavePerms = async () => {
-    if (!selectedStaff) return;
+    if (saving || !permsDirty || !selectedStaff || loading || loadFailed) return;
+    if (selectedStaff.assignedWarehouses?.length && !selectedWarehouses.length &&
+        !await ask('Thu hồi toàn bộ quyền kho của ' + selectedStaff.name + '?')) return;
+    if (selectedStaff.status === 'LOCKED' && selectedWarehouses.some(code => !previous.includes(code)) &&
+        !await ask('Tài khoản đang bị khóa. Quyền kho mới sẽ có hiệu lực khi mở khóa. Tiếp tục?')) return;
+    setSaving(true);
     try {
-      await adminService.updateWarehousePermissions(selectedStaff.id, selectedWarehouses);
-      void refreshAuthorizedWarehouses();
+      await adminService.updateWarehousePermissions(selectedStaff.id, selectedWarehouses, previous);
     } catch (err) {
-      alert('Không thể cập nhật phân quyền kho: ' + (err instanceof Error ? err.message : String(err)));
+      await notify('Không thể cập nhật phân quyền kho: ' + (err instanceof Error ? err.message : String(err)));
       return;
+    } finally {
+      setSaving(false);
     }
-
-    // Đồng bộ session người dùng đang đăng nhập nếu đúng nhân sự này
-    if (typeof window !== 'undefined') {
-      const rawUser = tabSession.get('stockflow_user');
-      if (rawUser) {
-        try {
-          const uObj = JSON.parse(rawUser);
-          const isCurrent =
-            (uObj.userId && String(uObj.userId) === String(selectedStaff.id).replace(/\D/g, '')) ||
-            (uObj.code && uObj.code.toUpperCase() === selectedStaff.code.toUpperCase()) ||
-            (uObj.username && uObj.username.toLowerCase() === selectedStaff.username?.toLowerCase());
-
-          if (isCurrent) {
-            uObj.assignedWarehouses = selectedWarehouses;
-            uObj.warehouses = selectedWarehouses.map((w: string) => ({
-              warehouseCode: w,
-              warehouseName: w,
-            }));
-            tabSession.set('stockflow_user', JSON.stringify(uObj));
-            window.dispatchEvent(
-              new CustomEvent('stockflow_user_updated', {
-                detail: { assignedWarehouses: selectedWarehouses },
-              })
-            );
-          }
-        } catch (syncErr) {
-          console.warn('Failed to sync current user in localStorage:', syncErr);
-        }
-      }
-    }
-
+    accessChanged();
     showToast(`Đã cập nhật phân quyền kho cho nhân sự ${selectedStaff.name}`);
     setModalOpen(false);
     loadData();
@@ -168,6 +171,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
   };
 
   const handleSaveNewWarehouse = async () => {
+    if (isCreatingWh || !createDirty) return;
     const codeError = masterCodeError(newWhCode, 'warehouse');
     if (codeError) return setCreateWhError(codeError);
     if (isWhCodeDuplicate) {
@@ -213,7 +217,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
   };
 
   const handleSaveEditWarehouse = async () => {
-    if (!editingWh) return;
+    if (!editingWh || isUpdatingWh || !editDirty) return;
     if (!editWhName.trim()) {
       setEditWhError('Vui lòng nhập tên cơ sở kho');
       return;
@@ -249,20 +253,19 @@ export const WarehousePermissionsScreen: React.FC = () => {
 
   const handleDeleteWarehouse = async (fac: WarehouseFacility) => {
     if (fac.staffCount > 0) {
-      alert(
+      await notify(
         `Không thể xóa cơ sở kho "${fac.name}" (${fac.code}) vì hiện đang có ${fac.staffCount} nhân sự trực thuộc.\n\nVui lòng chuyển hoặc gỡ phân quyền toàn bộ nhân sự khỏi kho này trước khi xóa.`
       );
       return;
     }
 
-    if (
-      !confirm(
-        `Bạn có chắc chắn muốn xóa cơ sở kho "${fac.name}" (${fac.code}) không?\n\nHành động này không thể hoàn tác.`
-      )
-    ) {
-      return;
-    }
+    const accepted = await ask(
+      'Bạn muốn xóa kho “' + fac.name + '” (' + fac.code + ')?\nHành động này không thể hoàn tác.',
+      { title: 'Xóa cơ sở kho?', label: 'Xóa kho', danger: true }
+    );
+    if (!accepted) return;
 
+    setSaving(true);
     try {
       await adminService.deleteWarehouseFacility(fac.warehouseId || fac.code);
       setFacilities((prev) => prev.filter((f) => f.code !== fac.code && f.id !== fac.id));
@@ -270,7 +273,9 @@ export const WarehousePermissionsScreen: React.FC = () => {
       showToast(`Đã xóa cơ sở kho ${fac.name} (${fac.code})`);
       await loadData();
     } catch (err: any) {
-      alert(`Lỗi khi xóa kho: ${err.message || 'Thao tác không thành công'}`);
+      await notify(err.message || 'Không thể xóa kho.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -288,6 +293,8 @@ export const WarehousePermissionsScreen: React.FC = () => {
     const fac = facilities.find((f) => f.code === code);
     return fac ? fac.name : code;
   };
+
+  if (loadFailed) return <p role="alert">Không tải được dữ liệu phân quyền. <button className="underline" onClick={() => void loadData()}>Tải lại</button></p>;
 
   return (
     <div className="space-y-6">
@@ -312,7 +319,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
 
         <div className="flex items-center gap-2.5">
           <button
-            onClick={handleOpenCreateWhModal}
+            hidden={!canManage} disabled={!canManage} onClick={handleOpenCreateWhModal}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-white text-xs font-semibold shadow-xs transition cursor-pointer"
           >
             <Plus size={14} />
@@ -340,7 +347,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                   <div className="flex items-center gap-0.5 ml-0.5">
                     <button
                       type="button"
-                      onClick={() => handleOpenEditWhModal(fac)}
+                      hidden={!canManage} disabled={!canManage} onClick={() => handleOpenEditWhModal(fac)}
                       title="Chỉnh sửa thông tin kho"
                       className="p-1 rounded text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition cursor-pointer"
                     >
@@ -348,7 +355,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDeleteWarehouse(fac)}
+                      hidden={!canManage} disabled={saving || !canManage} onClick={() => handleDeleteWarehouse(fac)}
                       title={
                         fac.staffCount > 0
                           ? `Kho đang có ${fac.staffCount} nhân sự trực thuộc - Không thể xóa`
@@ -468,7 +475,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                         </div>
                         <div>
                           <div className="font-bold text-slate-800">{staff.name}</div>
-                          <div className="text-[11px] text-slate-400">{staff.email}</div>
+                          <div className="text-[11px] text-slate-400">{staff.status === 'LOCKED' ? 'Đã khóa' : 'Đang hoạt động'}</div>
                         </div>
                       </div>
                     </td>
@@ -510,7 +517,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                     <td className="py-3.5 px-4 text-center whitespace-nowrap">
                       <button
                         type="button"
-                        onClick={() => handleOpenPermModal(staff)}
+                        hidden={!canManage} disabled={!canManage} onClick={() => handleOpenPermModal(staff)}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-700 text-xs font-semibold transition cursor-pointer"
                       >
                         <Sliders size={13} />
@@ -531,7 +538,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
           <div className="bg-white rounded-xl shadow-2xl border border-slate-200 w-full max-w-lg p-6 relative">
             <button
               type="button"
-              onClick={() => setModalOpen(false)}
+              onClick={async () => { if (await canClose()) setModalOpen(false); }}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 cursor-pointer"
             >
               <X size={18} />
@@ -613,17 +620,17 @@ export const WarehousePermissionsScreen: React.FC = () => {
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={async () => { if (await canClose()) setModalOpen(false); }}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Hủy bỏ
               </button>
               <button
                 type="button"
-                onClick={handleSavePerms}
-                className="px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white cursor-pointer"
+                disabled={saving || !permsDirty || loading || loadFailed} onClick={handleSavePerms}
+                className="disabled:opacity-50 px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white cursor-pointer"
               >
-                Lưu phân quyền
+                {saving ? 'Đang lưu…' : 'Lưu phân quyền'}
               </button>
             </div>
           </div>
@@ -635,7 +642,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 p-6 relative animate-in fade-in zoom-in-95">
             <button
-              onClick={() => setCreateWhModalOpen(false)}
+              onClick={async () => { if (await canClose()) setCreateWhModalOpen(false); }}
               className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition cursor-pointer"
             >
               <X size={18} />
@@ -655,18 +662,13 @@ export const WarehousePermissionsScreen: React.FC = () => {
               </div>
             </div>
 
-            {createWhError && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-600">
-                {createWhError}
-              </div>
-            )}
 
             <div className="space-y-4 mb-6">
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Mã kho
                 </label>
-                <MasterCodeInput kind="warehouse"
+                <MasterCodeInput aria-invalid={!!codeIssue} kind="warehouse"
                   type="text"
                   value={newWhCode}
                   onChange={(value) => {
@@ -680,6 +682,7 @@ export const WarehousePermissionsScreen: React.FC = () => {
                       : 'border-slate-200 text-slate-800 focus:border-blue-500'
                   }`}
                 />
+                  {(codeIssue && !isWhCodeDuplicate) && <p role="alert" className="mt-1 text-xs text-rose-600">{codeIssue}</p>}
                 <p className="text-[11px] text-slate-400 mt-1">
                   {isWhCodeDuplicate ? (
                     <span className="text-rose-500 font-semibold">Mã kho đã tồn tại trong hệ thống, vui lòng chọn mã khác</span>
@@ -693,38 +696,40 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Tên kho <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100} aria-invalid={!!(nameIssue)}
                   type="text"
                   value={newWhName}
-                  onChange={(e) => setNewWhName(e.target.value)}
+                  onChange={(e) => { setNewWhName(e.target.value); setCreateWhError(''); }}
                   placeholder="Vd: Kho Cầu Giấy"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
+                  {(nameIssue) && <p role="alert" className="mt-1 text-xs text-rose-600">{nameIssue}</p>}
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Địa chỉ kho <span className="text-red-500">*</span>
                 </label>
-                <LimitedText as="input"
+                <LimitedText aria-invalid={!!(addressIssue)} as="input"
                   type="text"
                   value={newWhAddress}
                   maxLength={SHORT_TEXT_MAX_LENGTH}
-                  onChange={(e) => setNewWhAddress(e.target.value)}
+                  onChange={(e) => { setNewWhAddress(e.target.value); setCreateWhError(''); }}
                   placeholder="Vd: Số 10 Duy Tân, Cầu Giấy, Hà Nội"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
+                  {(addressIssue) && <p role="alert" className="mt-1 text-xs text-rose-600">{addressIssue}</p>}
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Diện tích / Quy mô kho
                 </label>
-                <input
+                <LimitedText as="input"
                   type="text"
                   value={newWhArea}
                   maxLength={SHORT_TEXT_MAX_LENGTH}
-                  onChange={(e) => setNewWhArea(e.target.value)}
+                  onChange={(e) => { setNewWhArea(e.target.value); setCreateWhError(''); }}
                   placeholder="Vd: 3,500 m²"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
@@ -734,16 +739,16 @@ export const WarehousePermissionsScreen: React.FC = () => {
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setCreateWhModalOpen(false)}
+                onClick={async () => { if (await canClose()) setCreateWhModalOpen(false); }}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Hủy bỏ
               </button>
               <button
                 type="button"
-                disabled={isCreatingWh}
+                disabled={isCreatingWh || !createDirty}
                 onClick={handleSaveNewWarehouse}
-                className="px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                className="disabled:opacity-50 px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
               >
                 {isCreatingWh ? 'Đang lưu...' : 'Tạo cơ sở kho'}
               </button>
@@ -768,18 +773,13 @@ export const WarehousePermissionsScreen: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setEditWhModalOpen(false)}
+                onClick={async () => { if (await canClose()) setEditWhModalOpen(false); }}
                 className="text-slate-400 hover:text-slate-600 p-1 rounded-md hover:bg-slate-100 cursor-pointer"
               >
                 <X size={16} />
               </button>
             </div>
 
-            {editWhError && (
-              <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
-                {editWhError}
-              </div>
-            )}
 
             <div className="space-y-3">
               <div>
@@ -801,38 +801,40 @@ export const WarehousePermissionsScreen: React.FC = () => {
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Tên kho <span className="text-red-500">*</span>
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100} aria-invalid={!!(editNameIssue)}
                   type="text"
                   value={editWhName}
-                  onChange={(e) => setEditWhName(e.target.value)}
+                  onChange={(e) => { setEditWhName(e.target.value); setEditWhError(''); }}
                   placeholder="Vd: Kho Tổng Gia Lâm"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
+                  {(editNameIssue) && <p role="alert" className="mt-1 text-xs text-rose-600">{editNameIssue}</p>}
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Địa chỉ kho <span className="text-red-500">*</span>
                 </label>
-                <LimitedText as="input"
+                <LimitedText aria-invalid={!!(editAddressIssue)} as="input"
                   type="text"
                   value={editWhAddress}
                   maxLength={SHORT_TEXT_MAX_LENGTH}
-                  onChange={(e) => setEditWhAddress(e.target.value)}
+                  onChange={(e) => { setEditWhAddress(e.target.value); setEditWhError(''); }}
                   placeholder="Vd: Số 18 Đường Dệt May, Gia Lâm, Hà Nội"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
+                  {(editAddressIssue) && <p role="alert" className="mt-1 text-xs text-rose-600">{editAddressIssue}</p>}
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">
                   Diện tích / Quy mô kho
                 </label>
-                <input
+                <LimitedText as="input"
                   type="text"
                   value={editWhArea}
                   maxLength={SHORT_TEXT_MAX_LENGTH}
-                  onChange={(e) => setEditWhArea(e.target.value)}
+                  onChange={(e) => { setEditWhArea(e.target.value); setEditWhError(''); }}
                   placeholder="Vd: 8,500 m²"
                   className="w-full h-9 px-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:bg-white transition"
                 />
@@ -842,16 +844,16 @@ export const WarehousePermissionsScreen: React.FC = () => {
             <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setEditWhModalOpen(false)}
+                onClick={async () => { if (await canClose()) setEditWhModalOpen(false); }}
                 className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
               >
                 Hủy bỏ
               </button>
               <button
                 type="button"
-                disabled={isUpdatingWh}
+                disabled={isUpdatingWh || !editDirty}
                 onClick={handleSaveEditWarehouse}
-                className="px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+                className="disabled:opacity-50 px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
               >
                 {isUpdatingWh ? 'Đang lưu...' : 'Lưu thay đổi'}
               </button>
