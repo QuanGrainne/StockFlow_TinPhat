@@ -39,6 +39,11 @@ public class SavePurchaseReturnHandler :
             return Result.Failure<PurchaseReturnDetailDto>("Không xác định được người dùng đăng nhập.");
         var userId = _currentUser.UserId.Value;
 
+        if (!PurchaseReturnLogic.Is(req.ReturnType, PurchaseReturnLogic.TypeStock) &&
+            !PurchaseReturnLogic.Is(req.ReturnType, PurchaseReturnLogic.TypeDefect))
+            return Result.Failure<PurchaseReturnDetailDto>("Loại trả hàng không hợp lệ.");
+        await using var transaction = await _context.BeginTransactionAsync(ct);
+        if (id.HasValue) await _context.AcquireTransactionLockAsync($"purchase-return:{id.Value}", ct);
         TrxPurchaseReturn? ret = null;
         if (id.HasValue)
         {
@@ -60,6 +65,8 @@ public class SavePurchaseReturnHandler :
         if (PurchaseReturnLogic.Is(req.ReturnType, PurchaseReturnLogic.TypeDefect) && string.IsNullOrWhiteSpace(req.Notes))
             return Result.Failure<PurchaseReturnDetailDto>("Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi (VD: móp méo, sai quy cách, hỏng khi vận chuyển).");
 
+        if (req.GrId is int grId)
+            await _context.AcquireTransactionLockAsync($"goods-receipt:{grId}", ct);
         var prepared = await PurchaseReturnLogic.PrepareAsync(_context, _currentUser, req, id, ct);
         if (!prepared.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(prepared.Error!);
@@ -76,7 +83,6 @@ public class SavePurchaseReturnHandler :
         if (!code.IsSuccess)
             return Result.Failure<PurchaseReturnDetailDto>(code.Error!);
 
-        await using var transaction = await _context.BeginTransactionAsync(ct);
         try
         {
             if (ret == null)

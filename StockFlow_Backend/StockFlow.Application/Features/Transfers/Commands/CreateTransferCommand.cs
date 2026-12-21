@@ -64,6 +64,8 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
 
         foreach (var it in req.Items)
         {
+            if (it.Quantity != decimal.Truncate(it.Quantity))
+                return Result.Failure<TransferDetailDto>("Số lượng chuyển phải là số nguyên dương.");
             if (it.Quantity <= 0)
             {
                 return Result.Failure<TransferDetailDto>("Số lượng chuyển của các mặt hàng phải lớn hơn 0.");

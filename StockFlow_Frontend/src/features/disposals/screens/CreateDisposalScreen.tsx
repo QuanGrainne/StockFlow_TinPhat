@@ -532,7 +532,7 @@ export default function CreateDisposalScreen() {
                       <span className="text-[#0070f4]">{r.unit}</span>
                       <span className="text-right">{qtyFmt(r.stock)}</span>
                       <span className="text-right">
-                        <DecimalInput
+                        <DecimalInput positive
                           value={r.quantity}
                           onChange={(v) => updateQuantity(r.productId, v)}
                           placeholder="Nhập SL"

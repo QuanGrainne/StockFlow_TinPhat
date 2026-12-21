@@ -37,7 +37,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
       .then((lines) => {
         if (stale) return;
         setState({ lines, error: null });
-        setQty(Object.fromEntries(lines.map((l) => [l.requirementId, String(l.leftoverQty)])));
+        setQty(Object.fromEntries(lines.map((l) => [l.requirementId, Number.isInteger(l.leftoverQty) ? String(l.leftoverQty) : ''])));
       })
       .catch((err: unknown) => {
         if (!stale) setState({ lines: null, error: planErrorText(err, 'Không tải được số nguyên vật liệu thừa') });
@@ -59,7 +59,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
 
   async function submit() {
     if (hasInvalid) {
-      message.error('Nhập số lượng từ 0 đến số NVL thừa, tối đa 1.000.000.000.000 và 2 chữ số thập phân.');
+      message.error('Nhập số lượng từ 0 đến số NVL thừa, tối đa 1.000.000.000.000 và chỉ nhận số nguyên.');
       return;
     }
     if (reasonMissing) {
@@ -150,7 +150,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
                   <td className="py-2 px-3 text-right font-semibold text-[#d97706]">{fmtQty(l.leftoverQty)}</td>
                   <td className="py-2 px-3 text-right">
                     <input
-                      inputMode="decimal"
+                      inputMode="numeric"
                       value={qty[l.requirementId] ?? ''}
                       onChange={(e) =>
                         guardQtyInput(e.currentTarget, qty[l.requirementId] ?? '', (v) =>

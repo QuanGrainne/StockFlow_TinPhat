@@ -62,7 +62,11 @@ export function NumberInput({
   return (
     <div className="relative">
       <input
-        ref={blockOnExceed ? localInputRef : inputRef}
+        ref={(node) => {
+          localInputRef.current = node;
+          if (typeof inputRef === 'function') inputRef(node);
+          else if (inputRef) inputRef.current = node;
+        }}
         type="text"
         inputMode="numeric"
         title={title}

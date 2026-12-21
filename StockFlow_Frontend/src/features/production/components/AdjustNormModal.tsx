@@ -108,7 +108,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         const normOk = validQtyText(r.norm, 'norm') && norm > 0;
         const rateOk = r.rate === '' || validQtyText(r.rate, 'rate');
         const required = normOk && rateOk ? calcRequired(r.plannedQty, r.norm, rate) : null;
-        const requiredOk = validQtyText(r.required) && reqInput > 0 && required === reqInput;
+        const requiredOk = validQtyText(r.required, 'computed') && reqInput > 0 && required === reqInput;
         const changed = r.remove || r.requirementId === null || (normOk && rateOk &&
           (r.origNorm === null || normUnits(r.norm) !== normUnits(r.origNorm) || rate !== r.origRate));
         // Dòng xuất vượt có lý do trước đó chỉ cần kiểm tra lại khi điều chỉnh.
@@ -216,9 +216,9 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
       const hint = !normOk ? 'Định mức phải lớn hơn 0, tối đa 1.000.000.000.000 và 4 chữ số thập phân.'
         : !rateOk ? 'Hao hụt từ 0 đến 100%, tối đa 2 chữ số thập phân.'
         : belowIssued ? 'Nhu cầu không được thấp hơn số lượng đã xuất.'
-        : validQtyText(r.required) && parseQty(r.required) > 0 && required !== null
+        : validQtyText(r.required, 'computed') && parseQty(r.required) > 0 && required !== null
           ? 'Nhu cầu theo định mức 4 chữ số thập phân là ' + fmtQty(required) + '. Hãy điều chỉnh lại nhu cầu hoặc định mức.'
-          : 'Nhu cầu phải từ 0,01 đến 1.000.000.000.000, tối đa 2 chữ số thập phân.';
+          : 'Nhu cầu nhập tay phải là số nguyên dương, tối đa 1.000.000.000.000.';
       message.error(r.finishedProductCode + ' / ' + r.materialCode + ' — ' + hint);
       return;
     }
@@ -381,7 +381,7 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
                 </td>
                 <td className="py-1.5 px-3">
                   <input
-                    inputMode="decimal"
+                    inputMode="numeric"
                     value={r.required}
                     disabled={r.remove}
                     onChange={(e) => guardQtyInput(e.currentTarget, r.required, (v) => updateRequired(r.key, v))}

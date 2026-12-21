@@ -197,7 +197,7 @@ export function CreateOrderFromPlanModal({ detail, onClose, onCreated }: CreateO
                         <td className="py-1.5 px-2 text-right font-semibold text-[#0070f4]">{fmtQty(item.remainingQuantity)}</td>
                         <td className="py-1.5 px-2 text-right">
                           <input
-                            inputMode="decimal"
+                            inputMode="numeric"
                             disabled={!r.selected}
                             value={r.quantityText}
                             onChange={(e) => onQuantityChange(e, r)}

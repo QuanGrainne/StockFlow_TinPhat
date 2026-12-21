@@ -25,6 +25,7 @@ public static class MoneyValidationExtensions
             .WithMessage($"Số tiền thanh toán không được vượt quá {MoneyValidationConstants.MaxPaymentAmount:N0} VNĐ.");
 
     public static IRuleBuilderOptions<T, decimal> MustBeValidQuantity<T>(this IRuleBuilder<T, decimal> rule) =>
-        rule.LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
+        rule.Must(q => decimal.Truncate(q) == q).WithMessage("Số lượng phải là số nguyên.")
+            .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
             .WithMessage($"Số lượng không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
 }

@@ -1,3 +1,4 @@
+using StockFlow.Application.Features.Purchases.Helpers;
 using System.Globalization;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -46,6 +47,8 @@ public class CreateSupplierRefundReceiptCommandHandler
         if (!_currentUser.UserId.HasValue)
             return Result.Failure<SupplierRefundReceiptResultDto>("Không xác định được người dùng đăng nhập.");
         var req = command.Request;
+        if (PurchaseValidation.Payment(req.Amount, req.PaymentMethod) is string paymentError)
+            return Result.Failure<SupplierRefundReceiptResultDto>(paymentError);
 
         var partner = await _context.MstBusinessPartners.FirstOrDefaultAsync(p => p.PartnerId == command.PartnerId, ct);
         if (partner == null ||

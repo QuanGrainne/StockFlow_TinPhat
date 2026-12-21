@@ -34,6 +34,17 @@ public static class PurchaseOrderDeposit
     public static Task<decimal> RemainingAsync(IStockFlowDbContext context, int poId, CancellationToken ct) =>
         OpenDeposits(context, poId).SumAsync(t => t.Amount ?? 0, ct);
 
+    public static async Task<string?> ValidateAsync(IStockFlowDbContext context, TrxPurchaseOrder po, CancellationToken ct)
+    {
+        var deposits = await OpenDeposits(context, po.PoId)
+            .Select(t => new { t.PartnerId, t.Amount }).ToListAsync(ct);
+        if (deposits.Any(d => d.PartnerId != po.PartnerId || (d.Amount ?? 0) <= 0))
+            return $"Phiếu {po.PoCode} có khoản trả trước sai nhà cung cấp hoặc số tiền không hợp lệ.";
+        if (deposits.Sum(d => d.Amount ?? 0) > po.TotalAmount)
+            return $"Tiền trả trước còn lại vượt giá trị phiếu {po.PoCode}. Vui lòng đối chiếu công nợ NCC.";
+        return null;
+    }
+
     /// <summary>Mã phiếu trả trước tiếp theo của phiếu đặt: TT{mã phiếu đặt}, TT{mã}-1, ...</summary>
     private static async Task<string> NextCodeAsync(IStockFlowDbContext context, string poCode, CancellationToken ct)
     {

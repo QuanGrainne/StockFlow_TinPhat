@@ -101,8 +101,20 @@ public static class PurchaseReturnLogic
         int? excludeReturnId,
         CancellationToken ct)
     {
+        if (!Is(req.Status, Draft) && !Is(req.Status, Completed))
+            return Result.Failure<Prepared>("Trạng thái phiếu trả hàng nhập không hợp lệ.");
+        if (!Is(req.ReturnType, TypeStock) && !Is(req.ReturnType, TypeDefect))
+            return Result.Failure<Prepared>("Loại trả hàng phải là STOCK hoặc DEFECT.");
+        if (PurchaseValidation.Payment(req.RefundAmount, req.PaymentMethod) is string paymentError)
+            return Result.Failure<Prepared>(paymentError);
+        if (Is(req.Status, Draft) && req.RefundAmount != 0)
+            return Result.Failure<Prepared>("Phiếu trả tạm không ghi nhận tiền NCC trả.");
+        if (IsDefect(req.ReturnType) && (req.DiscountAmount != 0 || req.RefundAmount != 0))
+            return Result.Failure<Prepared>("Hàng lỗi chưa tính tiền nên không được giảm giá hoặc nhận tiền hoàn.");
         if (req.Items == null || req.Items.Count == 0)
             return Result.Failure<Prepared>("Phiếu trả hàng nhập phải có ít nhất 1 mặt hàng.");
+        if (req.Items.Any(i => PurchaseValidation.IsFractional(i.Quantity)))
+            return Result.Failure<Prepared>("Số lượng trả phải là số nguyên.");
         if (req.Items.Any(i => i.Quantity <= 0))
             return Result.Failure<Prepared>("Số lượng trả của mỗi mặt hàng phải lớn hơn 0.");
         if (req.Items.Any(i => i.Quantity > MoneyValidationConstants.MaxQuantity))
@@ -167,6 +179,10 @@ public static class PurchaseReturnLogic
         if (products.Count != productIds.Count)
             return Result.Failure<Prepared>("Một số mặt hàng không tồn tại trong danh mục.");
 
+        var warehouse = await context.MstWarehouses.AsNoTracking().FirstOrDefaultAsync(w => w.WarehouseId == warehouseId, ct);
+        if (PurchaseValidation.Active(warehouse, partner, products.Values) is string activeError)
+            return Result.Failure<Prepared>(activeError);
+
         var items = new List<DtlPurchaseReturnItem>();
         if (receipt != null)
         {
@@ -217,7 +233,8 @@ public static class PurchaseReturnLogic
                 // Trả hàng tự do: giá nhập = giá vốn hiện tại tại kho
                 var (_, cost) = await PurchaseStockOps.GetBalanceAsync(
                     context, new StockKey(warehouseId, line.ProductId, null, null), ct);
-                var importPrice = cost > 0 ? cost : products[line.ProductId].MovingAverageCost ?? 0;
+                var importPrice = Math.Round(cost > 0 ? cost : products[line.ProductId].MovingAverageCost ?? 0,
+                    0, MidpointRounding.AwayFromZero);
                 items.Add(new DtlPurchaseReturnItem
                 {
                     ProductId = line.ProductId,
@@ -228,15 +245,45 @@ public static class PurchaseReturnLogic
             }
         }
 
+        if (!isDefect)
+        {
+            var highPrice = items.FirstOrDefault(i => i.ReturnPrice > i.ImportPrice);
+            if (highPrice != null && string.IsNullOrWhiteSpace(req.Notes))
+                return Result.Failure<Prepared>($"Giá trả {products[highPrice.ProductId].ProductCode} cao hơn giá nhập. Vui lòng ghi rõ lý do.");
+
+            // Nhiều dòng phiếu nhập có thể cùng dùng một dòng tồn. Kiểm tra tổng trước khi xuất kho.
+            if (Is(req.Status, Completed))
+            {
+                var balances = await context.TrxInventoryBalances
+                    .Where(b => b.WarehouseId == warehouseId && productIds.Contains(b.ProductId))
+                    .ToListAsync(ct);
+                foreach (var group in items.GroupBy(i => new { i.ProductId, i.LocationId, i.LotId }))
+                {
+                    var key = group.Key;
+                    var balance = balances.FirstOrDefault(b => b.ProductId == key.ProductId &&
+                        b.LotId == key.LotId && b.LocationId == key.LocationId);
+                    var available = Math.Max(0, balance?.Quantity ?? 0);
+                    if (group.Sum(i => i.Quantity) > available)
+                        return Result.Failure<Prepared>($"Hàng {products[key.ProductId].ProductCode} chỉ còn {available:0.##} khả dụng tại kho, lô và vị trí đang trả.");
+                }
+            }
+        }
+
         var goods = GoodsTotal(items);
         if (goods > MoneyValidationConstants.MaxAggregateAmount)
             return Result.Failure<Prepared>($"Tổng tiền hàng trả vượt quá giới hạn tối đa cho phép ({MoneyValidationConstants.MaxAggregateAmount:N0} đ).");
+        if (PurchaseValidation.Discount(req.DiscountAmount, goods) is string discountError)
+            return Result.Failure<Prepared>(discountError);
         var discount = Math.Clamp(Math.Round(req.DiscountAmount, 0, MidpointRounding.AwayFromZero), 0, goods);
         var total = goods - discount;
         var status = Is(req.Status, Completed) ? Completed : Draft;
-        var refund = status == Completed
-            ? Math.Clamp(Math.Round(req.RefundAmount, 0, MidpointRounding.AwayFromZero), 0, total)
-            : 0;
+        if (req.RefundAmount > total)
+            return Result.Failure<Prepared>("Tiền nhà cung cấp hoàn trả không được vượt giá trị phiếu trả.");
+        var refund = Math.Round(req.RefundAmount, 0, MidpointRounding.AwayFromZero);
+        if (refund > total)
+            return Result.Failure<Prepared>("Tiền hoàn sau làm tròn vượt giá trị phiếu trả.");
+        if (status == Completed && PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, refund - total) is string payableError)
+            return Result.Failure<Prepared>(payableError);
         var method = string.IsNullOrWhiteSpace(req.PaymentMethod) ? "CASH" : req.PaymentMethod.Trim().ToUpperInvariant();
 
         return Result.Success(new Prepared(warehouseId, partner, receipt, items, products, goods, discount, total, refund, method, status, returnType));

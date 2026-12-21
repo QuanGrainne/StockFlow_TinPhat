@@ -5,6 +5,7 @@
 
 'use client';
 
+import { vnToday } from '@/utils/businessTime';
 import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -377,6 +378,9 @@ export default function PurchaseOrdersScreen({}: PurchaseOrdersScreenProps = {})
                           <td className="py-2.5 px-3 text-right font-mono">{money.format(r.totalAmount)}</td>
                           <td className="py-2.5 px-3">
                             <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${st.cls}`}>{st.label}</span>
+                            {(r.status === 'ORDERED' || r.status === 'PARTIAL') && r.expectedDate && r.expectedDate < vnToday() && (
+                              <span className="block mt-1 font-semibold text-xs text-red-700">Quá hạn giao {r.expectedDate.split('-').reverse().join('/')}</span>
+                            )}
                           </td>
                         </tr>
                         {isExpanded && (

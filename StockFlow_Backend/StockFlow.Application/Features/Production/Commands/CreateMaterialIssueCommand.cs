@@ -125,6 +125,9 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
             .Select(g => new { MaterialId = g.Key, Quantity = g.Sum(l => l.Quantity) });
         foreach (var m in issuedByMaterial)
         {
+            // Một mã NVL có thể chia lẻ giữa các định mức, nhưng tổng thực xuất phải nguyên.
+            if (m.Quantity != decimal.Truncate(m.Quantity))
+                return Result.Failure<MaterialIssueDto>("Tổng số lượng thực xuất của mỗi nguyên vật liệu phải là số nguyên.");
             if (m.Quantity > Math.Max(0, available.GetValueOrDefault(m.MaterialId)))
                 return Result.Failure<MaterialIssueDto>(
                     $"{ProductionMessages.InvalidIssueQuantity} ({materials[m.MaterialId].ProductCode}: tồn {available.GetValueOrDefault(m.MaterialId):0.##})");

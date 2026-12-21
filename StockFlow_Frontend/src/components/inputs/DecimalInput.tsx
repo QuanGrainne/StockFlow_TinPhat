@@ -14,7 +14,7 @@ const toNumber = (text: string): number | null => {
 };
 
 /**
- * Ô nhập số có phần thập phân: không gõ / dán được chữ cái, dấu trừ, ký hiệu; chặn ngay ký tự khiến số vượt
+ * Ô nhập số lượng, mặc định chỉ nhận số nguyên: không gõ / dán được chữ cái, dấu trừ, ký hiệu; chặn ngay ký tự khiến số vượt
  * `maxDigits` (mặc định mốc số lượng chung 10^12) hoặc quá `decimals` chữ số thập phân.
  *
  * Dùng thay `<input type="number">` (nhận cả "e", "-", "+" và không chặn số lớn). Trong lúc gõ, ô giữ chuỗi
@@ -23,7 +23,9 @@ const toNumber = (text: string): number | null => {
 export function DecimalInput({
   value,
   onChange,
-  decimals = 2,
+  positive = false,
+  id,
+  decimals = 0,
   maxDigits = MAX_QUANTITY_DIGITS,
   className = '',
   placeholder,
@@ -31,6 +33,8 @@ export function DecimalInput({
 }: {
   value: number | null;
   onChange: (value: number | null) => void;
+  positive?: boolean;
+  id?: string;
   decimals?: number;
   maxDigits?: string;
   className?: string;
@@ -42,14 +46,17 @@ export function DecimalInput({
 
   return (
     <input
+      id={id}
       type="text"
-      inputMode="decimal"
+      inputMode={decimals === 0 ? "numeric" : "decimal"}
       value={shown}
       placeholder={placeholder}
       title={title}
       onFocus={(e) => e.target.select()}
       onBlur={() => setDraft(null)}
-      onChange={(e) =>
+      onChange={(e) => {
+        if (decimals === 0 && !/^\d*$/.test(e.currentTarget.value)) return;
+        if (positive && /^0/.test(e.currentTarget.value)) return;
         guardDecimalInput(
           e.currentTarget,
           shown,
@@ -58,8 +65,8 @@ export function DecimalInput({
             onChange(toNumber(text));
           },
           { maxDigits, decimals }
-        )
-      }
+        );
+      }}
       className={className}
     />
   );

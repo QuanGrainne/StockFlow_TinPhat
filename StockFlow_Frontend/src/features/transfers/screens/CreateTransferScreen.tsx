@@ -37,11 +37,12 @@ import { ProductForTransfer, TransferItem } from '@/features/transfers/types';
 import * as XLSX from 'xlsx';
 import { productService, BackendProduct } from '@/features/products/services/productService';
 import { AddFromCategoryPopover } from '@/features/purchases';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
-import { formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
+import { parseSheetQuantity, formatMoneyDisplay, MAX_QUANTITY, MAX_UNIT_PRICE } from '@/lib/utils/money';
 
 // Bố cục cột bảng hàng hóa (cùng kiểu màn Nhập hàng): Xóa | STT | Ảnh | Mã | Tên | ĐVT | Tồn kho | Tồn kho nhận | SL | Giá | Thành tiền
 
@@ -546,10 +547,15 @@ export default function CreateTransferScreen() {
         .map((r) => ({
           // Nhận cả tên cột của file mẫu cũ (Ma_Hang, So_Luong, Gia_Chuyen)
           code: String(r['Mã hàng'] ?? r['Ma hang'] ?? r['Ma_Hang'] ?? r['code'] ?? '').trim(),
-          qty: num(r['Số lượng'] ?? r['SL chuyển'] ?? r['So luong'] ?? r['So_Luong'] ?? r['quantity']),
+          qty: parseSheetQuantity(r['Số lượng'] ?? r['SL chuyển'] ?? r['So luong'] ?? r['So_Luong'] ?? r['quantity']),
           price: num(r['Giá chuyển'] ?? r['Đơn giá'] ?? r['Gia chuyen'] ?? r['Gia_Chuyen'] ?? r['price']),
         }))
         .filter((l) => l.code);
+      const badQuantity = lines.find(l => !Number.isSafeInteger(l.qty) || l.qty <= 0 || l.qty > MAX_QUANTITY);
+      if (badQuantity) {
+        showToast(`${badQuantity.code}: số lượng phải là số nguyên dương, tối đa 1.000.000.000.000.`, 'error');
+        return;
+      }
       if (lines.length === 0) {
         showToast('File không có dữ liệu. Cần cột "Mã hàng" và "Số lượng" (tùy chọn "Giá chuyển").', 'error');
         return;
@@ -1203,13 +1209,10 @@ export default function CreateTransferScreen() {
 
                       {/* SL chuyển */}
                       <div className="px-1">
-                        <NumberInput
+                        <DecimalInput positive
                           value={row.transferQuantity}
-                          max={MAX_QUANTITY}
-                          blockOnExceed
-                          maxDigits={MAX_QUANTITY_DIGITS}
-                          onChange={(v) => handleUpdateQuantity(row.productId, v)}
-                          className="w-full"
+                          onChange={(v) => handleUpdateQuantity(row.productId, v ?? 0)}
+                          className="h-8 px-2 text-right border rounded-lg w-full"
                         />
                       </div>
 

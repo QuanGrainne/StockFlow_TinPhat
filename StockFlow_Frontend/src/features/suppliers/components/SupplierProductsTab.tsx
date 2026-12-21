@@ -200,7 +200,11 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
                       type="text"
                       inputMode="numeric"
                       value={r.minOrderQty ?? ''}
-                      onChange={(e) => update(r.productId, { minOrderQty: toNullableInt(e.target.value, r.minOrderQty, MAX_QUANTITY_DIGITS) })}
+                      onChange={(e) => {
+                        const next = e.target.value;
+                        if (next !== '' && !/^[1-9]\d*$/.test(next)) return;
+                        update(r.productId, { minOrderQty: toNullableInt(next, r.minOrderQty, MAX_QUANTITY_DIGITS) });
+                      }}
                       className={`${cellInputCls} text-right`}
                     />
                   </td>
