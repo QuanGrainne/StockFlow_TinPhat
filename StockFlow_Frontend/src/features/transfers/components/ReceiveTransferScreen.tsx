@@ -40,6 +40,7 @@ type FilterTab = 'ALL' | 'MATCH' | 'DIFF' | 'UNRECEIVED';
 
 /** Bản kiểm đếm tạm của phiếu nhận (lưu trên trình duyệt; phiếu Đang chuyển không sửa được trên hệ thống) */
 interface ReceiveDraft {
+  byLine?: boolean;
   receivedQtys: Record<number, number>;
   itemNotes: Record<number, string>;
   receiveNotes: string;
@@ -47,11 +48,21 @@ interface ReceiveDraft {
 
 const receiveDraftKey = (transferId: number) => `stockflow_transfer_receive_draft_${transferId}`;
 
-function loadReceiveDraft(transferId: number): ReceiveDraft | null {
+function loadReceiveDraft(transfer: TransferDetail): ReceiveDraft | null {
   if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(receiveDraftKey(transferId));
-    return raw ? (JSON.parse(raw) as ReceiveDraft) : null;
+    const raw = localStorage.getItem(receiveDraftKey(transfer.id));
+    if (!raw) return null;
+    const draft = JSON.parse(raw) as ReceiveDraft;
+    if (draft.byLine) return draft;
+    const receivedQtys: Record<number, number> = {};
+    const itemNotes: Record<number, string> = {};
+    for (const row of transfer.items) {
+      if (!row.id || transfer.items.filter(i => i.productId === row.productId).length !== 1) continue;
+      receivedQtys[row.id] = draft.receivedQtys[row.productId];
+      itemNotes[row.id] = draft.itemNotes[row.productId];
+    }
+    return { ...draft, byLine: true, receivedQtys, itemNotes };
   } catch {
     return null;
   }
@@ -64,11 +75,11 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 }) => {
   // State quản lý số lượng nhận cho từng mặt hàng (mặc định bằng SL chuyển)
   const [receivedQtys, setReceivedQtys] = useState<Record<number, number>>(() => {
-    const draft = loadReceiveDraft(transfer.id);
+    const draft = loadReceiveDraft(transfer);
     if (draft?.receivedQtys) return draft.receivedQtys;
     const init: Record<number, number> = {};
     (transfer.items || []).forEach((it) => {
-      init[it.productId] = it.receivedQuantity !== null && it.receivedQuantity !== undefined
+      init[it.id!] = it.receivedQuantity !== null && it.receivedQuantity !== undefined
         ? it.receivedQuantity
         : it.transferQuantity;
     });
@@ -76,11 +87,11 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
   });
 
   const [itemNotes, setItemNotes] = useState<Record<number, string>>(() => {
-    const draft = loadReceiveDraft(transfer.id);
+    const draft = loadReceiveDraft(transfer);
     if (draft?.itemNotes) return draft.itemNotes;
     const init: Record<number, string> = {};
     (transfer.items || []).forEach((it) => {
-      if (it.receiveNotes) init[it.productId] = it.receiveNotes;
+      if (it.receiveNotes) init[it.id!] = it.receiveNotes;
     });
     return init;
   });
@@ -95,7 +106,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
     : undefined;
   // Ghi chú nhận: bản lưu tạm trên máy → ghi chú nhận đã lưu ở chi tiết phiếu (lúc đang chuyển) → trống
   const [receiveNotes, setReceiveNotes] = useState(
-    () => loadReceiveDraft(transfer.id)?.receiveNotes ?? transfer.receiveNotes ?? ''
+    () => loadReceiveDraft(transfer)?.receiveNotes ?? transfer.receiveNotes ?? ''
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
   // Hỏi xác nhận trước khi nhận hàng (cộng tồn kho nhận, không sửa lại được)
@@ -121,11 +132,19 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
     setTimeout(() => setToastMessage(null), 3500);
   };
 
-  const handleQtyChange = (productId: number, val: number) => {
+  const handleQtyChange = (lineId: number, val: number | undefined) => {
+    if (val === undefined) {
+      setReceivedQtys(prev => {
+        const next = { ...prev };
+        delete next[lineId];
+        return next;
+      });
+      return;
+    }
     setReceivedQtys((prev) => ({
       ...prev,
       // Giữ nguyên số âm để báo lỗi khi lưu (SYS-TRF-N03), không lặng lẽ đổi thành 0 rồi nhận 0
-      [productId]: isNaN(val) ? 0 : val,
+      [lineId]: isNaN(val) ? 0 : val,
     }));
   };
 
@@ -137,7 +156,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
     let unreceivedCount = 0;
 
     items.forEach((it) => {
-      const rec = receivedQtys[it.productId] ?? it.transferQuantity;
+      const rec = receivedQtys[it.id!] ?? 0;
       if (rec === 0) {
         unreceivedCount++;
       } else if (rec === it.transferQuantity) {
@@ -170,16 +189,16 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 
     if (activeTab === 'MATCH') {
       list = list.filter(
-        (it) => (receivedQtys[it.productId] ?? it.transferQuantity) === it.transferQuantity
+        (it) => (receivedQtys[it.id!] ?? 0) === it.transferQuantity
       );
     } else if (activeTab === 'DIFF') {
       list = list.filter((it) => {
-        const rec = receivedQtys[it.productId] ?? it.transferQuantity;
+        const rec = receivedQtys[it.id!] ?? 0;
         return rec !== it.transferQuantity && rec > 0;
       });
     } else if (activeTab === 'UNRECEIVED') {
       list = list.filter(
-        (it) => (receivedQtys[it.productId] ?? it.transferQuantity) === 0
+        (it) => (receivedQtys[it.id!] ?? 0) === 0
       );
     }
 
@@ -192,7 +211,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 
   const totalReceivedQty = useMemo(() => {
     return (transfer.items || []).reduce(
-      (sum, it) => sum + (receivedQtys[it.productId] ?? it.transferQuantity),
+      (sum, it) => sum + (receivedQtys[it.id!] ?? 0),
       0
     );
   }, [transfer.items, receivedQtys]);
@@ -200,7 +219,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
   // Kiểm tra có mặt hàng nào nhận thiếu (SL_Nhận < SL_Chuyển)
   const hasShortage = useMemo(() => {
     return (transfer.items || []).some((it) => {
-      const rec = receivedQtys[it.productId] ?? it.transferQuantity;
+      const rec = receivedQtys[it.id!] ?? 0;
       return rec < it.transferQuantity;
     });
   }, [transfer.items, receivedQtys]);
@@ -209,20 +228,23 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
   const overReceivedItems = useMemo(
     () =>
       (transfer.items || []).filter(
-        (it) => (receivedQtys[it.productId] ?? it.transferQuantity) > it.transferQuantity
+        (it) => (receivedQtys[it.id!] ?? 0) > it.transferQuantity
       ),
     [transfer.items, receivedQtys]
   );
 
   // Thông báo cùng câu với backend: "Hàng <mã> - <tên>: số lượng nhận (x) không được lớn hơn số lượng chuyển (y)."
   const overReceivedMessage = (): string | null => {
+    if (!transfer.items.length || transfer.items.some(it => !it.id || !Number.isInteger(receivedQtys[it.id]))) {
+      return 'Vui lòng nhập số lượng nhận nguyên cho từng dòng hàng.';
+    }
     // Số âm: cùng câu với backend "Hàng <mã> - <tên>: số lượng nhận không được âm." (DEF-IT-03)
-    const negative = (transfer.items || []).find((it) => (receivedQtys[it.productId] ?? it.transferQuantity) < 0);
+    const negative = (transfer.items || []).find((it) => (receivedQtys[it.id!] ?? 0) < 0);
     if (negative) return `Hàng ${negative.productCode} - ${negative.productName}: số lượng nhận không được âm.`;
     if (overReceivedItems.length === 0) return null;
     const first = overReceivedItems[0];
     const more = overReceivedItems.length > 1 ? ` (và ${overReceivedItems.length - 1} mặt hàng khác)` : '';
-    return `Hàng ${first.productCode} - ${first.productName}: số lượng nhận (${receivedQtys[first.productId]}) không được lớn hơn số lượng chuyển (${first.transferQuantity})${more}.`;
+    return `Hàng ${first.productCode} - ${first.productName}: số lượng nhận (${receivedQtys[first.id!]}) không được lớn hơn số lượng chuyển (${first.transferQuantity})${more}.`;
   };
 
   // Hành động: Lưu tạm phiếu nhận
@@ -233,7 +255,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
       return;
     }
     try {
-      const draft: ReceiveDraft = { receivedQtys, itemNotes, receiveNotes };
+      const draft: ReceiveDraft = { byLine: true, receivedQtys, itemNotes, receiveNotes };
       localStorage.setItem(receiveDraftKey(transfer.id), JSON.stringify(draft));
       showToast('Đã lưu tạm số lượng kiểm đếm trên máy này. Phiếu vẫn ở trạng thái Đang chuyển cho tới khi bấm Nhận hàng.');
     } catch {
@@ -271,10 +293,10 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
     setIsSubmitting(true);
     try {
       const itemsPayload = (transfer.items || []).map((it) => ({
-        transferItemId: it.id,
+        transferItemId: it.id!,
         productId: it.productId,
-        receivedQuantity: receivedQtys[it.productId] ?? it.transferQuantity,
-        notes: itemNotes[it.productId]?.trim() || undefined,
+        receivedQuantity: receivedQtys[it.id!] ?? 0,
+        notes: itemNotes[it.id!]?.trim() || undefined,
       }));
 
       await transferService.receiveTransfer(transfer.id, {
@@ -318,7 +340,9 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
             void handleConfirmReceive(true);
           }}
         >
-          Bạn có chắc chắn muốn nhận hàng?
+          {totalReceivedQty === 0
+            ? 'Tất cả số lượng nhận đều bằng 0. Bạn muốn hoàn tất phiếu mà không nhập hàng vào kho?'
+            : 'Bạn có chắc chắn muốn nhận hàng?'}
         </ConfirmActionDialog>
       )}
       {/* 1. Thanh Topbar Navigation */}
@@ -471,7 +495,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                   </tr>
                 ) : (
                   displayedItems.map((it, idx) => {
-                    const currentRecQty = receivedQtys[it.productId] ?? it.transferQuantity;
+                    const currentRecQty = receivedQtys[it.id!] ?? 0;
                     const isDiff = currentRecQty !== it.transferQuantity;
                     // Vượt số chuyển hoặc âm: tô đỏ, bấm Nhận hàng sẽ bị chặn kèm thông báo
                     const isOver = currentRecQty > it.transferQuantity || currentRecQty < 0;
@@ -505,11 +529,11 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                           <div className="flex items-center gap-1 text-[11px] text-[#677484] mt-0.5">
                             <LimitedText as="input"
                               type="text"
-                              value={itemNotes[it.productId] || ''}
+                              value={itemNotes[it.id!] || ''}
                               onChange={(e) =>
                                 setItemNotes((prev) => ({
                                   ...prev,
-                                  [it.productId]: e.target.value,
+                                  [it.id!]: e.target.value,
                                 }))
                               }
                               placeholder="Ghi chú..."
@@ -534,8 +558,8 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
                         {/* Ô nhập SL nhận */}
                         <td className="py-2 px-3 text-right">
                           <DecimalInput
-                            value={currentRecQty}
-                            onChange={(v) => handleQtyChange(it.productId, v ?? 0)}
+                            value={receivedQtys[it.id!] ?? null}
+                            onChange={(v) => handleQtyChange(it.id!, v ?? undefined)}
                             title={
                               currentRecQty < 0
                                 ? 'Số lượng nhận không được âm'

@@ -659,6 +659,23 @@ export default function CreateTransferScreen() {
       showToast('Vui lòng thêm ít nhất một sản phẩm cần chuyển!', 'warning');
       return false;
     }
+    if (!sourceWarehouseId || Number(sourceWarehouseId) === Number(destWarehouseId)) {
+      showToast('Vui lòng chọn hai kho chuyển và nhận khác nhau.', 'warning');
+      return false;
+    }
+    if (new Set(items.map(it => it.productId)).size !== items.length) {
+      showToast('Hàng hóa bị trùng. Vui lòng gộp số lượng theo đơn vị cơ bản.', 'warning');
+      return false;
+    }
+    if (items.some(it => !Number.isSafeInteger(baseQtyOf(it)) || baseQtyOf(it) <= 0 || baseQtyOf(it) > MAX_QUANTITY)) {
+      showToast('Số lượng sau quy đổi phải là số nguyên dương, tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.', 'warning');
+      return false;
+    }
+    if (items.some(it => !Number.isFinite(it.transferPrice) || it.transferPrice < 0 ||
+      it.transferPrice / (it.rate ?? 1) > MAX_UNIT_PRICE)) {
+      showToast('Giá chuyển không hợp lệ. Vui lòng kiểm tra giá và hệ số quy đổi.', 'warning');
+      return false;
+    }
     if (items.some((it) => it.transferQuantity <= 0)) {
       showToast('Số lượng chuyển của sản phẩm phải lớn hơn 0!', 'warning');
       return false;
@@ -773,6 +790,7 @@ export default function CreateTransferScreen() {
   const handleComplete = () => {
     if (!validateForm()) return;
 
+    if (items.some(i => i.transferPrice === 0) && !window.confirm('Có hàng hóa có giá chuyển bằng 0. Bạn vẫn muốn xuất chuyển?')) return;
     const hasOverStock = checkOverStock();
     if (hasOverStock) {
       const overStockNames = items

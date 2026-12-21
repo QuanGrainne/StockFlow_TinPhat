@@ -33,8 +33,8 @@ public class DeletePriceBookCommandHandler : IRequestHandler<DeletePriceBookComm
             return Result.Failure("Không thể xóa 'Bảng giá chung' mặc định của hệ thống.");
         }
 
-        var dependentBooks = await _context.MstPriceBooks.Where(p => p.FormulaBasePriceBookId == request.Id).ToListAsync(cancellationToken);
-        foreach (var dep in dependentBooks) { dep.FormulaBasePriceBookId = null; dep.FormulaBaseType = null; }
+        if (await _context.MstPriceBooks.AnyAsync(p => p.FormulaBasePriceBookId == request.Id, cancellationToken))
+            return Result.Failure("Hãy gỡ liên kết công thức của các bảng giá đang dùng bảng này trước khi xóa.");
         var items = await _context.DtlPriceBookItems.Where(i => i.PriceBookId == request.Id).ToListAsync(cancellationToken);
         if (items.Any()) _context.DtlPriceBookItems.RemoveRange(items);
         _context.MstPriceBooks.Remove(pb);

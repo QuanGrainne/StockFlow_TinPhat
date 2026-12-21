@@ -97,7 +97,7 @@ import {
   unitSuggestionsOf,
   type UnitSuggestion,
 } from '../utils/sameTypeGroups';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, isVndInput, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
 import { GuardedNumberField } from '@/components/inputs/GuardedNumberField';
 
 // T19 lát 1: re-export để các file đang import từ màn hình này (GoodsItem...) không phải sửa.
@@ -2143,6 +2143,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       return alert('Nhập đủ chiều rộng và chiều dài lớn hơn 0 hoặc để trống cả hai.');
     }
     if (!Number.isFinite(grams) || grams < 0 || grams > MAX_QUANTITY) return alert('Trọng lượng sau quy đổi không hợp lệ.');
+    if (formStandardPrice === '' || formCostPrice === '') {
+      setModalTab('info');
+      return alert('Vui lòng nhập giá vốn và giá bán. Nếu giá bằng 0, hãy nhập số 0.');
+    }
     if ([formCostPrice, formStandardPrice, formStockQuantity, formMinSafe, formMaxSafe, ...Object.values(formWarehouseStocks)]
       .some(value => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > MAX_QUANTITY))
       return alert('Giá, tồn kho và định mức phải là số không âm trong giới hạn cho phép.');
@@ -4869,8 +4873,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               formCostPricePendingCaret.current = result.digitsBeforeCaret;
                               setFormCostPrice(raw === '' ? '' : result.numericValue);
                             }}
-                            onBlur={() => {
-                              if (formCostPrice === '') setFormCostPrice(0);
+                            onPaste={e => {
+                              if (!isVndInput(e.clipboardData.getData('text'))) {
+                                e.preventDefault();
+                                warn('Giá phải là số nguyên không âm, ví dụ 100.000.');
+                              }
                             }}
                             placeholder="0"
                             className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none focus:border-blue-500 ${
@@ -4917,8 +4924,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               formStandardPricePendingCaret.current = result.digitsBeforeCaret;
                               setFormStandardPrice(raw === '' ? '' : result.numericValue);
                             }}
-                            onBlur={() => {
-                              if (formStandardPrice === '') setFormStandardPrice(0);
+                            onPaste={e => {
+                              if (!isVndInput(e.clipboardData.getData('text'))) {
+                                e.preventDefault();
+                                warn('Giá phải là số nguyên không âm, ví dụ 100.000.');
+                              }
                             }}
                             placeholder="0"
                             className={`w-full h-9 px-3 rounded-lg border font-mono font-bold text-blue-700 text-xs focus:outline-none focus:border-blue-500 ${

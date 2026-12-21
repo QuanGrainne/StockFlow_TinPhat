@@ -66,6 +66,10 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
             return Result.Failure<TransferDetailDto>("Vui lòng chọn ít nhất 1 mặt hàng cần chuyển.");
         }
 
+        var draftError = await TransferHelper.ValidateDraftAsync(_context, transfer.SourceWarehouseId,
+            req.DestWarehouseId, req.Notes, req.Items, cancellationToken);
+        if (draftError != null) return Result.Failure<TransferDetailDto>(draftError);
+
         if (req.Items.Any(it => it.TransferPrice < 0))
         {
             return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");
