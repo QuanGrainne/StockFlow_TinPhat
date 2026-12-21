@@ -53,8 +53,9 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const s = detail.summary;
   const { activeWarehouse, warehouses } = useActiveWarehouse();
   const [warehouseId, setWarehouseId] = useState<number>(activeWarehouse.warehouseId);
-  const [lotNumber, setLotNumber] = useState(s.code);
+  const [manualLot, setManualLot] = useState<string | null>(null);
   const [productionDate, setProductionDate] = useState(vnToday);
+  const automaticLot = `${s.code}-${(productionDate || vnToday()).replace(/-/g, '')}`;
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   // Hỏi xác nhận trước khi duyệt (sinh phiếu nhập thành phẩm, cộng tồn kho)
@@ -178,7 +179,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
         warehouseId,
         locationId: null,
         locationName: null,
-        lotNumber: lotNumber.trim() || null,
+        lotNumber: manualLot?.trim() || null,
         productionDate: productionDate || null,
         notes: notes.trim() || null,
         reviewNote: note,
@@ -410,10 +411,12 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             <div>
               <label className={labelCls}>Số lô thành phẩm</label>
               <input
-                value={lotNumber}
-                onChange={(e) => setLotNumber(e.target.value)}
+                aria-label="Số lô thành phẩm"
+                value={manualLot ?? automaticLot}
+                onChange={(e) => setManualLot(e.target.value)}
+                onBlur={() => { if (!manualLot?.trim()) setManualLot(null); }}
                 maxLength={50}
-                placeholder="Để trống = theo mã lệnh"
+                placeholder="Để trống để tự tạo theo mã lệnh và ngày sản xuất"
                 className={inputCls}
               />
             </div>
