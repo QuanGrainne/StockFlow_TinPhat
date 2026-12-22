@@ -273,11 +273,24 @@ public sealed class ApiSecurityTests : InventoryTestBase
         check.Assert();
     }
 
-    private UpdateStaffRequest StaffUpdate(string role, List<string> warehouses) => new()
+    private UpdateStaffRequest StaffUpdate(string role, List<string> warehouses, string? version) => new()
     {
         Name = "IT Chuyển hàng", Phone = "0900000000", Email = $"{TestDataSeeder.Transfer.Username}@it.test",
         Role = role, AssignedWarehouses = warehouses, Username = TestDataSeeder.Transfer.Username,
+        Version = version,
     };
+
+    /// <summary>
+    /// PUT /api/staff/{id} bắt buộc gửi kèm Version của hồ sơ (chống sửa đè khi hai người cùng mở),
+    /// nên phải đọc danh sách nhân viên lấy phiên bản hiện tại y như màn hình thật làm.
+    /// </summary>
+    private async Task<string?> StaffVersionAsync(HttpClient admin, int userId)
+    {
+        var list = await GetAsync(admin, "/api/staff");
+        return list.Node?.AsArray()
+            .FirstOrDefault(n => n?["id"]?.GetValue<string>() == userId.ToString())
+            ?["version"]?.GetValue<string>();
+    }
 
     [Fact(DisplayName = "INT-SEC-51-03 | Change the role of a user")]
     public async Task INT_SEC_51_03_ChangeRole()
@@ -285,7 +298,9 @@ public sealed class ApiSecurityTests : InventoryTestBase
         await SetStockAsync(K001, Ids.PTest, 100, 10_000m);
         var u = await ClientAsync(TestDataSeeder.Transfer);
         var admin = await ClientAsync(TestDataSeeder.Admin);
-        var put = await PutAsync(admin, $"/api/staff/{Ids.UserId(TestDataSeeder.Transfer)}", StaffUpdate(TestDataSeeder.StockReadRole, new() { "K001", "K002" }));
+        var userId = Ids.UserId(TestDataSeeder.Transfer);
+        var version = await StaffVersionAsync(admin, userId);
+        var put = await PutAsync(admin, $"/api/staff/{userId}", StaffUpdate(TestDataSeeder.StockReadRole, new() { "K001", "K002" }, version));
 
         var res = await PostAsync(u, "/api/transfers", TransferRequest(K001, K002, (Ids.PTest, 30m)));
 
@@ -295,10 +310,12 @@ public sealed class ApiSecurityTests : InventoryTestBase
         check.Assert();
     }
 
-    private async Task<ApiResult> ToggleTransferUserAsync()
+    /// <summary>Khóa / mở khóa nay phải nêu rõ trạng thái mong muốn qua query ?isActive=, không còn tự đảo.</summary>
+    private async Task<ApiResult> SetTransferUserActiveAsync(bool isActive)
     {
         var admin = await ClientAsync(TestDataSeeder.Admin);
-        return await SendAsync(admin, HttpMethod.Patch, $"/api/staff/{Ids.UserId(TestDataSeeder.Transfer)}/toggle-status");
+        return await SendAsync(admin, HttpMethod.Patch,
+            $"/api/staff/{Ids.UserId(TestDataSeeder.Transfer)}/toggle-status?isActive={(isActive ? "true" : "false")}");
     }
 
     [Fact(DisplayName = "INT-SEC-51-04 | Lock an account")]
@@ -306,7 +323,7 @@ public sealed class ApiSecurityTests : InventoryTestBase
     {
         await SetStockAsync(K001, Ids.PTest, 100, 10_000m);
         var u = await ClientAsync(TestDataSeeder.Transfer);
-        var lockRes = await ToggleTransferUserAsync();
+        var lockRes = await SetTransferUserActiveAsync(false);
 
         var res = await PostAsync(u, "/api/transfers", TransferRequest(K001, K002, (Ids.PTest, 30m)));
 
@@ -331,14 +348,21 @@ public sealed class ApiSecurityTests : InventoryTestBase
     public async Task INT_SEC_51_06_UnlockAccount()
     {
         await SetStockAsync(K001, Ids.PTest, 100, 10_000m);
-        var u = await ClientAsync(TestDataSeeder.Transfer); // token cũ, còn hạn
-        Assert.True((await ToggleTransferUserAsync()).IsSuccess); // Precondition: tài khoản đã bị khóa
-        var unlock = await ToggleTransferUserAsync();
+        var old = await ClientAsync(TestDataSeeder.Transfer); // token cấp trước khi bị khóa
+        Assert.True((await SetTransferUserActiveAsync(false)).IsSuccess); // Precondition: tài khoản đã bị khóa
+        var unlock = await SetTransferUserActiveAsync(true);
 
+        // Khóa tài khoản tăng SessionVersion (thu hồi quyền tức thì) nên token cũ chết hẳn;
+        // mở khóa KHÔNG hồi sinh token đó, người dùng phải đăng nhập lại.
+        var stale = await PostAsync(old, "/api/transfers", TransferRequest(K001, K002, (Ids.PTest, 30m)));
+        // ClientAsync dùng lại token đã lưu trong fixture nên phải đăng nhập thật để lấy token mới.
+        var login = await LoginAsync(TestDataSeeder.Transfer.Username, TestDataSeeder.Transfer.Password);
+        var u = ClientWithToken(login.String("token")!);
         var res = await PostAsync(u, "/api/transfers", TransferRequest(K001, K002, (Ids.PTest, 30m)));
 
         var check = new Checks(Output);
         check.True("Admin mở khóa", unlock.IsSuccess, $"{unlock.StatusCode}");
+        check.Equal("Token cấp trước khi khóa vẫn bị từ chối", 401, stale.StatusCode);
         check.Success(res);
         check.Equal("Phiếu được tạo", 1, await TransferCountAsync());
         check.Assert();

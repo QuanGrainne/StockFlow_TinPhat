@@ -35,9 +35,10 @@ public sealed class ConcurrentTransferTests : InventoryTestBase
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
         var a2 = await ClientAsync(TestDataSeeder.OpsK001K002);
 
+        var body = await ReceiveAsync(id, null, (Ids.PTest, 30m));
         var results = await SimultaneousAsync(
-            () => PostAsync(a, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m))),
-            () => PostAsync(a2, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m))));
+            () => PostAsync(a, $"/api/transfers/{id}/receive", body),
+            () => PostAsync(a2, $"/api/transfers/{id}/receive", body));
 
         var check = new Checks(Output);
         check.Equal("Đúng 1 request thành công", 1, results.Count(r => r.IsSuccess));
@@ -55,8 +56,9 @@ public sealed class ConcurrentTransferTests : InventoryTestBase
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
         var a2 = await ClientAsync(TestDataSeeder.OpsK001K002);
 
+        var body = await ReceiveAsync(id, null, (Ids.PTest, 30m));
         var results = await SimultaneousAsync(
-            () => PostAsync(a, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m))),
+            () => PostAsync(a, $"/api/transfers/{id}/receive", body),
             () => PostAsync(a2, $"/api/transfers/{id}/cancel", new { reason = "Hủy" }));
 
         // Khóa theo phiếu chuyển (DEF-IT-01) cho 2 request chạy tuần tự:
