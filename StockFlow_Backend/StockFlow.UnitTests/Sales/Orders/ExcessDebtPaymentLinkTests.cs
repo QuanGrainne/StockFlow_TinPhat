@@ -1,3 +1,4 @@
+using StockFlow.Application.Common.Inventory;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Features.Orders.Commands;
 using StockFlow.Application.Features.Orders.DTOs;
@@ -34,7 +35,7 @@ public class ExcessDebtPaymentLinkTests
         SalesData.SeedCustomers(db);
         TestData.SetStock(db, TestData.K001, TestData.PTest, 50, 10_000m);
         var user = CurrentUser.Admin(TestData.UserId, TestData.K001);
-        var pos = new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object);
+        var pos = new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object, new InventoryLedger(db));
 
         var oldSale = await pos.Handle(new CreatePosOrderCommand(Sale(3, "DEBT", 0)), CancellationToken.None);
         Assert.True(oldSale.IsSuccess, oldSale.Error);
@@ -77,7 +78,7 @@ public class ExcessDebtPaymentLinkTests
         SalesData.SeedCustomers(db);
         TestData.SetStock(db, TestData.K001, TestData.PTest, 50, 10_000m);
         var user = CurrentUser.Admin(TestData.UserId, TestData.K001);
-        var pos = new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object);
+        var pos = new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object, new InventoryLedger(db));
 
         var oldSale = await pos.Handle(new CreatePosOrderCommand(Sale(3, "DEBT", 0)), CancellationToken.None);
         var newSale = await pos.Handle(new CreatePosOrderCommand(Sale(2, "CASH", 300_000)), CancellationToken.None);

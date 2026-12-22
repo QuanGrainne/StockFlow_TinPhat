@@ -168,8 +168,9 @@ public static class MaterialReturnRules
         {
             if (line.Quantity > MoneyValidationConstants.MaxQuantity)
                 return Result.Failure<List<string>>("Số lượng nhập lại không được vượt quá 1.000.000.000.000.");
-            if (line.Quantity < 0 || !ProductionHelper.HasMaxScale(line.Quantity, 0))
-                return Result.Failure<List<string>>("Số lượng nhập lại phải ≥ 0 và là số nguyên.");
+            // NVL theo Kg, mét... trả lẻ được (như xuất NVL): tối đa 2 chữ số thập phân
+            if (line.Quantity < 0 || !StockQuantity.HasValidScale(line.Quantity))
+                return Result.Failure<List<string>>($"Số lượng nhập lại phải ≥ 0, {StockQuantity.ScaleMessage}.");
             if (!leftovers.TryGetValue(line.RequirementId, out var l))
                 return Result.Failure<List<string>>("Nguyên vật liệu không thuộc lệnh hoặc không còn thừa để nhập lại.");
             if (line.Quantity > l.LeftoverQty + Tolerance)

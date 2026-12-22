@@ -165,7 +165,10 @@ export const PermissionMatrixScreen: React.FC<PermissionMatrixScreenProps> = ({
 
   const handleResetDefaults = () => {
     void save(Object.fromEntries(roles.map(({ code }) =>
-      [code, code === 'ROLE_ADMIN' ? [...ADMIN_LOCKED_FEATURES] : [...(DEFAULT_ROLE_FEATURE_PERMS[code] ?? [])]]
+      // Mặc định của Admin là tất cả chức năng (khớp backend); vẫn gộp nhóm khóa cho chắc
+      [code, code === 'ROLE_ADMIN'
+        ? Array.from(new Set([...(DEFAULT_ROLE_FEATURE_PERMS[code] ?? []), ...ADMIN_LOCKED_FEATURES]))
+        : [...(DEFAULT_ROLE_FEATURE_PERMS[code] ?? [])]]
     )), true);
   };
 

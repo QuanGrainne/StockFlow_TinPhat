@@ -1,4 +1,5 @@
 using FluentValidation;
+using StockFlow.Application.Common.Validation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -37,7 +38,7 @@ public class SaveDisposalRequestValidator : AbstractValidator<SaveDisposalReques
                 .GreaterThan(0).WithMessage("Số lượng hủy phải lớn hơn 0.")
                 .LessThanOrEqualTo(QuantityLimits.MaxLineQuantity).WithMessage($"Số lượng hủy: {QuantityLimits.TooLargeMessage}")
                 // Cột quantity DECIMAL(18,2)
-                .Must(q => decimal.Truncate(q) == q).WithMessage("Số lượng hủy phải là số nguyên.");
+                .Must(StockQuantity.HasValidScale).WithMessage($"Số lượng hủy có {StockQuantity.ScaleMessage}.");
             item.RuleFor(i => i.Reason).MaximumLength(255).WithMessage("Lý do từng dòng tối đa 255 ký tự.");
         });
     }

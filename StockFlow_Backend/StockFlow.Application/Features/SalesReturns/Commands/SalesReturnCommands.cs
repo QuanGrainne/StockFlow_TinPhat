@@ -55,7 +55,7 @@ public class CreateSalesReturnCommandValidator : AbstractValidator<CreateSalesRe
         RuleForEach(x => x.Request.Items).ChildRules(i =>
         {
             i.RuleFor(l => l.Quantity).GreaterThanOrEqualTo(0).WithMessage("Số lượng trả không được âm.")
-                .MustBeValidQuantity();
+                .MustBeValidStockQuantity();
             i.RuleFor(l => l.ReturnPrice).GreaterThanOrEqualTo(0).WithMessage("Giá nhập lại không được âm.")
                 .MustBeValidUnitPrice();
         });

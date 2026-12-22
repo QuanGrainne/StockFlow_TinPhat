@@ -41,14 +41,17 @@ public class SystemTestDefectTests
         Assert.Equal(7, db.SecRoles.Count());
     }
 
-    [Fact(DisplayName = "DEF-E2E-05 – Admin bỏ tick hết chức năng trên ma trận vẫn có mọi chức năng")]
-    public async Task Admin_UntickedMatrix_StillHasAllFeatures()
+    [Fact(DisplayName = "DEF-E2E-05 – Admin bỏ tick hết chức năng trên ma trận vẫn giữ Danh mục vai trò + Phân quyền chức năng, mất chức năng khác")]
+    public async Task Admin_UntickedMatrix_KeepsOnlyLockedFeatures()
     {
         var db = AuthData.Db();
         AuthData.GivePermissions(db, AuthData.AdminRole, FeatureConstants.ConfiguredMarker);
         var features = await new UserPermissionService(db).GetFeatureCodesAsync(AuthData.Admin);
         foreach (var f in FeatureConstants.Features)
-            Assert.Contains(f.Code, features);
+        {
+            if (FeatureConstants.AdminLockedFeatureIds.Contains(f.Id)) Assert.Contains(f.Code, features);
+            else Assert.DoesNotContain(f.Code, features);
+        }
     }
 
     [Fact(DisplayName = "SYS-ROL-08 – sửa nhân viên với vai trò rỗng: báo \"Vai trò không tồn tại. Vui lòng tải lại danh sách.\", giữ vai trò cũ")]

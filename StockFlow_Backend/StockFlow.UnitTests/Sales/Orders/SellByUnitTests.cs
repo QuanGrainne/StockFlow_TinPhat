@@ -1,3 +1,4 @@
+using StockFlow.Application.Common.Inventory;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Features.Orders.Commands;
 using StockFlow.Application.Features.Orders.DTOs;
@@ -42,7 +43,7 @@ public class SellByUnitTests
     private static Task<StockFlow.Application.Common.Result<PosOrderResultDto>> Sell(TestStockFlowDbContext db, decimal bags, string? unitName = Bag)
     {
         var user = CurrentUser.WithWarehouses(TestData.UserId, TestData.K001);
-        var handler = new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object);
+        var handler = new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object, new InventoryLedger(db));
         var req = new CreatePosOrderRequest
         {
             PartnerId = 0,

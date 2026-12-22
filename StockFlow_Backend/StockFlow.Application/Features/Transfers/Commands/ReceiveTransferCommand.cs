@@ -83,8 +83,8 @@ public class ReceiveTransferCommandHandler : IRequestHandler<ReceiveTransferComm
             var sent = item.Quantity ?? 0;
             var actualReceived = reqItem.ReceivedQuantity;
             var label = $"{product.ProductCode} - {product.ProductName}";
-            if (actualReceived != decimal.Truncate(actualReceived))
-                return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận phải là số nguyên.");
+            if (!StockQuantity.HasValidScale(actualReceived))
+                return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận có {StockQuantity.ScaleMessage}.");
             if (actualReceived < 0)
                 return Result.Failure<TransferDetailDto>($"Hàng {label}: số lượng nhận không được âm.");
             if (actualReceived > MoneyValidationConstants.MaxQuantity)

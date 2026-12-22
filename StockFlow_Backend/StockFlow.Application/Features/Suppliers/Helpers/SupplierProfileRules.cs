@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using FluentValidation;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Common;
 using StockFlow.Application.Features.Suppliers.DTOs;
 using StockFlow.Domain.Entities;
@@ -137,7 +138,7 @@ public class SupplierProductRequestValidator : AbstractValidator<SupplierProduct
             .LessThanOrEqualTo(MoneyLimits.MaxUnitPrice).WithMessage(MoneyLimits.UnitPriceTooLargeMessage);
 
         RuleFor(x => x.MinOrderQty)
-            .Must(q => q == null || (q > 0 && q == decimal.Truncate(q.Value))).WithMessage("Số lượng đặt tối thiểu phải là số nguyên dương.")
+            .Must(q => q == null || (q > 0 && StockQuantity.HasValidScale(q.Value))).WithMessage($"Số lượng đặt tối thiểu phải lớn hơn 0, {StockQuantity.ScaleMessage}.")
             .InclusiveBetween(0, QuantityLimits.MaxLineQuantity)
             .WithMessage($"Số lượng đặt tối thiểu từ 0 đến {QuantityLimits.MaxLineQuantityText}.")
             .When(x => x.MinOrderQty.HasValue);

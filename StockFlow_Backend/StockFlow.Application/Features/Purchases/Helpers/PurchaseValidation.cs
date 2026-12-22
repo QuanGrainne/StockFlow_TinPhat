@@ -18,8 +18,6 @@ internal static class PurchaseValidation
         return inactive == null ? null : $"Hàng hóa {inactive.ProductCode} đã ngừng hoạt động.";
     }
 
-    public static bool IsFractional(decimal quantity) => decimal.Truncate(quantity) != quantity;
-
     public static string? Payment(decimal amount, string? method)
     {
         if (amount < 0 || amount > MoneyValidationConstants.MaxPaymentAmount)

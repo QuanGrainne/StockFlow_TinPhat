@@ -3,13 +3,15 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.Products.DTOs;
+using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.Products.Queries;
 
 /// <summary>
 /// Thẻ kho của 1 hàng hóa tại 1 kho: lịch sử biến động số lượng & giá vốn (mới nhất trước), chỉ xem / xuất file.
 /// Dữ liệu lấy từ trx_inventory_transactions — mỗi nghiệp vụ kho hoàn tất (nhập, bán, trả hàng nhập, chuyển, kiểm kho,
-/// cập nhật giá vốn) tự ghi 1 dòng.
+/// cập nhật giá vốn) tự ghi 1 dòng. Một chứng từ trừ / cộng vào nhiều dòng tồn (lô, vị trí) thì sổ tồn kho ghi nhiều dòng
+/// liền nhau; màn thẻ kho gộp chúng thành 1 dòng (VD chuyển 50 lấy từ 3 lô 25 + 24 + 1 → hiện 1 dòng −50).
 /// </summary>
 public record GetProductStockCardQuery(int ProductId, int WarehouseId) : IRequest<Result<List<StockCardEntryDto>>>;
 
@@ -54,6 +56,32 @@ public class GetProductStockCardQueryHandler : IRequestHandler<GetProductStockCa
         ["DISPOSAL_CANCEL"] = "Hủy phiếu xuất hủy",
     };
 
+    /// <summary>
+    /// Gộp các dòng thẻ kho LIỀN NHAU cùng chứng từ (loại tham chiếu + id) và cùng loại giao dịch thành 1 dòng:
+    /// SL = tổng; tồn cuối, giá vốn, thời gian lấy theo dòng mới nhất (đứng đầu vì danh sách xếp mới nhất trước).
+    /// Chỉ gộp khi hiển thị, dữ liệu tồn theo lô trong DB giữ nguyên. Danh sách đọc AsNoTracking nên sửa trực tiếp được.
+    /// </summary>
+    private static DateTime? ToMinute(DateTime? value) =>
+        value is { } d ? new DateTime(d.Year, d.Month, d.Day, d.Hour, d.Minute, 0, d.Kind) : null;
+
+    private static List<TrxInventoryTransaction> MergeSameDocument(List<TrxInventoryTransaction> txs)
+    {
+        var merged = new List<TrxInventoryTransaction>(txs.Count);
+        foreach (var t in txs)
+        {
+            var last = merged.Count > 0 ? merged[^1] : null;
+            if (last != null && t.ReferenceId.HasValue && last.ReferenceId == t.ReferenceId
+                && string.Equals(last.ReferenceType, t.ReferenceType, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(last.TransactionType, t.TransactionType, StringComparison.OrdinalIgnoreCase))
+            {
+                last.Quantity = (last.Quantity ?? 0) + (t.Quantity ?? 0);
+                continue;
+            }
+            merged.Add(t);
+        }
+        return merged;
+    }
+
     public async Task<Result<List<StockCardEntryDto>>> Handle(GetProductStockCardQuery request, CancellationToken ct)
     {
         if (!await _context.MstProducts.AnyAsync(p => p.ProductId == request.ProductId, ct))
@@ -63,13 +91,18 @@ public class GetProductStockCardQueryHandler : IRequestHandler<GetProductStockCa
         if (!await _currentUser.HasWarehouseAccessAsync(request.WarehouseId, ct))
             return Result.Failure<List<StockCardEntryDto>>("Bạn không có quyền xem thẻ kho của chi nhánh này.");
 
-        var txs = await _context.TrxInventoryTransactions
+        // Mới nhất trước, xếp theo PHÚT (đúng độ chính xác màn hình hiển thị), cùng phút thì theo thứ tự ghi sổ.
+        // Lý do: chứng từ chọn giờ trên phiếu (nhập hàng, xuất hủy...) chỉ có giờ:phút (VD 00:35:00), còn chứng từ ghi
+        // giờ hệ thống có cả giây (kiểm kho 00:35:08) → xếp theo giờ đầy đủ thì phiếu tạo SAU lại hiện TRƯỚC, tồn cuối nhảy.
+        var txs = (await _context.TrxInventoryTransactions
             .AsNoTracking()
             .Where(t => t.ProductId == request.ProductId && t.WarehouseId == request.WarehouseId)
-            .OrderByDescending(t => t.TransactionDate)
+            .ToListAsync(ct))
+            .OrderByDescending(t => ToMinute(t.TransactionDate))
             .ThenByDescending(t => t.TransactionId)
-            .ToListAsync(ct);
+            .ToList();
         if (txs.Count == 0) return Result.Success(new List<StockCardEntryDto>());
+        txs = MergeSameDocument(txs);
 
         List<int> IdsOf(string refType) => txs
             .Where(t => t.ReferenceId.HasValue && string.Equals(t.ReferenceType, refType, StringComparison.OrdinalIgnoreCase))

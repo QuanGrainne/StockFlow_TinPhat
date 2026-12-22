@@ -97,10 +97,11 @@ public static class FeatureConstants
     };
 
     /// <summary>
-    /// Admin luôn có mọi chức năng (SPEC FR-ROLE-04): cột Quản trị viên trên ma trận bị khóa,
-    /// bỏ tick cũng không làm Admin mất quyền vào màn nào (DEF-E2E-05).
+    /// Chức năng Admin luôn có, không bỏ tick được trên ma trận: Danh mục vai trò và Phân quyền chức năng
+    /// (để Admin không tự khóa mình khỏi màn phân quyền). Các chức năng khác của Admin
+    /// tick / bỏ tick được như vai trò khác (vai trò Admin chưa cấu hình thì mặc định có tất cả).
     /// </summary>
-    public static readonly string[] AdminLockedFeatureIds = Features.Select(f => f.Id).ToArray();
+    public static readonly string[] AdminLockedFeatureIds = { "feat-roles", "feat-role-matrix" };
 
     private static readonly string[] GoodsFeats = { "feat-goods", "feat-price-books" };
     private static readonly string[] StockFeats = { "feat-transfers", "feat-stocktake", "feat-disposal" };

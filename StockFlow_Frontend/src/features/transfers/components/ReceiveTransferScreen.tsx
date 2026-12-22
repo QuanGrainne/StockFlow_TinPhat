@@ -30,6 +30,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
+import { hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE } from '@/lib/utils/money';
 
 interface Props {
   transfer: TransferDetail;
@@ -236,8 +237,8 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 
   // Thông báo cùng câu với backend: "Hàng <mã> - <tên>: số lượng nhận (x) không được lớn hơn số lượng chuyển (y)."
   const overReceivedMessage = (): string | null => {
-    if (!transfer.items.length || transfer.items.some(it => !it.id || !Number.isInteger(receivedQtys[it.id]))) {
-      return 'Vui lòng nhập số lượng nhận nguyên cho từng dòng hàng.';
+    if (!transfer.items.length || transfer.items.some(it => !it.id || receivedQtys[it.id] === undefined || !hasValidQuantityScale(receivedQtys[it.id]))) {
+      return `Vui lòng nhập số lượng nhận cho từng dòng hàng (${QUANTITY_SCALE_MESSAGE}).`;
     }
     // Số âm: cùng câu với backend "Hàng <mã> - <tên>: số lượng nhận không được âm." (DEF-IT-03)
     const negative = (transfer.items || []).find((it) => (receivedQtys[it.id!] ?? 0) < 0);
@@ -558,7 +559,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
 
                         {/* Ô nhập SL nhận */}
                         <td className="py-2 px-3 text-right">
-                          <DecimalInput
+                          <DecimalInput decimals={QUANTITY_DECIMALS}
                             value={receivedQtys[it.id!] ?? null}
                             onChange={(v) => handleQtyChange(it.id!, v ?? undefined)}
                             title={
