@@ -1,6 +1,5 @@
 'use client';
 
-import { usePathname } from 'next/navigation';
 import { apiClient, logApiError } from '@/lib/api/client';
 import { refreshAuthorizedWarehouses } from '@/lib/warehouse/useActiveWarehouse';
 import { tabSession } from '@/lib/auth/tabSession';
@@ -35,13 +34,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return { user, token, isAuthenticated: !!token };
   });
 
-  const pathname = usePathname();
+  // Không dùng usePathname: AuthProvider nằm ở layout gốc nên hook đọc URL chặn prerender toàn bộ
+  // route khi bật cacheComponents (lỗi CLIENT_HOOK_DYNAMIC lúc next build). Đọc đường dẫn ngay trong
+  // refresh để mỗi lần gọi đều xét đường dẫn hiện tại — vào thẳng /login rồi điều hướng đi (router.push,
+  // không unmount layout) vẫn bật lại vòng đồng bộ ở nhịp kế tiếp.
   React.useEffect(() => {
-    if (pathname === '/login') return;
     let stopped = false;
     let pending = false;
     let rerun = false;
     const refresh = async () => {
+      if (window.location.pathname === '/login') return;
       const token = tabSession.get('stockflow_token');
       if (!token || stopped || document.hidden) return;
       if (pending) { rerun = true; return; }
@@ -80,7 +82,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('stockflow_access_changed', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [pathname]);
+  }, []);
 
   const login = useCallback((token: string, user: User) => {
     tabSession.set('stockflow_token', token);
