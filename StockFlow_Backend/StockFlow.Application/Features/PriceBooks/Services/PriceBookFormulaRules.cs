@@ -105,13 +105,13 @@ public static class PriceBookFormulaRules
         int? current = basePriceBookId;
         while (current.HasValue)
         {
-            if (!visited.Add(current.Value)) break;
+            if (!visited.Add(current.Value)) return "Công thức bảng giá nguồn có vòng lặp.";
             var next = await context.MstPriceBooks.AsNoTracking()
                 .Where(b => b.PriceBookId == current.Value)
-                .Select(b => new { b.PriceBookId, b.FormulaBaseType, b.FormulaBasePriceBookId })
+                .Select(b => new { b.PriceBookId, b.IsActive, b.FormulaBaseType, b.FormulaBasePriceBookId })
                 .FirstOrDefaultAsync(ct);
-            if (next == null)
-                return current == basePriceBookId ? "Không tìm thấy bảng giá nguồn." : null;
+            if (next == null) return "Không tìm thấy bảng giá nguồn.";
+            if (!next.IsActive) return "Bảng giá nguồn đã ngừng hoạt động.";
             if (selfId.HasValue && next.FormulaBaseType == "PRICE_BOOK" && next.FormulaBasePriceBookId == selfId.Value)
                 return "Công thức tạo vòng lặp: bảng giá nguồn đang lấy giá từ bảng giá này.";
             current = next.FormulaBaseType == "PRICE_BOOK" ? next.FormulaBasePriceBookId : null;

@@ -1,6 +1,6 @@
 namespace StockFlow.Application.Features.Auth.DTOs;
 
-public record LoginRequest(string Username, string Password);
+public record LoginRequest(string Username, string Password, string? NewPassword = null, string? ConfirmNewPassword = null);
 
 public record WarehouseSummaryDto(int WarehouseId, string WarehouseCode, string WarehouseName);
 
@@ -29,7 +29,8 @@ public record CurrentUserResponse(
     List<string>? Permissions = null,
     string? Avatar = null,
     string? Code = null,
-    string? Title = null);
+    string? Title = null,
+    List<string>? Features = null);
 
 /// <summary>Yêu cầu đổi mật khẩu của chính tài khoản đang đăng nhập (UC-50, BR-35..BR-37)</summary>
 public record ChangePasswordRequest(string CurrentPassword, string NewPassword, string ConfirmNewPassword);

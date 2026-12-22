@@ -78,7 +78,7 @@ public class UserPermissionService : IUserPermissionService
                 {
                     if (moduleCodes.Count > 0)
                         codes.UnionWith(moduleCodes.Select(c => c.ToUpperInvariant()));
-                    else if (!string.IsNullOrEmpty(role.RoleName))
+                    else if (!featureCodes.Contains(FeatureConstants.ConfiguredMarker, StringComparer.OrdinalIgnoreCase) && !string.IsNullOrEmpty(role.RoleName))
                         codes.UnionWith(PermissionConstants.GetDefaultPermissionCodes(role.RoleName));
                 }
 

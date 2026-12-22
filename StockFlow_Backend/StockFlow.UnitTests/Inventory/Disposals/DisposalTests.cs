@@ -100,12 +100,13 @@ public class CreateDisposalTests
         Assert.Contains("Vui lòng nhập lý do xuất hủy trước khi hoàn thành phiếu.", r.Errors.Select(e => e.ErrorMessage));
     }
 
-    [Fact(DisplayName = "CreateDisposal/UTCID06 – SL 0,001 (validator)")]
+    [Fact(DisplayName = "CreateDisposal/UTCID06 – SL 0,001: validator báo phải là số nguyên")]
     [Trait("Function", Function)][Trait("UTCID", "CreateDisposal/UTCID06")][Trait("Type", "A")]
     public void UTCID06_ThreeDecimals_ValidatorRejects()
     {
         var r = new CreateDisposalCommandValidator().Validate(new CreateDisposalCommand(DisposalSetup.Req(DisposalStatus.Draft, 0.001m)));
-        Assert.Contains("Số lượng hủy có tối đa 2 chữ số thập phân.", r.Errors.Select(e => e.ErrorMessage));
+        // Số lượng hủy nay bắt buộc là số nguyên, không còn cho 2 chữ số thập phân
+        Assert.Contains("Số lượng hủy phải là số nguyên.", r.Errors.Select(e => e.ErrorMessage));
     }
 
     [Fact(DisplayName = "CreateDisposal/UTCID07 – người dùng chỉ có quyền K002, lập phiếu K001")]

@@ -7,7 +7,6 @@ import { tabSession } from '@/lib/auth/tabSession';
 import React, { useEffect, useState } from 'react';
 import { Check, ChevronDown, Warehouse } from 'lucide-react';
 import { useActiveWarehouse, type WarehouseItem } from '@/lib/warehouse/useActiveWarehouse';
-import { adminService } from '@/features/admin/services/adminService';
 
 interface Props {
   /** Gọi sau khi người dùng đổi kho làm việc */
@@ -37,33 +36,19 @@ function readUser(): StoredUser {
 export function FormHeaderUserBar({ onWarehouseChange, lockedWarehouseName }: Props) {
   const { activeWarehouse, setActiveWarehouse, warehouses } = useActiveWarehouse();
   const [open, setOpen] = useState(false);
-  const [user] = useState(readUser);
-  const [avatar, setAvatar] = useState<string | null>(user.avatar ?? null);
+  const [user, setUser] = useState(readUser);
+  const avatar = user.avatar;
 
   const name = user.fullName || user.username || 'Người dùng';
   const code = user.code || '';
   const title = user.title || '';
   const initials = name.slice(0, 2).toUpperCase();
 
-  // Ảnh đại diện lấy từ hồ sơ nhân viên nếu tài khoản đăng nhập chưa có
   useEffect(() => {
-    if (avatar) return;
-    let alive = true;
-    adminService
-      .getStaffList()
-      .then((list) => {
-        const matched = list?.find(
-          (s) =>
-            (s.username && user.username && s.username.toLowerCase() === user.username.toLowerCase()) ||
-            (s.email && user.email && s.email.toLowerCase() === user.email.toLowerCase())
-        );
-        if (alive && matched?.avatar) setAvatar(matched.avatar);
-      })
-      .catch(() => undefined);
-    return () => {
-      alive = false;
-    };
-  }, [avatar, user.username, user.email]);
+    const refresh = () => setUser(readUser());
+    window.addEventListener('stockflow_user_updated', refresh);
+    return () => window.removeEventListener('stockflow_user_updated', refresh);
+  }, []);
 
   const warehouseLabel = lockedWarehouseName || activeWarehouse?.name || 'Chọn kho';
 

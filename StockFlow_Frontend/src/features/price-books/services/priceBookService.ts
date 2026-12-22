@@ -82,6 +82,10 @@ export const priceBookService = {
     return apiClient.put<{ success: boolean; message: string }>(`/api/price-books/${id}/prices`, items);
   },
 
+  async savePriceBatch(books: { priceBookId: number; expectedUpdatedAt?: string | null; items: UpdateProductPriceItemPayload[] }[]) {
+    return apiClient.put<{ success: boolean }>('/api/price-books/prices/batch', { books });
+  },
+
   async applyFormula(
     id: number,
     options?: { categoryIds?: number[]; allProducts?: boolean }

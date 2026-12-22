@@ -89,8 +89,13 @@ function readToken(): string | null {
 
 /** Kho làm việc phải nằm trong danh sách được phân quyền; nếu không thì chuyển về kho được phép đầu tiên */
 function reconcileActiveWarehouse() {
-  if (authorizedWarehouses.length === 0) return;
   const current = getCachedActiveWarehouse();
+  if (authorizedWarehouses.length === 0) {
+    if (current.warehouseId) setActiveWarehouseGlobal(FALLBACK_WAREHOUSE);
+    tabSession.remove('stockflow_active_warehouse');
+    tabSession.remove('stockflow_selected_branch');
+    return;
+  }
   const match = authorizedWarehouses.find((w) => w.warehouseId === current.warehouseId);
   if (!match) {
     setActiveWarehouseGlobal(authorizedWarehouses[0]);
@@ -102,10 +107,12 @@ function reconcileActiveWarehouse() {
 /** Tải lại danh sách kho được phân quyền (gọi sau khi Admin thêm/sửa/xoá kho hoặc đổi phân quyền) */
 export function refreshAuthorizedWarehouses(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
-  loadedForToken = readToken();
+  const token = readToken();
+  loadedForToken = token;
   const promise = apiClient
     .get<MyWarehouseDto[]>('/api/warehouses/my-warehouses')
     .then((data) => {
+      if (promise !== loadingPromise || token !== readToken()) return;
       const next = (Array.isArray(data) ? data : [])
         .filter((w) => w.status !== 'INACTIVE')
         .map((w) => ({
@@ -118,12 +125,13 @@ export function refreshAuthorizedWarehouses(): Promise<void> {
       if (changed) authorizedWarehouses = next;
       const wasLoaded = authorizedLoaded;
       authorizedLoaded = true;
-      if (!changed && wasLoaded) return;
       reconcileActiveWarehouse();
+      if (!changed && wasLoaded) return;
       emitList();
     })
     .catch((err: unknown) => {
       // Lỗi mạng / chưa đăng nhập: giữ danh sách hiện có, lần mở màn sau sẽ thử lại
+      if (promise !== loadingPromise) return;
       loadedForToken = null;
       console.warn('Không tải được danh sách kho được phân quyền:', err);
     })

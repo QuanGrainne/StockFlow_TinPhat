@@ -335,15 +335,18 @@ public class CompletePurchaseTests
         Assert.Equal(6000m, PurchaseData.UnitCost(db));
     }
 
-    [Fact(DisplayName = "CompletePurchase/UTCID08 – trả 70.000 > 60.000: chặn còn 60.000, công nợ +0")]
+    // Trả thừa nay sinh THÊM một giao dịch SUPPLIER_PAYMENT ghi phần dư vào công nợ NCC
+    // (SupplierExcessPayment, mô tả "Tiền trả thừa ..."), nên phải tách khỏi khoản trả cho phiếu.
+    [Fact(DisplayName = "CompletePurchase/UTCID08 – trả 70.000 > 60.000: phiếu ghi 60.000, phần dư 10.000 vào công nợ NCC")]
     [Trait("Function", Function)][Trait("UTCID", "CompletePurchase/UTCID08")][Trait("Type", "B")]
-    public async Task UTCID08_OverPayment_Clamped()
+    public async Task UTCID08_OverPayment_ExcessRecorded()
     {
         var (db, grId) = ReceiptSetup.Draft();
         var r = await Complete(db, grId, paid: 70_000);
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(60_000m, (await db.TrxFinancialTransactions.AsNoTracking().SingleAsync(t => t.TxType == "SUPPLIER_PAYMENT")).Amount);
-        Assert.Equal(0m, PurchaseData.Payable(db));
+        var payments = await db.TrxFinancialTransactions.AsNoTracking().Where(t => t.TxType == "SUPPLIER_PAYMENT").ToListAsync();
+        Assert.Equal(60_000m, Assert.Single(payments.Where(t => t.Description?.Contains("Tiền trả thừa") != true)).Amount);
+        Assert.Equal(10_000m, Assert.Single(payments.Where(t => t.Description?.Contains("Tiền trả thừa") == true)).Amount);
     }
 
     [Fact(DisplayName = "CompletePurchase/UTCID09 – phiếu đã hoàn thành")]

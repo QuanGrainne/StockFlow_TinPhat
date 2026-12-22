@@ -300,3 +300,6 @@ export function documentAmountError(total: number, documentName: string): string
     ? `Tổng tiền ${documentName} vượt quá giới hạn cho phép. Vui lòng kiểm tra lại số lượng / đơn giá hoặc tách thành nhiều chứng từ.`
     : null;
 }
+
+export const isVndInput = (text: string): boolean =>
+  /^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/.test(text);

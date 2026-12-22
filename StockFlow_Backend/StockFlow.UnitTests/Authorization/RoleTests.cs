@@ -53,25 +53,31 @@ public class SaveRolePermissionsTests
         Assert.Equal(new[] { "FEAT_POS" }, RoleSetup.FeatureCodes(db, AuthData.SalesRole));
     }
 
-    [Fact(DisplayName = "SaveRolePermissions/UTCID02 – danh sách phân hệ rỗng: không còn quyền phân hệ, giữ FEAT_POS")]
+    // Lưu quyền phân hệ nay bắt buộc gửi đủ danh sách phân hệ hợp lệ: danh sách rỗng và phân hệ lạ
+    // đều bị từ chối (trước đây rỗng = thu hồi hết, phân hệ lạ bị bỏ qua), quyền cũ giữ nguyên.
+    [Fact(DisplayName = "SaveRolePermissions/UTCID02 – danh sách phân hệ rỗng: báo lỗi, giữ nguyên quyền cũ")]
     [Trait("Function", Function)][Trait("UTCID", "SaveRolePermissions/UTCID02")][Trait("Type", "B")]
-    public async Task UTCID02_EmptyList_NoModulePermission()
+    public async Task UTCID02_EmptyList_ReturnsError()
     {
         var db = Db();
+        var before = RoleSetup.ModuleCodes(db, AuthData.SalesRole);
         var r = await Save(db, "ROLE_SALES", new List<PermissionModuleDto>());
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Empty(RoleSetup.ModuleCodes(db, AuthData.SalesRole));
+        Assert.False(r.IsSuccess);
+        Assert.Equal("Thiếu dữ liệu phân hệ.", r.Error);
+        Assert.Equal(before, RoleSetup.ModuleCodes(db, AuthData.SalesRole));
         Assert.Equal(new[] { "FEAT_POS" }, RoleSetup.FeatureCodes(db, AuthData.SalesRole));
     }
 
-    [Fact(DisplayName = "SaveRolePermissions/UTCID03 – phân hệ lạ \"[XYZ]\": không còn quyền phân hệ")]
+    [Fact(DisplayName = "SaveRolePermissions/UTCID03 – phân hệ lạ \"[XYZ]\": báo lỗi, giữ nguyên quyền cũ")]
     [Trait("Function", Function)][Trait("UTCID", "SaveRolePermissions/UTCID03")][Trait("Type", "A")]
-    public async Task UTCID03_UnknownModule_Ignored()
+    public async Task UTCID03_UnknownModule_ReturnsError()
     {
         var db = Db();
+        var before = RoleSetup.ModuleCodes(db, AuthData.SalesRole);
         var r = await Save(db, "ROLE_SALES", new List<PermissionModuleDto> { new("MOD-XX", "99", "Lạ", "[XYZ]", "", true, true, true, true, true) });
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Empty(RoleSetup.ModuleCodes(db, AuthData.SalesRole));
+        Assert.False(r.IsSuccess);
+        Assert.Equal("Phân hệ không hợp lệ hoặc bị trùng.", r.Error);
+        Assert.Equal(before, RoleSetup.ModuleCodes(db, AuthData.SalesRole));
         Assert.Equal(new[] { "FEAT_POS" }, RoleSetup.FeatureCodes(db, AuthData.SalesRole));
     }
 

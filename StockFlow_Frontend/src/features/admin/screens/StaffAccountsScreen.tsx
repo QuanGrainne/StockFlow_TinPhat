@@ -1,9 +1,13 @@
 // src/features/admin/screens/StaffAccountsScreen.tsx
 // Màn hình 3.2.1.3: Danh sách tài khoản nhân viên (User Accounts) theo giao diện AI Studio Ảnh 2
 
+import { getStoredRole } from '@/lib/navigation/currentRole';
+import { useAdminDialog } from '../AdminDialog';
+import { logApiError } from '@/lib/api/client';
 import MasterCodeInput from '@/components/MasterCodeInput';
 import { masterCodeError } from '@/utils/masterCode';
-import { tabSession } from '@/lib/auth/tabSession';
+import { accessChanged, focusInvalid, useFormGuard } from '../useFormGuard';
+import LimitedText from '@/components/LimitedText';
 import React, { useState, useEffect } from 'react';
 import {
   Search,
@@ -26,6 +30,7 @@ import {
 } from 'lucide-react';
 import { StaffAccount, UserRole, RoleDefinition, WarehouseFacility } from '../types';
 import { adminService } from '../services/adminService';
+import { isValidVnPhone, PHONE_INVALID_MESSAGE } from '@/lib/utils/phone';
 import { PASSWORD_RULES, firstPasswordViolation, passwordRuleMessage } from '@/lib/auth/passwordPolicy';
 
 /** Số tài khoản mỗi trang (theo chuẩn màn Hàng hóa) */
@@ -53,9 +58,18 @@ interface StaffAccountsScreenProps {
 export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
   initialFilter = 'ALL',
 }) => {
+  const { ask, notify } = useAdminDialog();
+  const canManage = getStoredRole() === 'ADMIN';
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [processingPhoto, setProcessingPhoto] = useState(false);
+  const [phoneWarning, setPhoneWarning] = useState('');
+  const listRequest = React.useRef(0);
+  const checks = React.useRef({ username: 0, email: 0, phone: 0 });
   const [staffList, setStaffList] = useState<StaffAccount[]>([]);
   const [availableRoles, setAvailableRoles] = useState<RoleDefinition[]>([]);
   const [availableWarehouses, setAvailableWarehouses] = useState<WarehouseFacility[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>(
@@ -73,11 +87,14 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
   const [formAvatar, setFormAvatar] = useState<string>('');
   const [formEmail, setFormEmail] = useState('');
   // Lỗi theo ô (SYS-ACC-06): tô đỏ ô và hiện câu giống backend CreateStaffCommand
-  const [formErrors, setFormErrors] = useState<{ name?: string; email?: string }>({});
+  type StaffErrors = Partial<Record<'name' | 'code' | 'email' | 'username' | 'phone' | 'role' | 'password' | 'confirmation' | 'avatar' | 'title' | 'form', string>>;
+  const [formErrors, setFormErrors] = useState<StaffErrors>({});
+  const [saving, setSaving] = useState(false);
+  const [initialRole, setInitialRole] = useState('');
   const [formPhone, setFormPhone] = useState('');
   const [formTitle, setFormTitle] = useState('');
   const [formRole, setFormRole] = useState<UserRole>('ROLE_WAREHOUSE');
-  const [formPassword, setFormPassword] = useState('TinPhat@2026');
+  const [formPassword, setFormPassword] = useState('');
   const [formWarehouses, setFormWarehouses] = useState<string[]>([]);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -103,8 +120,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
   const selectableRoles = availableRoles.filter(
     (r) =>
       r.code.toUpperCase() !== 'ROLE_ADMIN' &&
-      r.code.toUpperCase() !== 'ADMIN' &&
-      !r.name.toLowerCase().includes('quản trị viên')
+      r.code.toUpperCase() !== 'ADMIN'
   );
 
   const isCodeDuplicate = Boolean(
@@ -117,29 +133,32 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
   );
 
   const loadData = async () => {
+    const request = ++listRequest.current;
     setLoading(true);
+    setLoadFailed(false);
     try {
       const [data, rolesData, warehousesData] = await Promise.all([
         adminService.getStaffList(search, statusFilter),
         adminService.getRoleDefinitions(),
-        adminService.getWarehouseFacilities(),
+        adminService.getWarehouseFacilities(true),
       ]);
+      if (request !== listRequest.current) return;
       setStaffList(data);
-      if (Array.isArray(rolesData) && rolesData.length > 0) {
-        setAvailableRoles(rolesData);
-      }
-      if (Array.isArray(warehousesData) && warehousesData.length > 0) {
-        setAvailableWarehouses(warehousesData);
-      }
+      if (!rolesData.length) throw new Error('Không tải được danh sách vai trò.');
+      setAvailableRoles(rolesData);
+      setAvailableWarehouses(warehousesData);
     } catch (err) {
-      console.error('Failed to load staff accounts, roles or warehouses:', err);
+      if (request !== listRequest.current) return;
+      setLoadFailed(true);
+      logApiError('Failed to load staff accounts, roles or warehouses:', err);
     } finally {
-      setLoading(false);
+      if (request === listRequest.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    loadData();
+    const timer = window.setTimeout(() => void loadData(), search ? 300 : 0);
+    return () => { clearTimeout(timer); listRequest.current++; };
   }, [search, statusFilter]);
 
   const filteredStaffList = staffList.filter((staff) => {
@@ -180,48 +199,72 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
     setTimeout(() => setToastMessage(null), 2500);
   };
 
-  // Xử lý nén & resize ảnh đại diện tự động sang max 256x256 để lưu trữ an toàn & nhẹ
-  const handleAvatarFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Kích thước ảnh tối đa là 5MB.');
-      return;
+  const checkDuplicate = async (field: 'username' | 'email' | 'phone', value: string) => {
+    const sequence = ++checks.current[field];
+    if (!value.trim() || !canManage) return;
+    try {
+      const result = await adminService.checkStaff({
+        exceptId: editingStaff ? Number(editingStaff.id) : undefined,
+        [field]: value.trim(),
+      });
+      if (sequence !== checks.current[field] || !result[field]) return;
+      if (field === 'phone') setPhoneWarning('Số điện thoại đã dùng cho nhân viên khác. Vui lòng kiểm tra lại.');
+      else setFormErrors(prev => ({ ...prev, [field]: field === 'email'
+        ? 'Email đã được sử dụng cho tài khoản khác.' : 'Tên đăng nhập đã tồn tại.' }));
+    } catch (error) {
+      // Kiểm tra sớm chỉ để gợi ý. Backend kiểm tra lại trong giao dịch lưu.
+      logApiError('Không thể kiểm tra thông tin nhân viên', error);
     }
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_SIZE = 256;
-        let width = img.width;
-        let height = img.height;
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height = Math.round((height * MAX_SIZE) / width);
-            width = MAX_SIZE;
-          }
-        } else {
-          if (height > MAX_SIZE) {
-            width = Math.round((width * MAX_SIZE) / height);
-            height = MAX_SIZE;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          setFormAvatar(dataUrl);
-        }
-      };
-      if (typeof event.target?.result === 'string') {
-        img.src = event.target.result;
-      }
-    };
-    reader.readAsDataURL(file);
   };
+
+  const handleAvatarFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const report = (avatar?: string) => setFormErrors(prev => ({ ...prev, avatar }));
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return report('Chỉ hỗ trợ ảnh JPG, PNG hoặc WebP.');
+    if (file.size > 5 * 1024 * 1024) return report('Kích thước ảnh tối đa là 5 MB.');
+    setProcessingPhoto(true);
+    report();
+    try {
+      const image = await createImageBitmap(file);
+      try {
+        const scale = Math.min(1, 256 / Math.max(image.width, image.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(image.width * scale));
+        canvas.height = Math.max(1, Math.round(image.height * scale));
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error();
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        setFormAvatar(canvas.toDataURL('image/jpeg', 0.85));
+      } finally {
+        image.close();
+      }
+    } catch {
+      report('Không đọc được ảnh. Vui lòng chọn lại tệp ảnh hợp lệ.');
+    } finally {
+      setProcessingPhoto(false);
+    }
+  };
+
+  const resetDraft = () => {
+    checks.current.username++;
+    checks.current.email++;
+    checks.current.phone++;
+    setConfirmPassword('');
+    setFormPassword('');
+    setShowPassword(false);
+    setPhoneWarning('');
+  };
+
+  const dirty = editModalOpen && !!(formPassword || confirmPassword || formRole !== initialRole ||
+    formName !== (editingStaff?.name || '') || formCode !== (editingStaff?.code || '') ||
+    formUsername !== (editingStaff?.username || editingStaff?.email?.split('@')[0] || '') ||
+    formAvatar !== (editingStaff?.avatar || '') || formEmail !== (editingStaff?.email || '') ||
+    formPhone !== (editingStaff?.phone || '') || formTitle !== (editingStaff?.jobTitle || '') ||
+    formWarehouses.length !== (editingStaff?.assignedWarehouses?.length || 0) ||
+    editingStaff?.assignedWarehouses?.some(code => !formWarehouses.includes(normalizeWarehouseCode(code))));
+  const canClose = useFormGuard(dirty, saving || processingPhoto);
 
   const handleOpenCreate = () => {
     setEditingStaff(null);
@@ -233,9 +276,10 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
     setFormPhone('');
     setFormTitle('');
     const defaultRole = selectableRoles.find((r) => !r.isSystem)?.code || selectableRoles[0]?.code || 'ROLE_WAREHOUSE';
+    setInitialRole(defaultRole);
     setFormRole(defaultRole);
-    setFormPassword('TinPhat@2026');
-    setFormWarehouses(warehouseList[0] ? [warehouseList[0].code] : []);
+    resetDraft();
+    setFormWarehouses([]);
     setFormErrors({});
     setEditModalOpen(true);
   };
@@ -248,9 +292,10 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
     setFormAvatar(staff.avatar || '');
     setFormEmail(staff.email || '');
     setFormPhone(staff.phone || '');
-    setFormTitle(staff.title || '');
+    setFormTitle(staff.jobTitle || '');
 
     if (isTargetAdmin(staff)) {
+      setInitialRole('ROLE_ADMIN');
       setFormRole('ROLE_ADMIN');
     } else {
       const matched = selectableRoles.find(
@@ -259,12 +304,13 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
           r.code.toUpperCase() === `ROLE_${(staff.role || '').toUpperCase()}` ||
           r.name.toLowerCase() === (staff.roleTitle || staff.role || '').toLowerCase()
       );
+      setInitialRole(matched ? matched.code : staff.role || 'ROLE_WAREHOUSE');
       setFormRole(matched ? matched.code : staff.role || 'ROLE_WAREHOUSE');
     }
 
-    setFormPassword('');
+    resetDraft();
     const normalizedWarehouses = (staff.assignedWarehouses || []).map((code) => normalizeWarehouseCode(code));
-    setFormWarehouses(normalizedWarehouses.length > 0 ? normalizedWarehouses : (warehouseList[0] ? [warehouseList[0].code] : []));
+    setFormWarehouses(normalizedWarehouses);
     setFormErrors({});
     setEditModalOpen(true);
   };
@@ -272,43 +318,36 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
   const handleSaveStaff = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    const trimmedName = formName.trim();
-    const errors: { name?: string; email?: string } = {};
-    if (!trimmedName) errors.name = 'Họ và tên nhân viên không được để trống.';
+    if (!canManage || processingPhoto || loading || loadFailed || saving || !dirty) return;
+    const trimmedName = formName.trim().replace(/\s+/g, " ");
     const trimmedEmail = formEmail.trim();
-    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) errors.email = 'Email không đúng định dạng.';
-    setFormErrors(errors);
-    if (errors.name || errors.email) return;
-
     const trimmedUsername = formUsername.trim().toLowerCase();
-    if (!trimmedUsername) {
-      alert('Vui lòng nhập Tên đăng nhập cho tài khoản nhân viên');
-      return;
-    }
-
     const trimmedPhone = formPhone.trim();
-    if (!trimmedPhone) {
-      alert('Vui lòng nhập Số điện thoại cho nhân viên');
-      return;
-    }
-
-    // BR-35: mật khẩu Admin nhập (tạo mới / đổi cho nhân viên) phải đủ mạnh; để trống khi sửa = giữ mật khẩu cũ
     const trimmedPassword = formPassword.trim();
+    const errors: StaffErrors = {};
+    const codeError = !editingStaff && masterCodeError(formCode, 'staff');
+    if (codeError) errors.code = codeError;
+    if (isCodeDuplicate) errors.code = 'Mã nhân viên đã tồn tại. Vui lòng chọn mã khác.';
+    if (!trimmedName) errors.name = 'Vui lòng nhập họ và tên.';
+    else if (!/^\p{L}[\p{L}\p{M}]*(?:[ '’\-]\p{L}[\p{L}\p{M}]*)*$/u.test(trimmedName) || trimmedName.length > 100)
+      errors.name = 'Họ tên tối đa 100 ký tự, chỉ gồm chữ cái, khoảng trắng, dấu nháy hoặc gạch nối giữa các từ.';
+    if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) errors.email = 'Email không đúng định dạng.';
+    if (/^nv-(nv[0-9]+|admin)$/.test(trimmedUsername) || (trimmedUsername === 'admin' && !isTargetAdmin(editingStaff)))
+      errors.username = 'Tên đăng nhập này dành riêng cho hệ thống.';
+    else if (!/^[a-z0-9._-]{4,50}$/.test(trimmedUsername) || !/[a-z0-9]/.test(trimmedUsername))
+      errors.username = 'Tên đăng nhập cần 4–50 ký tự, có chữ không dấu hoặc số, chỉ thêm dấu chấm, gạch ngang hoặc gạch dưới.';
+    if (!trimmedPhone) errors.phone = 'Vui lòng nhập số điện thoại.';
+    else if (!isValidVnPhone(trimmedPhone)) errors.phone = PHONE_INVALID_MESSAGE;
+    if (!editingStaff && !trimmedPassword) errors.password = 'Vui lòng nhập mật khẩu ban đầu.';
     if (trimmedPassword) {
       const violation = firstPasswordViolation(trimmedPassword);
-      if (violation) {
-        alert(`${passwordRuleMessage('Mật khẩu', violation)}\nMật khẩu cần tối thiểu 8 ký tự, có chữ in hoa, chữ thường, chữ số và ký tự đặc biệt.`);
-        return;
-      }
+      if (violation) errors.password = passwordRuleMessage('Mật khẩu', violation);
     }
-
-    const codeError = !editingStaff && masterCodeError(formCode, 'staff');
-    if (codeError) return alert(codeError);
-
-    if (isCodeDuplicate) {
-      alert(`Mã nhân viên "${formCode.trim()}" đã tồn tại trong hệ thống. Vui lòng nhập mã khác.`);
-      return;
-    }
+    if (formPassword !== trimmedPassword) errors.password = 'Mật khẩu không được có khoảng trắng đầu hoặc cuối.';
+    if (formPassword !== confirmPassword) errors.confirmation = 'Xác nhận mật khẩu không khớp.';
+    if (formTitle.trim().length > 100) errors.title = 'Chức danh tối đa 100 ký tự.';
+    setFormErrors(errors);
+    if (Object.keys(errors).length) return focusInvalid();
 
     const isEditingAdmin = isTargetAdmin(editingStaff);
     const finalRoleToSave = isEditingAdmin ? 'ROLE_ADMIN' : formRole;
@@ -324,6 +363,19 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
         r.code.toUpperCase() === `ROLE_${finalRoleToSave.toUpperCase()}` ||
         r.name.toLowerCase() === finalRoleToSave.toLowerCase()
     );
+
+    if (!matchedRole) {
+      setFormErrors({ role: 'Vai trò không còn tồn tại. Vui lòng tải lại.' });
+      return focusInvalid();
+    }
+    if (!editingStaff && !finalWarehousesToSave.length &&
+        !await ask('Nhân viên chưa được gán kho và sẽ chưa thể làm việc với dữ liệu kho. Vẫn tạo tài khoản?')) return;
+    if (editingStaff?.status === 'LOCKED' && finalWarehousesToSave.some(code => !editingStaff.assignedWarehouses?.includes(code)) &&
+        !await ask('Tài khoản đang bị khóa. Quyền kho mới sẽ có hiệu lực khi mở khóa. Tiếp tục?')) return;
+    if (editingStaff && formRole !== initialRole &&
+        !await ask('Đổi vai trò của ' + editingStaff.name + ' sang ' + matchedRole.name + '? Quyền truy cập sẽ thay đổi.')) return;
+    if (editingStaff?.assignedWarehouses?.length && !finalWarehousesToSave.length &&
+        !await ask('Thu hồi toàn bộ quyền kho của ' + editingStaff.name + '?')) return;
 
     const legacyMap: Record<string, string> = {
       ADMIN: 'Quản trị viên',
@@ -342,53 +394,28 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
       ? 'Quản trị viên'
       : matchedRole?.name || legacyMap[finalRoleToSave] || formTitle || 'Nhân viên';
 
+    setSaving(true);
     try {
       if (editingStaff) {
         await adminService.updateStaff(editingStaff.id, {
+          version: editingStaff.version,
+          previousRole: editingStaff.role,
+          previousWarehouses: editingStaff.assignedWarehouses || [],
           name: trimmedName,
           username: trimmedUsername,
           email: formEmail.trim(),
           phone: trimmedPhone,
-          title: formTitle.trim() || resolvedRoleTitle,
+          title: formTitle.trim(),
           department: '',
-          role: finalRoleToSave,
+          role: matchedRole.id,
           roleTitle: resolvedRoleTitle,
           assignedWarehouses: finalWarehousesToSave,
-          avatar: formAvatar.trim() || undefined,
+          avatar: formAvatar === (editingStaff.avatar || '') ? undefined : formAvatar,
           password: formPassword.trim() ? formPassword.trim() : undefined,
         });
         showToast(`Đã cập nhật thông tin nhân viên ${trimmedName}`);
 
-        // Nếu cập nhật chính tài khoản đang đăng nhập, đồng bộ ngay lập tức vào localStorage & Header
-        if (typeof window !== 'undefined') {
-          const rawUser = tabSession.get('stockflow_user');
-          if (rawUser) {
-            try {
-              const uObj = JSON.parse(rawUser);
-              const isCurrent =
-                (uObj.userId && String(uObj.userId) === String(editingStaff.id).replace(/\D/g, '')) ||
-                (uObj.code && uObj.code.toUpperCase() === editingStaff.code.toUpperCase()) ||
-                (uObj.username && uObj.username.toLowerCase() === editingStaff.username?.toLowerCase()) ||
-                (isEditingAdmin && (uObj.role === 'ADMIN' || (Array.isArray(uObj.roles) && uObj.roles.includes('ADMIN'))));
-
-              if (isCurrent) {
-                uObj.assignedWarehouses = finalWarehousesToSave;
-                uObj.warehouses = finalWarehousesToSave.map((w: string) => ({
-                  warehouseCode: w,
-                  warehouseName: w,
-                }));
-                tabSession.set('stockflow_user', JSON.stringify(uObj));
-                window.dispatchEvent(
-                  new CustomEvent('stockflow_user_updated', {
-                    detail: { assignedWarehouses: finalWarehousesToSave },
-                  })
-                );
-              }
-            } catch (syncErr) {
-              console.warn('Failed to sync current user in localStorage:', syncErr);
-            }
-          }
-        }
+        accessChanged();
       } else {
         await adminService.createStaff({
           code: formCode,
@@ -396,31 +423,39 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
           username: trimmedUsername,
           email: formEmail.trim(),
           phone: trimmedPhone,
-          title: formTitle.trim() || resolvedRoleTitle,
+          title: formTitle.trim(),
           department: '',
-          role: finalRoleToSave,
+          role: matchedRole.id,
           roleTitle: resolvedRoleTitle,
           assignedWarehouses: finalWarehousesToSave,
           avatar: formAvatar.trim() || undefined,
           status: 'ACTIVE',
-          password: formPassword.trim() || 'TinPhat@2026',
+          password: trimmedPassword,
         });
         showToast(`Đã thêm nhân viên mới ${trimmedName}`);
         // Danh sách xếp theo thứ tự tạo: chuyển tới trang cuối để thấy ngay tài khoản vừa thêm (trang bị kẹp về trang cuối)
         setPage(Number.MAX_SAFE_INTEGER);
       }
 
+      resetDraft();
       setEditModalOpen(false);
       loadData();
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Có lỗi xảy ra khi lưu nhân viên';
-      alert(`Lỗi: ${msg}`);
+      const key = /ảnh đại diện/i.test(msg) ? 'avatar' : /chức danh/i.test(msg) ? 'title' : /họ tên/i.test(msg) ? 'name' : /tên đăng nhập/i.test(msg) ? 'username' : /email/i.test(msg) ? 'email'
+        : /điện thoại/i.test(msg) ? 'phone' : /mật khẩu/i.test(msg) ? 'password'
+        : /mã nhân viên/i.test(msg) && !editingStaff ? 'code' : 'form';
+      setFormErrors({ [key]: msg });
+      focusInvalid();
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleToggleStatus = async (staff: StaffAccount) => {
+    if (saving || !canManage) return;
     if (isTargetAdmin(staff)) {
-      alert('Không thể khóa tài khoản Quản trị viên hệ thống (Admin).');
+      await notify('Không thể khóa tài khoản Quản trị viên hệ thống (Admin).');
       return;
     }
 
@@ -429,31 +464,41 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
       ? `Bạn có chắc chắn muốn khóa tài khoản của ${staff.name} (${staff.code}) không?`
       : `Bạn có chắc chắn muốn mở khóa tài khoản của ${staff.name} (${staff.code}) không?`;
 
-    if (!confirm(message)) {
+    if (!await ask(message)) {
       return;
     }
 
+    setSaving(true);
     try {
-      const updated = await adminService.toggleStaffStatus(staff.id);
+      const updated = await adminService.toggleStaffStatus(staff.id, !isLocking);
       showToast(
         updated.status === 'LOCKED'
           ? `Đã khóa tài khoản ${staff.name}`
           : `Đã kích hoạt tài khoản ${staff.name}`
       );
       loadData();
-    } catch {
-      alert('Có lỗi xảy ra khi thay đổi trạng thái tài khoản');
+    } catch (err) {
+      logApiError('Không thể thay đổi trạng thái tài khoản:', err);
+      await notify(err instanceof Error ? err.message : 'Không thể thay đổi trạng thái tài khoản.');
+      void loadData();
+    } finally {
+      setSaving(false);
     }
   };
 
   const handleResetPassword = async (staff: StaffAccount) => {
-    if (confirm(`Bạn có chắc chắn muốn đặt lại mật khẩu cho ${staff.name} (${staff.code})?`)) {
+    if (saving || !canManage || isTargetAdmin(staff)) return;
+    if (await ask(`Bạn có chắc chắn muốn đặt lại mật khẩu cho ${staff.name} (${staff.code})?`)) {
+      setSaving(true);
       try {
         const defaultPass = await adminService.resetStaffPassword(staff.id);
-        showToast(`Mật khẩu của ${staff.name} đã được reset thành "${defaultPass}"`);
-      } catch {
-        // T18: không còn trả mật khẩu giả khi API lỗi
-        alert('Có lỗi xảy ra khi đặt lại mật khẩu');
+        void loadData();
+        await notify(`Mật khẩu tạm của ${staff.name}: ${defaultPass}\nChỉ hiển thị lần này, có hiệu lực 24 giờ. Nhân viên phải đổi khi đăng nhập.`);
+      } catch (err) {
+        logApiError('Không thể đặt lại mật khẩu:', err);
+        await notify(err instanceof Error ? err.message : 'Không thể đặt lại mật khẩu.');
+      } finally {
+        setSaving(false);
       }
     }
   };
@@ -467,6 +512,8 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
     if (normalized.includes('PRODUCTION')) return 'from-rose-600 to-pink-500';
     return 'from-blue-600 to-indigo-600';
   };
+
+  if (loadFailed) return <p role="alert">Không tải được danh sách nhân viên. <button className="underline" onClick={() => void loadData()}>Tải lại</button></p>;
 
   return (
     <div className="space-y-5">
@@ -486,16 +533,17 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
           </h1>
         </div>
 
-        <button
-          type="button"
+        {canManage && <button
+          type="button" disabled={saving || loading}
           onClick={handleOpenCreate}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#1E56A0] hover:bg-[#184580] text-xs font-semibold text-white transition cursor-pointer shadow-xs"
         >
           <UserPlus size={14} />
           <span>+ Thêm nhân viên</span>
-        </button>
+        </button>}
       </div>
 
+      {saving && !editModalOpen && <p role="status" className="text-sm text-blue-700">Đang cập nhật tài khoản…</p>}
       {/* Filter Bar */}
       <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs p-3.5 flex flex-col md:flex-row items-center gap-3">
         {/* Search input */}
@@ -558,13 +606,13 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                 <th className="py-3 px-4">VAI TRÒ</th>
                 <th className="py-3 px-4">KHO PHÂN QUYỀN</th>
                 <th className="py-3 px-4 text-center">TRẠNG THÁI</th>
-                <th className="py-3 px-4 text-center">THAO TÁC</th>
+                {canManage && <th className="py-3 px-4 text-center">THAO TÁC</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs text-slate-700">
               {filteredStaffList.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
+                  <td colSpan={canManage ? 7 : 6} className="py-8 text-center text-slate-400">
                     Không tìm thấy nhân viên nào phù hợp.
                   </td>
                 </tr>
@@ -684,11 +732,12 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                       </td>
 
                       {/* Thao tác */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      {canManage && <td className="py-3.5 px-4 text-center whitespace-nowrap">
                         <div className="flex items-center justify-center gap-1.5">
                           {/* Sửa */}
                           <button
                             type="button"
+                            disabled={saving}
                             onClick={() => handleOpenEdit(staff)}
                             title="Chỉnh sửa nhân viên"
                             className="p-1.5 rounded-md hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition cursor-pointer"
@@ -696,21 +745,20 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                             <Pencil size={14} />
                           </button>
 
-                          {/* Reset mật khẩu */}
-                          <button
+                          {!isTargetAdmin(staff) && <button
                             type="button"
-                            onClick={() => handleResetPassword(staff)}
+                            disabled={saving} onClick={() => handleResetPassword(staff)}
                             title="Đặt lại mật khẩu"
                             className="p-1.5 rounded-md hover:bg-slate-100 text-slate-400 hover:text-amber-600 transition cursor-pointer"
                           >
                             <KeyRound size={14} />
-                          </button>
+                          </button>}
 
                           {/* Khóa / Mở khóa - Ẩn đối với tài khoản Admin */}
                           {!isTargetAdmin(staff) && (
                             <button
                               type="button"
-                              onClick={() => handleToggleStatus(staff)}
+                              disabled={saving} onClick={() => handleToggleStatus(staff)}
                               title={isLocked ? 'Mở khóa tài khoản' : 'Khóa tài khoản'}
                               className={`p-1.5 rounded-md hover:bg-slate-100 transition cursor-pointer ${
                                 isLocked
@@ -722,7 +770,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                             </button>
                           )}
                         </div>
-                      </td>
+                      </td>}
                     </tr>
                   );
                 })
@@ -770,7 +818,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
           <div className="bg-white rounded-2xl shadow-2xl border border-slate-200 w-full max-w-xl max-h-[85vh] flex flex-col overflow-hidden relative">
             <button
               type="button"
-              onClick={() => setEditModalOpen(false)}
+              disabled={saving} onClick={async () => { if (await canClose()) { resetDraft(); setEditModalOpen(false); } }}
               className="absolute top-4 right-4 z-10 text-slate-400 hover:text-slate-600 transition cursor-pointer"
             >
               <X size={18} />
@@ -808,7 +856,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                   {formAvatar && (
                     <button
                       type="button"
-                      onClick={() => setFormAvatar('')}
+                      disabled={processingPhoto} onClick={() => { setFormAvatar(''); setFormErrors(prev => ({ ...prev, avatar: undefined })); }}
                       title="Xóa avatar"
                       className="absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center hover:bg-rose-600 shadow-sm cursor-pointer"
                     >
@@ -827,7 +875,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                       <span>Tải ảnh từ máy...</span>
                       <input
                         type="file"
-                        accept="image/*"
+                        accept="image/jpeg,image/png,image/webp" disabled={processingPhoto}
                         onChange={handleAvatarFileChange}
                         className="hidden"
                       />
@@ -836,7 +884,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                     {formAvatar && (
                       <button
                         type="button"
-                        onClick={() => setFormAvatar('')}
+                        disabled={processingPhoto} onClick={() => { setFormAvatar(''); setFormErrors(prev => ({ ...prev, avatar: undefined })); }}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-xs font-medium text-rose-600 cursor-pointer transition"
                       >
                         <Trash2 size={12} />
@@ -845,8 +893,9 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                     )}
                   </div>
                   <span className="text-[10px] text-slate-400 mt-1 block">
-                    Định dạng hỗ trợ: JPG, PNG, WEBP (tự động tối ưu dung lượng)
+                    {processingPhoto ? 'Đang xử lý ảnh…' : 'JPG, PNG hoặc WebP, tối đa 5 MB'}
                   </span>
+                  {formErrors.avatar && <p role="alert" className="text-xs text-rose-600">{formErrors.avatar}</p>}
                 </div>
               </div>
 
@@ -856,10 +905,10 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Mã nhân viên
                   </label>
-                  <MasterCodeInput kind="staff" disabled={!!editingStaff}
+                  <MasterCodeInput aria-invalid={!!formErrors.code} kind="staff" disabled={!!editingStaff}
                     type="text"
                     value={formCode}
-                    onChange={setFormCode}
+                    onChange={value => { setFormCode(value); setFormErrors(prev => ({ ...prev, code: undefined })); }}
                     placeholder="Tự động"
                     className={`w-full h-10 px-3.5 rounded-xl border text-xs font-mono font-bold shadow-xs transition ${
                       isCodeDuplicate
@@ -868,6 +917,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                     }`}
                     title="Để trống hệ thống sẽ tự động tạo mã, hoặc tự nhập mã nhân viên"
                   />
+                  {(formErrors.code && !isCodeDuplicate) && <p role="alert" className="mt-1 text-xs text-rose-600">{formErrors.code}</p>}
                   {isCodeDuplicate ? (
                     <span className="text-[10px] text-rose-500 font-semibold mt-1 block">
                       Mã nhân viên đã tồn tại, vui lòng chọn mã khác
@@ -882,9 +932,9 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Họ và tên <span className="text-rose-500">*</span>
                   </label>
-                  <input
+                  <LimitedText as="input"
                     type="text"
-                    value={formName}
+                    maxLength={100} value={formName}
                     onChange={(e) => {
                       setFormName(e.target.value);
                       setFormErrors((prev) => ({ ...prev, name: undefined }));
@@ -905,33 +955,40 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                   <label className="block text-xs font-semibold text-slate-800 mb-1">
                     Tên đăng nhập (Tài khoản) <span className="text-rose-500">*</span>
                   </label>
-                  <input
+                  <LimitedText as="input" aria-invalid={!!(formErrors.username)}
                     type="text"
                     required
-                    value={formUsername}
-                    onChange={(e) => setFormUsername(e.target.value)}
+                    maxLength={50} value={formUsername}
+                    onBlurCapture={() => void checkDuplicate('username', formUsername)}
+                    onChange={(e) => { checks.current.username++; setFormUsername(e.target.value); setFormErrors(prev => ({ ...prev, username: undefined })); }}
                     placeholder="VD: admin hoặc diendantp"
                     className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-mono font-bold text-blue-700 focus:outline-none focus:border-blue-500 shadow-xs"
                   />
+                  {(formErrors.username) && <p role="alert" className="mt-1 text-xs text-rose-600">{formErrors.username}</p>}
                   <span className="text-[10px] text-blue-600/80 mt-1 block">Dùng tài khoản này để đăng nhập</span>
                 </div>
                 <div>
+                  {isTargetAdmin(editingStaff) ? <p className="text-xs text-slate-500">Dùng chức năng Đổi mật khẩu trong menu tài khoản để cập nhật mật khẩu quản trị viên.</p> : <>
                   <label className="block text-xs font-semibold text-slate-800 mb-1">
-                    {editingStaff ? 'Thay đổi mật khẩu' : 'Mật khẩu ban đầu'}{' '}
+                    {editingStaff ? 'Cấp mật khẩu tạm' : 'Mật khẩu ban đầu'}{' '}
                     {!editingStaff && <span className="text-rose-500">*</span>}
                   </label>
-                  <input
-                    type="text"
+                  <input aria-invalid={!!(formErrors.password)}
+                    type={showPassword ? "text" : "password"} autoComplete="new-password"
                     required={!editingStaff}
                     value={formPassword}
-                    onChange={(e) => setFormPassword(e.target.value)}
-                    placeholder={editingStaff ? 'Bỏ trống nếu không đổi...' : 'TinPhat@2026'}
+                    onChange={(e) => { setFormPassword(e.target.value); setFormErrors(prev => ({ ...prev, password: undefined })); }}
+                    placeholder={editingStaff ? 'Bỏ trống nếu không đổi...' : ''}
                     className="w-full h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-mono text-slate-800 focus:outline-none focus:border-blue-500 shadow-xs"
                   />
+                  <button type="button" className="text-[11px] text-blue-700" onClick={() => setShowPassword(prev => !prev)}>
+                    {showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                  </button>
+                  {(formErrors.password) && <p role="alert" className="mt-1 text-xs text-rose-600">{formErrors.password}</p>}
                   <span className="text-[10px] text-slate-500 mt-1 block">
                     {editingStaff
-                      ? 'Để trống nếu muốn giữ nguyên mật khẩu hiện tại'
-                      : 'Mặc định: TinPhat@2026'}
+                      ? 'Để trống để giữ mật khẩu cũ. Khi cấp mới, các phiên cũ sẽ hết hiệu lực và nhân viên phải đổi mật khẩu trong 24 giờ.'
+                      : 'Nhập mật khẩu riêng cho nhân viên.'}
                   </span>
                   {/* BR-35: gợi ý độ mạnh khi Admin nhập mật khẩu */}
                   {formPassword.trim() && (
@@ -947,6 +1004,20 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                       })}
                     </ul>
                   )}
+                  {(!editingStaff || formPassword || confirmPassword) && (
+                    <div className="mt-2">
+                      <label className="block text-xs font-semibold mb-1" htmlFor="staff-confirm">Xác nhận mật khẩu</label>
+                      <input id="staff-confirm" type={showPassword ? 'text' : 'password'} autoComplete="new-password"
+                        value={confirmPassword} aria-invalid={!!formErrors.confirmation}
+                        className="w-full h-10 px-3 rounded-xl border border-slate-200 text-xs"
+                        onChange={e => { setConfirmPassword(e.target.value); setFormErrors(prev => ({ ...prev, confirmation: undefined })); }} />
+                      {formErrors.confirmation ? <p role="alert" className="text-xs text-rose-600">{formErrors.confirmation}</p>
+                        : confirmPassword && <p className={confirmPassword === formPassword ? 'text-xs text-green-700' : 'text-xs text-rose-600'}>
+                          {confirmPassword === formPassword ? 'Mật khẩu khớp.' : 'Mật khẩu chưa khớp.'}
+                        </p>}
+                    </div>
+                  )}
+                  </>}
                 </div>
               </div>
 
@@ -956,28 +1027,35 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Số điện thoại <span className="text-rose-500">*</span>
                   </label>
-                  <input
+                  <LimitedText as="input" aria-invalid={!!(formErrors.phone)}
                     type="text"
                     required
-                    value={formPhone}
-                    onChange={(e) => setFormPhone(e.target.value)}
+                    maxLength={20} value={formPhone}
+                    onBlurCapture={() => void checkDuplicate('phone', formPhone)}
+                    onChange={(e) => { checks.current.phone++; setPhoneWarning(''); setFormPhone(e.target.value); setFormErrors(prev => ({ ...prev, phone: undefined })); }}
                     placeholder="Bắt buộc"
                     className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 shadow-xs placeholder:text-slate-400"
                   />
+                  {phoneWarning && !formErrors.phone && <p role="status" className="text-xs text-amber-700">{phoneWarning}</p>}
+                  {(formErrors.phone) && <p role="alert" className="mt-1 text-xs text-rose-600">{formErrors.phone}</p>}
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Email
                   </label>
-                  <input
+                  <LimitedText as="input"
                     type="email"
-                    value={formEmail}
+                    onBlurCapture={() => void checkDuplicate('email', formEmail)}
+                    maxLength={100} value={formEmail}
                     onChange={(e) => {
+                      checks.current.email++;
                       const newEmail = e.target.value;
                       setFormEmail(newEmail);
                       setFormErrors((prev) => ({ ...prev, email: undefined }));
                       if (!editingStaff && (!formUsername || formUsername === formEmail.split('@')[0])) {
-                        setFormUsername(newEmail.split('@')[0].toLowerCase());
+                        checks.current.username++;
+                        setFormUsername(newEmail.split('@')[0].toLowerCase().slice(0, 50));
+                        setFormErrors(prev => ({ ...prev, username: undefined }));
                       }
                     }}
                     placeholder=""
@@ -995,13 +1073,14 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
                   Chức danh công việc
                 </label>
-                <input
+                <LimitedText as="input" maxLength={100}
                   type="text"
-                  value={formTitle}
-                  onChange={(e) => setFormTitle(e.target.value)}
+                  aria-invalid={!!formErrors.title} value={formTitle}
+                  onChange={(e) => { setFormTitle(e.target.value); setFormErrors(prev => ({ ...prev, title: undefined })); }}
                   placeholder=""
                   className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 shadow-xs"
                 />
+                {formErrors.title && <p role="alert" className="text-xs text-rose-600">{formErrors.title}</p>}
               </div>
 
               {/* Row 5: Vai trò */}
@@ -1016,8 +1095,8 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                   </div>
                 ) : (
                   <select
-                    value={formRole}
-                    onChange={(e) => setFormRole(e.target.value)}
+                    aria-invalid={!!formErrors.role} value={formRole}
+                    onChange={(e) => { setFormRole(e.target.value); setFormErrors(prev => ({ ...prev, role: undefined })); }}
                     className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-blue-500 bg-white shadow-xs font-medium"
                   >
                     {selectableRoles.length > 0 ? (
@@ -1036,6 +1115,7 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
                     )}
                   </select>
                 )}
+                {formErrors.role && <p role="alert" className="text-xs text-rose-600">{formErrors.role}</p>}
               </div>
 
               {/* Warehouse Selection Box */}
@@ -1117,20 +1197,21 @@ export const StaffAccountsScreen: React.FC<StaffAccountsScreenProps> = ({
               </div>
               </div>
 
+              {formErrors.form && <p role="alert" className="px-5 py-2 text-xs text-rose-600">{formErrors.form}</p>}
               {/* Action buttons — cố định ở chân modal */}
               <div className="shrink-0 px-5 py-3 border-t border-slate-100 bg-white flex items-center justify-end gap-2.5">
                 <button
                   type="button"
-                  onClick={() => setEditModalOpen(false)}
+                  disabled={saving} onClick={async () => { if (await canClose()) { resetDraft(); setEditModalOpen(false); } }}
                   className="px-5 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl bg-[#1E56A0] hover:bg-[#184580] text-xs font-bold text-white transition shadow-xs cursor-pointer"
+                  type="submit" disabled={saving || processingPhoto || !dirty || loading || loadFailed || !canManage}
+                  className="disabled:opacity-50 px-5 py-2.5 rounded-xl bg-[#1E56A0] hover:bg-[#184580] text-xs font-bold text-white transition shadow-xs cursor-pointer"
                 >
-                  {editingStaff ? 'Lưu thay đổi' : 'Thêm mới'}
+                  {saving ? 'Đang lưu…' : editingStaff ? 'Lưu thay đổi' : 'Thêm mới'}
                 </button>
               </div>
             </form>

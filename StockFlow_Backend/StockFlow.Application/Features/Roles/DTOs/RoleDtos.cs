@@ -19,7 +19,9 @@ public record CreateRoleRequest(
 
 public record UpdateRoleRequest(
     string Name,
-    string? Description
+    string? Description,
+    string? PreviousName = null,
+    string? PreviousDescription = null
 );
 
 public record PermissionModuleDto(

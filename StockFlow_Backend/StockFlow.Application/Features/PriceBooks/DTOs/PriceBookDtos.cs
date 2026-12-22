@@ -58,7 +58,7 @@ public record PriceBookMatrixResultDto(
 
 public record UpdateProductPriceItemDto(
     int ProductId,
-    decimal Price,
+    [property: System.Text.Json.Serialization.JsonRequired] decimal Price,
     // Có giá trị = giá của đơn vị quy đổi có mã này (chỉ sửa ở Bảng giá chung, lưu vào giá bán của đơn vị trong variants_json)
     string? UnitCode = null
 );

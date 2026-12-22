@@ -8,6 +8,9 @@ import { permissionService } from './permissionService';
 export const adminService = {
   // Staff methods
   getStaffList: staffService.getStaffList,
+  getStaffSummary: staffService.getStaffSummary,
+  getWarehouseStaff: staffService.getWarehouseStaff,
+  checkStaff: staffService.checkStaff,
   createStaff: staffService.createStaff,
   updateStaff: staffService.updateStaff,
   toggleStaffStatus: staffService.toggleStaffStatus,

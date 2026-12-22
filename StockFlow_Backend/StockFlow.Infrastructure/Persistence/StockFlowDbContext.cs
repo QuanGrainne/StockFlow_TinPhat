@@ -8,9 +8,25 @@ namespace StockFlow.Infrastructure.Persistence;
 
 public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 {
-    public StockFlowDbContext(DbContextOptions<StockFlowDbContext> options)
-        : base(options)
+    private readonly Microsoft.AspNetCore.Http.IHttpContextAccessor? _http;
+
+    public StockFlowDbContext(DbContextOptions<StockFlowDbContext> options,
+        Microsoft.AspNetCore.Http.IHttpContextAccessor? http = null) : base(options)
     {
+        _http = http;
+    }
+
+    public DbSet<PermissionHistory> PermissionHistory => Set<PermissionHistory>();
+
+    public void RecordAccessChange(string action, string target, string details)
+    {
+        var actor = _http?.HttpContext?.User;
+        if (!int.TryParse(actor?.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var actorId)) return;
+        PermissionHistory.Add(new PermissionHistory
+        {
+            ActorId = actorId, Actor = actor?.Identity?.Name ?? $"#{actorId}", OccurredAt = DateTime.UtcNow,
+            Action = action, Target = target, Details = details
+        });
     }
 
     public virtual DbSet<DtlBomItem> DtlBomItems { get; set; }
@@ -966,6 +982,9 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
 
             entity.ToTable("sec_users", "stockflow");
 
+            entity.Property(e => e.JobTitle).HasMaxLength(100).HasColumnName("job_title");
+            entity.Property(e => e.SessionVersion).HasColumnName("session_version");
+            entity.Property(e => e.TemporaryPasswordExpiresAt).HasColumnName("temporary_password_expires_at").HasColumnType("timestamp with time zone");
             entity.Property(e => e.StaffCode).HasMaxLength(30).HasColumnName("staff_code");
             entity.HasIndex(e => e.StaffCode, "uq_sec_users_staff_code").IsUnique();
             entity.HasIndex(e => e.Username, "uq_sec_users_1").IsUnique();
@@ -2575,6 +2594,18 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
                 .HasConstraintName("fk_dtl_mrp_run_demands_production_order_id");
         });
 
+        modelBuilder.Entity<PermissionHistory>(entity =>
+        {
+            entity.ToTable("permission_history", "stockflow");
+            entity.HasKey(h => h.Id);
+            entity.Property(h => h.Id).HasColumnName("id");
+            entity.Property(h => h.OccurredAt).HasColumnName("occurred_at").HasColumnType("timestamp with time zone");
+            entity.Property(h => h.ActorId).HasColumnName("actor_id");
+            entity.Property(h => h.Actor).HasColumnName("actor");
+            entity.Property(h => h.Action).HasColumnName("action");
+            entity.Property(h => h.Target).HasColumnName("target");
+            entity.Property(h => h.Details).HasColumnName("details");
+        });
         OnModelCreatingPartial(modelBuilder);
     }
 

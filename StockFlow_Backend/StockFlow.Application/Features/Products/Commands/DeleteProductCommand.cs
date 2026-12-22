@@ -1,4 +1,5 @@
 using MediatR;
+using StockFlow.Application.Features.Products.Helpers;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
@@ -42,6 +43,10 @@ public class DeleteProductCommandHandler : IRequestHandler<DeleteProductCommand,
             return Result.Failure<bool>("Sản phẩm này đã phát sinh giao dịch xuất/nhập kho (thẻ kho). Không thể xóa vĩnh viễn để bảo đảm tính toàn vẹn của sổ sách kho!");
         }
 
+        var reference = await ProductFormValidation.OtherReferenceAsync(_context, command.ProductId, cancellationToken);
+        if (reference != null)
+            return Result.Failure<bool>($"Hàng hóa đang được sử dụng trong {reference}. Hãy kiểm tra chứng từ hoặc ngừng kinh doanh mặt hàng này.");
+
         // 3. Chưa có đơn, chưa có thẻ kho, chưa có phiếu nhập → xóa được kể cả còn tồn (26/11/2026, nhóm chốt).
         //    Tồn lúc này chỉ là tồn ban đầu (tạo hàng / import), không nằm trong sổ sách nào; frontend đã hỏi xác nhận.
         //    Trước đây chặn "còn tồn", nhưng muốn về 0 phải cân chỉnh tồn → sinh thẻ kho → không bao giờ xóa được nữa.
@@ -67,9 +72,9 @@ public class DeleteProductCommandHandler : IRequestHandler<DeleteProductCommand,
             await _context.SaveChangesAsync(cancellationToken);
             return Result.Success(true);
         }
-        catch (Exception ex)
+        catch (DbUpdateException)
         {
-            return Result.Failure<bool>($"Lỗi ràng buộc dữ liệu khi xóa sản phẩm: {ex.Message}");
+            return Result.Failure<bool>("Không thể xóa hàng hóa đang được tham chiếu. Vui lòng kiểm tra chứng từ liên quan.");
         }
     }
 }

@@ -81,6 +81,10 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
             return Result.Failure<PriceBookDto>("Bảng giá chung mặc định không thể áp dụng công thức từ bảng giá khác.");
         }
 
+        if (!pb.IsDefault && !request.IsActive && await _context.MstPriceBooks.AnyAsync(b =>
+            b.IsActive && b.FormulaBaseType == "PRICE_BOOK" && b.FormulaBasePriceBookId == pb.PriceBookId, cancellationToken))
+            return Result.Failure<PriceBookDto>("Hãy gỡ liên kết công thức của các bảng giá đang dùng bảng này trước khi ngừng hoạt động.");
+
         var dupError = await PriceBookFormulaRules.ValidateUniqueNameAsync(_context, request.PriceBookName, pb.PriceBookId, cancellationToken);
         if (dupError != null) return Result.Failure<PriceBookDto>(dupError);
 
@@ -286,6 +290,9 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
 
         if (priceItems.Any())
         {
+            var error = await LinkedPrices.PropagateAsync(_context, priceBook.PriceBookId, priceBook.IsDefault,
+                priceItems.ToDictionary(i => i.ProductId, i => i.Price), cancellationToken);
+            if (error != null) return error;
             await _context.DtlPriceBookItems.AddRangeAsync(priceItems, cancellationToken);
             await _context.SaveChangesAsync(cancellationToken);
         }

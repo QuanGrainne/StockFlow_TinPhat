@@ -1,3 +1,5 @@
+import { canNavigate } from '@/features/admin/useFormGuard';
+import { AdminDialogProvider } from '@/features/admin/AdminDialog';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -72,6 +74,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ initialScreen, children })
   React.useEffect(() => {
     let stale = false;
     const load = () => {
+      setCurrentRole(getStoredRole());
       permissionService
         .getAllowedFeatures(`ROLE_${currentRole}`)
         .then((feats) => {
@@ -104,7 +107,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ initialScreen, children })
   }, [allowedFeatures, isPermitted, activeScreen, homePath, router]);
 
   /** Mỗi chức năng là 1 đường dẫn riêng: bấm menu → chuyển trang (VD /transfers), không dùng chung /dashboard */
-  const handleNavigate = (newScreen: string) => {
+  const handleNavigate = async (newScreen: string) => {
+    if (!(await canNavigate())) return;
     const screen = newScreen.replace(/^\//, '');
     const path = SCREEN_PATH_MAP[screen] ?? (newScreen.startsWith('/') ? newScreen : undefined);
     // Bấm lại menu Đặt hàng nhập: về danh sách mặc định (xóa từ khóa / bộ lọc đang giữ)
@@ -293,6 +297,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ initialScreen, children })
 
   return (
     // Nền ảnh nhà xưởng Tín Phát (nhạt) cho toàn bộ khu làm việc; các vùng main để trong suốt để thấy nền
+    <AdminDialogProvider>
     <div className="h-screen stockflow-brand-bg text-slate-800 flex flex-col font-sans overflow-hidden">
       {/* 1. Header & Top Navigation Tabs Bar (Cố định ở đỉnh, không bị cuộn trôi) */}
       <div className="shrink-0 z-40 bg-white/88 backdrop-blur-xs shadow-2xs">
@@ -346,5 +351,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ initialScreen, children })
         </main>
       )}
     </div>
+    </AdminDialogProvider>
   );
 };
