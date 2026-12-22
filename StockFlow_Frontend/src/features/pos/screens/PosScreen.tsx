@@ -53,7 +53,8 @@ import { permissionService } from '@/features/admin/services/permissionService';
 import { getStoredRole } from '@/lib/navigation/currentRole';
 import { getActiveWarehouse, getAuthorizedWarehouses, useActiveWarehouse } from '@/lib/warehouse/useActiveWarehouse';
 import { tabSession } from '@/lib/auth/tabSession';
-import { MAX_UNIT_PRICE, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits, formatMoneyDisplay , formatMoneyFull } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
+import { hasValidQuantityScale, roundQuantity, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, MAX_UNIT_PRICE, MAX_QUANTITY, MAX_UNIT_PRICE_DIGITS, guardUnitPriceKeystroke, indexAfterNDigits, formatMoneyDisplay , formatMoneyFull } from '@/lib/utils/money';
 import { posService, type PosSaleRequest } from '../services/posService';
 import { ReturnTabView } from '../components/ReturnTabView';
 import { PickBookingDialog, PickInvoiceDialog } from '../components/PosPickerDialogs';
@@ -226,9 +227,8 @@ function MoneyInput({
   );
 }
 
-// ─── Ô số lượng trong giỏ hàng: số TRƠN không dấu phân cách (giữ nguyên định dạng hiện có) ────
-// Chặn NGAY ký tự khiến giá trị vượt mốc số lượng tối đa (999.999.999), không đợi blur/submit —
-// dùng `guardUnitPriceKeystroke` với `formatValue: String` để khôi phục đúng số trơn (không chèn dấu chấm).
+// ─── Ô số lượng trong giỏ hàng: số TRƠN không dấu phân cách, lẻ tối đa 2 chữ số thập phân (vd 1,5 kg) ────
+// Dùng DecimalInput: chặn NGAY ký tự lạ / quá 2 số lẻ / vượt mốc số lượng tối đa, không đợi blur/submit.
 function CartQtyInput({
   value,
   onChange,
@@ -242,30 +242,11 @@ function CartQtyInput({
   overMaxQty: boolean;
   title?: string;
 }) {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const pendingCaretDigits = useRef<number | null>(null);
-
-  useLayoutEffect(() => {
-    if (pendingCaretDigits.current !== null && inputRef.current) {
-      const pos = indexAfterNDigits(String(value), pendingCaretDigits.current);
-      inputRef.current.setSelectionRange(pos, pos);
-      pendingCaretDigits.current = null;
-    }
-  }, [value]);
-
   return (
-    <input
-      ref={inputRef}
-      inputMode="numeric"
+    <DecimalInput
       value={value}
-      onChange={(e) => {
-        if (!/^\d*$/.test(e.target.value)) return;
-        const result = guardUnitPriceKeystroke(e.target, value, MAX_QUANTITY_DIGITS, (v) => String(v));
-        if (!result) return; // bị chặn, DOM đã tự khôi phục số trơn cũ, không gọi onChange
-        pendingCaretDigits.current = result.digitsBeforeCaret;
-        onChange(result.numericValue);
-      }}
-      onFocus={(e) => e.target.select()}
+      decimals={QUANTITY_DECIMALS}
+      onChange={(v) => onChange(v ?? 0)}
       title={title}
       className={`w-28 text-center bg-transparent border-b outline-none py-0.5 tabular-nums ${
         overStock || overMaxQty ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
@@ -983,7 +964,8 @@ export default function PosScreen() {
 
   /** Đổi SL dòng; hóa đơn từ đơn đặt: không vượt SL đặt (trừ phần các dòng khác cùng hàng, cùng đơn vị) */
   const setLineQty = (l: PosLine, qty: number) => {
-    let next = Math.max(0, qty);
+    // Làm tròn 2 số lẻ: nút +/− trên số lẻ (2,3 − 1) không sinh sai số dấu phẩy động
+    let next = roundQuantity(Math.max(0, qty));
     if (lockBookingInvoice) {
       const rate = l.rate ?? 1;
       const booked = bookedQty(l.productId, rate);
@@ -1262,8 +1244,8 @@ export default function PosScreen() {
     if (!Number.isFinite(amount) || amount < 0 || amount > MAX_PAYMENT_AMOUNT)
       return `Tiền khách trả phải từ 0 đến ${fmt(MAX_PAYMENT_AMOUNT)} đ.`;
     for (const line of tab.lines) {
-      if (!Number.isInteger(line.quantity) || line.quantity < 0 || line.quantity > MAX_QUANTITY)
-        return `${line.code}: số lượng phải là số nguyên từ 0 đến ${fmt(MAX_QUANTITY)}.`;
+      if (!hasValidQuantityScale(line.quantity) || line.quantity < 0 || line.quantity > MAX_QUANTITY)
+        return `${line.code}: số lượng phải từ 0 đến ${fmt(MAX_QUANTITY)}, ${QUANTITY_SCALE_MESSAGE}.`;
       if (lockBookingInvoice && line.quantity === 0) continue;
       if (!Number.isFinite(line.unitPrice) || line.unitPrice < 0 || line.unitPrice > MAX_UNIT_PRICE || lineCalc(line).sale > MAX_UNIT_PRICE)
         return `${line.code}: đơn giá và giá bán phải từ 0 đến ${fmt(MAX_UNIT_PRICE)} đ.`;
@@ -1342,7 +1324,7 @@ export default function PosScreen() {
           productId: l.productId,
           unitId: l.unitId,
           unitName: l.unitName || undefined,
-          quantity: l.quantity,
+          quantity: roundQuantity(l.quantity),
           originalPrice: markup ? c.sale : l.unitPrice,
           discountType: l.discountMode === 'PERCENT' && !markup ? 'PERCENT' : 'AMOUNT',
           discountValue: markup ? 0 : l.discountMode === 'PERCENT' ? l.discountValue : c.disc,
@@ -1414,7 +1396,7 @@ export default function PosScreen() {
           productId: l.productId,
           unitId: l.unitId,
           unitName: l.unitName || undefined,
-          quantity: l.quantity,
+          quantity: roundQuantity(l.quantity),
           originalPrice: markup ? c.sale : l.unitPrice,
           discountType: l.discountMode === 'PERCENT' && !markup ? 'PERCENT' : 'AMOUNT',
           discountValue: markup ? 0 : l.discountMode === 'PERCENT' ? l.discountValue : c.disc,
@@ -1541,7 +1523,7 @@ export default function PosScreen() {
         const markup = c.disc < 0;
         return {
           productId: l.productId,
-          quantity: l.quantity,
+          quantity: roundQuantity(l.quantity),
           unitId: l.unitId,
           unitName: l.unitName || undefined,
           originalPrice: markup ? c.sale : l.unitPrice,
@@ -2063,7 +2045,7 @@ export default function PosScreen() {
                       <div className="relative group w-[200px] shrink-0 flex items-center justify-center gap-2">
                         <button
                           type="button"
-                          onClick={() => setLineQty(l, Math.max(lockBookingInvoice ? 0 : 1, l.quantity - 1))}
+                          onClick={() => setLineQty(l, Math.max(lockBookingInvoice ? 0 : Math.min(1, l.quantity), l.quantity - 1))}
                           className="w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center cursor-pointer"
                         >
                           <Minus size={15} />

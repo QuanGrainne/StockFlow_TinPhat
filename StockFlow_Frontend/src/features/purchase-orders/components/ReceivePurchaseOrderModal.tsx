@@ -13,7 +13,7 @@ import { message } from 'antd';
 import { ArrowDownToLine, Loader2, X } from 'lucide-react';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
-import { digitStringExceeds, MAX_AGGREGATE_AMOUNT_DIGITS, MAX_QUANTITY, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
+import { digitStringExceeds, hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, MAX_AGGREGATE_AMOUNT_DIGITS, MAX_QUANTITY, MAX_PAYMENT_AMOUNT, MAX_PAYMENT_AMOUNT_DIGITS, formatMoneyDisplay } from '@/lib/utils/money';
 import { purchaseOrderService } from '../services/purchaseOrderService';
 import type { PurchaseOrderDetail } from '../types';
 
@@ -95,8 +95,8 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
       if (!line || (!line.accepted && !line.defect)) continue;
       const id = 'receive-' + item.productId;
       const remaining = round2(item.orderedQty - item.receivedQty);
-      if (!Number.isInteger(line.accepted) || line.accepted <= 0) return warn(id, 'Số lượng đạt phải là số nguyên dương.');
-      if (!Number.isInteger(line.defect) || line.defect < 0) return warn(id + '-defect', 'Số lượng lỗi phải là số nguyên không âm.');
+      if (!hasValidQuantityScale(line.accepted) || line.accepted <= 0) return warn(id, `Số lượng đạt phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}.`);
+      if (!hasValidQuantityScale(line.defect) || line.defect < 0) return warn(id + '-defect', `Số lượng lỗi không được âm, ${QUANTITY_SCALE_MESSAGE}.`);
       if (line.accepted + line.defect > Math.min(remaining, MAX_QUANTITY)) {
         return warn(line.accepted > remaining ? id : id + '-defect',
           'SL giao gồm cả hàng lỗi không được vượt ' + Math.min(remaining, MAX_QUANTITY).toLocaleString('vi-VN') + '.');
@@ -181,7 +181,7 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                       <td className="py-2 px-3 text-right font-mono">{qty(item.orderedQty)}</td>
                       <td className="py-2 px-3 text-right font-mono">{qty(item.receivedQty)}</td>
                       <td className="py-2 px-3 text-right">
-                        <DecimalInput
+                        <DecimalInput decimals={QUANTITY_DECIMALS}
                           id={'receive-' + item.productId}
                           value={line.accepted}
                           onChange={(v) => setLine(item.productId, { accepted: v ?? 0 })}
@@ -190,7 +190,7 @@ export default function ReceivePurchaseOrderModal({ po, onClose, onReceived }: R
                         {issue?.id === 'receive-' + item.productId && <p role="alert" className="text-xs text-red-600">{issue.text}</p>}
                       </td>
                       <td className="py-2 px-3 text-right">
-                        <DecimalInput
+                        <DecimalInput decimals={QUANTITY_DECIMALS}
                           id={'receive-' + item.productId + '-defect'}
                           value={line.defect}
                           onChange={(v) => setLine(item.productId, { defect: v ?? 0 })}

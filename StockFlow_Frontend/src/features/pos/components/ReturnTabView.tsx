@@ -18,7 +18,8 @@ import { salesReturnService } from '@/features/sales-returns/services/salesRetur
 import { posService } from '../services/posService';
 import type { PosCustomer } from '../types';
 import type { PayMethod, PosLine, PosTab } from '../utils/posTabs';
-import { acceptDigits, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
+import { acceptDigits, formatMoneyDisplay, roundQuantity, QUANTITY_DECIMALS, MAX_QUANTITY } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 const fmt = (n: number) => formatMoneyDisplay(n || 0);
 const PAY_METHODS: { value: PayMethod; label: string }[] = [
@@ -73,7 +74,7 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
 
   const updateLine = (key: string, patch: Partial<PosLine>) =>
     onChange((t) => ({ lines: t.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)), paid: null }));
-  const setQty = (l: PosLine, q: number) => updateLine(l.key, { quantity: Math.max(0, Math.min(l.maxQty ?? MAX_QUANTITY, q)) });
+  const setQty = (l: PosLine, q: number) => updateLine(l.key, { quantity: roundQuantity(Math.max(0, Math.min(l.maxQty ?? MAX_QUANTITY, q))) });
 
   const active = tab.lines.filter((l) => l.quantity > 0);
   const totalQty = active.reduce((s, l) => s + l.quantity, 0);
@@ -228,15 +229,11 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                         >
                           <Minus size={15} />
                         </button>
-                        <input
-                          inputMode="numeric"
+                        {/* SL trả lẻ tối đa 2 chữ số thập phân (vd trả 0,5 kg) */}
+                        <DecimalInput
                           value={l.quantity}
-                          onChange={(e) => {
-                            if (!/^\d*$/.test(e.target.value)) return;
-                            const v = acceptDigits(e.target.value, l.quantity, MAX_QUANTITY_DIGITS);
-                            if (v !== null) setQty(l, v);
-                          }}
-                          onFocus={(e) => e.target.select()}
+                          decimals={QUANTITY_DECIMALS}
+                          onChange={(v) => setQty(l, v ?? 0)}
                           className={`w-12 text-center bg-transparent border-b outline-none py-0.5 ${
                             l.quantity === 0 ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
                           }`}

@@ -36,7 +36,7 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import type { SaveStocktakePayload } from '@/features/stocktakes/types';
-import { parseSheetQuantity, formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
+import { parseSheetQuantity, hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 interface Row {
@@ -318,9 +318,9 @@ export default function CreateStocktakeScreen() {
           actual: parseSheetQuantity(r['Thực tế'] ?? r['Thuc te'] ?? r['actual']),
         }))
         .filter((l) => l.code);
-      const badQuantity = lines.find(l => !Number.isSafeInteger(l.actual) || l.actual < 0 || l.actual > MAX_QUANTITY);
+      const badQuantity = lines.find(l => !Number.isFinite(l.actual) || l.actual < 0 || l.actual > MAX_QUANTITY);
       if (badQuantity) {
-        showToast(`${badQuantity.code}: số lượng phải là số nguyên không âm, tối đa 1.000.000.000.000.`, 'error');
+        showToast(`${badQuantity.code}: số lượng không được âm, ${QUANTITY_SCALE_MESSAGE}, tối đa 1.000.000.000.000.`, 'error');
         return;
       }
       if (lines.length === 0) {
@@ -369,7 +369,7 @@ export default function CreateStocktakeScreen() {
   const updateActual = (productId: number, qty: number | null) => {
     // Nhập theo đơn vị đang chọn → lưu theo đơn vị cơ bản (3 thùng × 100 = 300 bịch)
     setRows((prev) =>
-      prev.map((r) => (r.productId === productId ? { ...r, actualQty: qty === null ? null : qty * (r.rate ?? 1) } : r))
+      prev.map((r) => (r.productId === productId ? { ...r, actualQty: qty === null ? null : Number((qty * (r.rate ?? 1)).toFixed(6)) } : r))
     );
   };
 
@@ -423,6 +423,15 @@ export default function CreateStocktakeScreen() {
     if (overMaxQty.length > 0) {
       showToast(
         `SL thực tế của ${overMaxQty.slice(0, 5).map((r) => r.productCode).join(', ')}${overMaxQty.length > 5 ? '...' : ''} không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`,
+        'error'
+      );
+      return;
+    }
+    // SL thực tế (đã quy đổi về đơn vị cơ bản) lẻ tối đa 2 chữ số thập phân, cùng luật backend (StockQuantity)
+    const badScale = rows.filter((r) => r.actualQty !== null && !hasValidQuantityScale(r.actualQty));
+    if (badScale.length > 0) {
+      showToast(
+        `SL thực tế của ${badScale.slice(0, 5).map((r) => r.productCode).join(', ')}${badScale.length > 5 ? '...' : ''} (sau quy đổi) có ${QUANTITY_SCALE_MESSAGE}.`,
         'error'
       );
       return;
@@ -696,7 +705,7 @@ export default function CreateStocktakeScreen() {
                         <DecimalInput
                           value={r.actualQty === null ? null : inUnit(r, r.actualQty)}
                           onChange={(v) => updateActual(r.productId, v)}
-                          decimals={0}
+                          decimals={QUANTITY_DECIMALS}
                           placeholder="Nhập SL"
                           title={
                             r.actualQty !== null && r.actualQty > MAX_QUANTITY

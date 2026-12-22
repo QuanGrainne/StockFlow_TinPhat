@@ -143,7 +143,8 @@ function suggestedInputs(groups: MaterialGroup[], needs: Record<number, number>)
   return Object.fromEntries(
     groups.map((g) => {
       const need = g.requirements.reduce((s, r) => addQty(s, needs[r.requirementId] ?? 0), 0);
-      const suggest = Math.max(0, Math.min(Math.ceil(need), Math.floor(g.availableQty ?? 0)));
+      // NVL xuất lẻ được (tối đa 2 chữ số thập phân): gợi ý đúng nhu cầu (VD 0,2), không làm tròn lên số nguyên
+      const suggest = Math.max(0, Math.min(Math.ceil(need * 100 - 1e-9) / 100, floor2(g.availableQty ?? 0)));
       return [g.materialId, suggest > 0 ? String(round2(suggest)) : ''];
     })
   );
@@ -285,7 +286,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         const activeReqs = detail ? g.requirements.filter((r) => selectedProducts[finishedIdOf(r, detail)] ?? true) : [];
         const noProduct = activeReqs.length === 0;
         // BR-33: tổng SL thực xuất của NVL ≤ tồn hiện có
-        const invalid = (raw !== '' && !validQtyText(raw)) || parsedQty < 0 || parsedQty > available || (noProduct && parsedQty > 0);
+        const invalid = (raw !== '' && !validQtyText(raw, 'material')) || parsedQty < 0 || parsedQty > available || (noProduct && parsedQty > 0);
         const allocation = invalid ? {} : allocateToRequirements(qty, activeReqs, needs);
         // BR-34: luỹ kế của một dòng định mức vượt nhu cầu
         const exceeds = !invalid && activeReqs.some((r) => r.issuedQty + (allocation[r.requirementId] ?? 0) > r.requiredQty + 1e-9);
@@ -318,7 +319,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
   const badBatch = orderItems.find((item) => invalidBatch(item.productId));
   const anyInvalid = rows.some((r) => r.invalid);
   const anyExceeds = rows.some((r) => r.exceeds && r.qty > 0);
-  const totalQty = rows.reduce((s, r) => s + (r.invalid ? 0 : r.qty), 0);
+  const totalQty = rows.reduce((s, r) => addQty(s, r.invalid ? 0 : r.qty), 0);
   const reasonMissing = anyExceeds && !reason.trim();
 
   /** confirmed = đã bấm Đồng ý ở hộp xác nhận */
@@ -329,7 +330,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
       return;
     }
     if (anyInvalid) {
-      message.error('SL thực xuất từ 0 đến 1.000.000.000.000, chỉ nhận số nguyên và không vượt tồn kho.');
+      message.error('SL thực xuất từ 0 đến 1.000.000.000.000, tối đa 2 chữ số thập phân và không vượt tồn kho.');
       return;
     }
     if (totalQty <= 0) {
@@ -566,12 +567,13 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
                   <td className={`py-2 px-3 text-right ${available <= 0 ? 'text-[#fb2c36]' : ''}`}>{fmtQty(g.availableQty)}</td>
                   <td className="py-1.5 px-3">
                     <input
-                      inputMode="numeric"
+                      inputMode="decimal"
                       disabled={noProduct}
                       value={inputs[g.materialId] ?? ''}
                       onChange={(e) =>
                         guardQtyInput(e.currentTarget, inputs[g.materialId] ?? '', (v) =>
-                          setInputs((prev) => ({ ...prev, [g.materialId]: v }))
+                          setInputs((prev) => ({ ...prev, [g.materialId]: v })),
+                          'material'
                         )
                       }
                       placeholder="0"
@@ -592,7 +594,7 @@ export function MaterialIssueModal({ productionOrderId, supplementary = false, o
         <p className="mt-2 text-xs text-[#fb2c36]">SL sản xuất đợt này của {badBatch.productCode} phải lớn hơn 0 và là số nguyên.</p>
       )}
       {anyInvalid && (
-        <p className="mt-2 text-xs text-[#fb2c36]">SL thực xuất từ 0 đến 1.000.000.000.000, chỉ nhận số nguyên và không vượt tồn kho.</p>
+        <p className="mt-2 text-xs text-[#fb2c36]">SL thực xuất từ 0 đến 1.000.000.000.000, tối đa 2 chữ số thập phân và không vượt tồn kho.</p>
       )}
 
       <div className="mt-3">

@@ -133,15 +133,20 @@ export const Header: React.FC<HeaderProps> = ({
       const userPrimaryRole = userRolesList.length > 0 ? userRolesList[0] : (u.role || '');
       const rawRoleStr = currentRole || userPrimaryRole || 'SALES';
 
-      const mappedRole: UserRole = /^(ROLE_)?ADMIN$/i.test(rawRoleStr)
-        ? 'ADMIN'
-        : rawRoleStr.toUpperCase().includes('MGR') || rawRoleStr.toUpperCase().includes('MANAGER')
-        ? 'MANAGER'
-        : rawRoleStr.toUpperCase().includes('WAREHOUSE') || rawRoleStr.toUpperCase().includes('KHO')
-        ? 'WAREHOUSE'
-        : rawRoleStr.toUpperCase().includes('PROD') || rawRoleStr.toUpperCase().includes('SANXUAT')
-        ? 'PRODUCTION'
-        : 'SALES';
+      // Tên vai trò trong DB (Admin, Manager, WarehouseStaff...) → mã vai trò dùng ở giao diện (ADMIN, MANAGER, WAREHOUSE...)
+      const toUiRole = (roleStr: string): UserRole => {
+        const upper = roleStr.toUpperCase();
+        if (/^(ROLE_)?ADMIN$/i.test(roleStr)) return 'ADMIN';
+        if (upper.includes('MGR') || upper.includes('MANAGER')) return 'MANAGER';
+        if (upper.includes('WAREHOUSE') || upper.includes('KHO')) return 'WAREHOUSE';
+        if (upper.includes('PROD') || upper.includes('SANXUAT')) return 'PRODUCTION';
+        return 'SALES';
+      };
+      const mappedRole = toUiRole(rawRoleStr);
+      // Đang xem dưới vai trò khác vai trò thật của tài khoản (bộ đổi vai trò demo)?
+      // So cùng dạng mã giao diện: trước đây so 'WAREHOUSE' với 'WarehouseStaff' nên luôn khác → bỏ qua chức danh
+      // backend trả về ("Nhân viên kho", hoặc chức danh riêng của nhân viên) và hiện nhãn viết cứng.
+      const viewingOtherRole = !!currentRole && !!userPrimaryRole && currentRole !== toUiRole(userPrimaryRole);
 
       const words = name.trim().split(/\s+/);
       const initials = words.length > 1
@@ -150,9 +155,9 @@ export const Header: React.FC<HeaderProps> = ({
 
       const roleTitleMap: Record<UserRole, { title: string; color: string }> = {
         ADMIN: { title: 'Quản trị viên', color: 'from-blue-600 to-indigo-700' },
-        MANAGER: { title: 'Quản lý vận hành', color: 'from-purple-600 to-indigo-500' },
+        MANAGER: { title: 'Quản lý', color: 'from-purple-600 to-indigo-500' },
         SALES: { title: 'Nhân viên bán hàng', color: 'from-amber-600 to-amber-500' },
-        WAREHOUSE: { title: 'Thủ kho', color: 'from-emerald-600 to-teal-500' },
+        WAREHOUSE: { title: 'Nhân viên kho', color: 'from-emerald-600 to-teal-500' },
         PRODUCTION: { title: 'Nhân viên sản xuất', color: 'from-rose-600 to-pink-500' },
       };
 
@@ -161,7 +166,8 @@ export const Header: React.FC<HeaderProps> = ({
       setCurrentUser({
         name,
         code,
-        title: (currentRole && currentRole !== userPrimaryRole) ? title : (u.title || title),
+        // Chức danh lấy từ backend (chức danh riêng của nhân viên, không có thì tên vai trò); nhãn trên chỉ để dự phòng
+        title: viewingOtherRole ? title : (u.title || title),
         role: mappedRole,
         initials,
         avatarColor: color,

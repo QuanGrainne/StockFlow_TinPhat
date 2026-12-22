@@ -36,7 +36,9 @@ public class CreateMaterialIssueCommandValidator : AbstractValidator<CreateMater
                 .GreaterThanOrEqualTo(0).WithMessage(ProductionMessages.InvalidIssueQuantity)
                 .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
                 .WithMessage("Số lượng thực xuất có tối đa 2 chữ số thập phân.")
-                .MustBeValidQuantity();
+                // NVL theo Kg, mét... xuất lẻ được (VD 0,2 Kg theo định mức) → không ép số nguyên, chỉ chặn trần 10^12
+                .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
+                .WithMessage($"Số lượng không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");
         });
     }
 }
@@ -125,9 +127,9 @@ public class CreateMaterialIssueCommandHandler : IRequestHandler<CreateMaterialI
             .Select(g => new { MaterialId = g.Key, Quantity = g.Sum(l => l.Quantity) });
         foreach (var m in issuedByMaterial)
         {
-            // Một mã NVL có thể chia lẻ giữa các định mức, nhưng tổng thực xuất phải nguyên.
-            if (m.Quantity != decimal.Truncate(m.Quantity))
-                return Result.Failure<MaterialIssueDto>("Tổng số lượng thực xuất của mỗi nguyên vật liệu phải là số nguyên.");
+            // Tổng thực xuất của một NVL (có thể chia cho nhiều định mức) được lẻ, tối đa 2 chữ số thập phân (numeric(18,2))
+            if (!ProductionHelper.HasMaxScale(m.Quantity, ProductionPolicy.QuantityScale))
+                return Result.Failure<MaterialIssueDto>("Tổng số lượng thực xuất của mỗi nguyên vật liệu có tối đa 2 chữ số thập phân.");
             if (m.Quantity > Math.Max(0, available.GetValueOrDefault(m.MaterialId)))
                 return Result.Failure<MaterialIssueDto>(
                     $"{ProductionMessages.InvalidIssueQuantity} ({materials[m.MaterialId].ProductCode}: tồn {available.GetValueOrDefault(m.MaterialId):0.##})");

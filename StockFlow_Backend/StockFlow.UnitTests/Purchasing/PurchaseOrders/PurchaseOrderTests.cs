@@ -121,10 +121,10 @@ public class CreatePurchaseOrderTests
     }
 
     // Số lượng đặt nay bắt buộc là số nguyên (PurchaseOrderHelper), 0,01 bị từ chối thay vì làm tròn tiền.
-    [Fact(DisplayName = "CreatePurchaseOrder/UTCID07 – SL 0,01: báo lỗi số lượng phải là số nguyên")]
+    [Fact(DisplayName = "CreatePurchaseOrder/UTCID07 – SL 0,001: báo lỗi số lượng tối đa 2 chữ số thập phân")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID07")][Trait("Type", "B")]
     public Task UTCID07_FractionalQty_ReturnsError() =>
-        AssertFails(PoSetup.Req(items: PoSetup.Line(qty: 0.01m)), "Số lượng đặt phải là số nguyên.");
+        AssertFails(PoSetup.Req(items: PoSetup.Line(qty: 0.001m)), "Số lượng đặt có tối đa 2 chữ số thập phân.");
 
     [Fact(DisplayName = "CreatePurchaseOrder/UTCID08 – đơn giá 0: tổng 0, phiếu vẫn lưu")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID08")][Trait("Type", "B")]

@@ -44,7 +44,7 @@ import { ProductThumb } from '@/components/ProductThumb';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
-import { parseSheetQuantity, formatMoneyDisplay, MAX_QUANTITY, MAX_UNIT_PRICE } from '@/lib/utils/money';
+import { parseSheetQuantity, hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, formatMoneyDisplay, MAX_QUANTITY, MAX_UNIT_PRICE } from '@/lib/utils/money';
 
 // Bố cục cột bảng hàng hóa (cùng kiểu màn Nhập hàng): Xóa | STT | Ảnh | Mã | Tên | ĐVT | Tồn kho | Tồn kho nhận | SL | Giá | Thành tiền
 
@@ -86,7 +86,8 @@ function changeTransferRowUnit(row: CreateItemRow, unit: SaleUnitOption): Create
 }
 
 /** SL theo đơn vị cơ bản (so với tồn, gửi lên server) */
-const baseQtyOf = (row: CreateItemRow) => row.transferQuantity * (row.rate ?? 1);
+// Làm tròn 6 số lẻ để bỏ sai số dấu phẩy động (0,1 × 3 = 0,30000000000000004) trước khi kiểm/gửi
+const baseQtyOf = (row: CreateItemRow) => Number((row.transferQuantity * (row.rate ?? 1)).toFixed(6));
 /** Tồn (đơn vị cơ bản) hiển thị theo đơn vị đang chọn */
 const stockInUnit = (row: CreateItemRow, stock: number) =>
   (stock / (row.rate ?? 1)).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
@@ -536,9 +537,9 @@ export default function CreateTransferScreen() {
           price: num(r['Giá chuyển'] ?? r['Đơn giá'] ?? r['Gia chuyen'] ?? r['Gia_Chuyen'] ?? r['price']),
         }))
         .filter((l) => l.code);
-      const badQuantity = lines.find(l => !Number.isSafeInteger(l.qty) || l.qty <= 0 || l.qty > MAX_QUANTITY);
+      const badQuantity = lines.find(l => !Number.isFinite(l.qty) || l.qty <= 0 || l.qty > MAX_QUANTITY);
       if (badQuantity) {
-        showToast(`${badQuantity.code}: số lượng phải là số nguyên dương, tối đa 1.000.000.000.000.`, 'error');
+        showToast(`${badQuantity.code}: số lượng phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}, tối đa 1.000.000.000.000.`, 'error');
         return;
       }
       if (lines.length === 0) {
@@ -652,8 +653,8 @@ export default function CreateTransferScreen() {
       showToast('Hàng hóa bị trùng. Vui lòng gộp số lượng theo đơn vị cơ bản.', 'warning');
       return false;
     }
-    if (items.some(it => !Number.isSafeInteger(baseQtyOf(it)) || baseQtyOf(it) <= 0 || baseQtyOf(it) > MAX_QUANTITY)) {
-      showToast('Số lượng sau quy đổi phải là số nguyên dương, tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.', 'warning');
+    if (items.some(it => !hasValidQuantityScale(baseQtyOf(it)) || baseQtyOf(it) <= 0 || baseQtyOf(it) > MAX_QUANTITY)) {
+      showToast(`Số lượng sau quy đổi phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}, tối đa ` + MAX_QUANTITY.toLocaleString('vi-VN') + '.', 'warning');
       return false;
     }
     if (items.some(it => !Number.isFinite(it.transferPrice) || it.transferPrice < 0 ||
@@ -1213,7 +1214,7 @@ export default function CreateTransferScreen() {
 
                       {/* SL chuyển */}
                       <div className="px-1">
-                        <DecimalInput positive
+                        <DecimalInput positive decimals={QUANTITY_DECIMALS}
                           value={row.transferQuantity}
                           onChange={(v) => handleUpdateQuantity(row.productId, v ?? 0)}
                           className="h-8 px-2 text-right border rounded-lg w-full"

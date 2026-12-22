@@ -134,14 +134,15 @@ public class SaveFeatureMatrixTests
         Assert.Empty(RoleSetup.FeatureCodes(db, AuthData.ProductionRole));
     }
 
-    [Fact(DisplayName = "SaveFeatureMatrix/UTCID03 – ROLE_ADMIN []: vẫn giữ mọi chức năng (DEF-E2E-05)")]
+    [Fact(DisplayName = "SaveFeatureMatrix/UTCID03 – ROLE_ADMIN []: vẫn giữ Danh mục vai trò + Phân quyền chức năng")]
     [Trait("Function", Function)][Trait("UTCID", "SaveFeatureMatrix/UTCID03")][Trait("Type", "B")]
     public async Task UTCID03_AdminEmpty_KeepsLockedFeatures()
     {
         var db = AuthData.Db();
         var r = await Save(db, new() { ["ROLE_ADMIN"] = new() });
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(FeatureConstants.Features.Select(f => f.Code).OrderBy(c => c, StringComparer.Ordinal), RoleSetup.FeatureCodes(db, AuthData.AdminRole));
+        var locked = FeatureConstants.Features.Where(f => FeatureConstants.AdminLockedFeatureIds.Contains(f.Id)).Select(f => f.Code);
+        Assert.Equal(locked.OrderBy(c => c, StringComparer.Ordinal), RoleSetup.FeatureCodes(db, AuthData.AdminRole));
     }
 
     [Fact(DisplayName = "SaveFeatureMatrix/UTCID04 – ma trận rỗng {}")]

@@ -113,8 +113,8 @@ public static class PurchaseReturnLogic
             return Result.Failure<Prepared>("Hàng lỗi chưa tính tiền nên không được giảm giá hoặc nhận tiền hoàn.");
         if (req.Items == null || req.Items.Count == 0)
             return Result.Failure<Prepared>("Phiếu trả hàng nhập phải có ít nhất 1 mặt hàng.");
-        if (req.Items.Any(i => PurchaseValidation.IsFractional(i.Quantity)))
-            return Result.Failure<Prepared>("Số lượng trả phải là số nguyên.");
+        if (req.Items.Any(i => !StockQuantity.HasValidScale(i.Quantity)))
+            return Result.Failure<Prepared>($"Số lượng trả có {StockQuantity.ScaleMessage}.");
         if (req.Items.Any(i => i.Quantity <= 0))
             return Result.Failure<Prepared>("Số lượng trả của mỗi mặt hàng phải lớn hơn 0.");
         if (req.Items.Any(i => i.Quantity > MoneyValidationConstants.MaxQuantity))

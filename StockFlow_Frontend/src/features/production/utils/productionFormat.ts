@@ -47,9 +47,10 @@ export function parseQty(value: string): number {
 
 /**
  * Chặn ký tự ngay lúc gõ / dán ở ô số lượng, định mức, tỷ lệ của các màn sản xuất (chỉ nhận số, tối đa 10^12).
- * Chỉ định mức và tỷ lệ được nhập phần thập phân.
+ * 'quantity' (SL thành phẩm) chỉ số nguyên; định mức 4 chữ số thập phân; tỷ lệ, 'computed' và
+ * 'material' (SL nguyên vật liệu xuất kho, VD 0,2 Kg) tối đa 2 chữ số thập phân.
  */
-type QtyKind = 'quantity' | 'norm' | 'rate' | 'computed';
+type QtyKind = 'quantity' | 'norm' | 'rate' | 'computed' | 'material';
 
 export function validQtyText(value: string, kind: QtyKind = 'quantity'): boolean {
   if (kind === 'quantity') return /^\d+$/.test(value) && !decimalTextExceeds(value);

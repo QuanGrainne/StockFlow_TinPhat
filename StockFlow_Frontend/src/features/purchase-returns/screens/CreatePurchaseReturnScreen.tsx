@@ -42,7 +42,7 @@ import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
 import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
-import { MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
+import { hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
 
 interface ReturnRow {
   /** Khóa dòng: gr-<grItemId> (theo phiếu nhập) hoặc p-<productId> (trả tự do) */
@@ -451,9 +451,9 @@ export default function CreatePurchaseReturnScreen() {
       showToast('Vui lòng chọn kho làm việc', 'warning');
       return false;
     }
-    const fractional = activeRows.find(r => !Number.isInteger(r.quantity));
+    const fractional = activeRows.find(r => !hasValidQuantityScale(r.quantity));
     if (fractional) {
-      warnQuantity(fractional, 'Số lượng trả phải là số nguyên dương.');
+      warnQuantity(fractional, `Số lượng trả có ${QUANTITY_SCALE_MESSAGE}.`);
       return false;
     }
     const over = activeRows.find(r => r.maxQty !== undefined && r.quantity > r.maxQty);
@@ -774,7 +774,7 @@ export default function CreatePurchaseReturnScreen() {
                     </div>
                     <div className="pl-2 pt-1.5 text-[#0070f4]">{row.unitName}</div>
                     <div className="px-1">
-                      <DecimalInput
+                      <DecimalInput decimals={QUANTITY_DECIMALS}
                         id={'return-' + row.key}
                         value={row.quantity}
                         onChange={(v) => setQuantity(row, v ?? 0)}

@@ -98,7 +98,8 @@ public class UserPermissionService : IUserPermissionService
             if (isAdmin)
             {
                 // Admin luôn có toàn quyền phân hệ, kể cả khi ma trận quyền của vai trò Admin bị sửa nhầm.
-                // Chức năng navbar cũng vậy: Admin luôn có mọi chức năng, không tự khóa mình (DEF-E2E-05).
+                // Chức năng navbar: Admin luôn có Danh mục vai trò + Phân quyền chức năng (không tự khóa mình),
+                // các chức năng khác theo đúng ma trận đã tick.
                 codes.UnionWith(PermissionConstants.GetDefaultPermissionCodes("ROLE_ADMIN"));
                 features.UnionWith(FeatureConstants.AdminLockedFeatureIds.Select(FeatureConstants.ToCode));
             }

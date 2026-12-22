@@ -163,10 +163,10 @@ public class CreatePurchaseTests
     }
 
     // Số lượng đạt nay bắt buộc là số nguyên (PurchaseItemMapper), SL 0,01 bị từ chối thay vì ghi tồn lẻ.
-    [Fact(DisplayName = "CreatePurchase/UTCID09 – SL 0,01: báo lỗi số lượng phải là số nguyên")]
+    [Fact(DisplayName = "CreatePurchase/UTCID09 – SL 0,001: báo lỗi số lượng tối đa 2 chữ số thập phân")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID09")][Trait("Type", "B")]
     public Task UTCID09_FractionalQty_ReturnsError() =>
-        AssertRejected(Req(items: Line(qty: 0.01m)), "Số lượng đạt của sản phẩm #1 phải là số nguyên.");
+        AssertRejected(Req(items: Line(qty: 0.001m)), "Số lượng đạt của sản phẩm #1 có tối đa 2 chữ số thập phân.");
 
     [Fact(DisplayName = "CreatePurchase/UTCID10 – đơn giá 0: tồn 10, giá vốn 0, công nợ +0")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID10")][Trait("Type", "B")]
@@ -309,10 +309,10 @@ public class CreatePurchaseTests
     }
 
     // Luật số lượng nguyên áp cho cả phiếu tạm: SL 0,01 bị từ chối ngay, không lưu được bản nháp.
-    [Fact(DisplayName = "CreatePurchase/UTCID26 – phiếu tạm SL 0,01: báo lỗi số lượng phải là số nguyên")]
+    [Fact(DisplayName = "CreatePurchase/UTCID26 – phiếu tạm SL 0,001: báo lỗi số lượng tối đa 2 chữ số thập phân")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID26")][Trait("Type", "B")]
     public Task UTCID26_DraftFractionalQty_ReturnsError() =>
-        AssertRejected(Req(status: "DRAFT", items: Line(qty: 0.01m)), "Số lượng đạt của sản phẩm #1 phải là số nguyên.");
+        AssertRejected(Req(status: "DRAFT", items: Line(qty: 0.001m)), "Số lượng đạt của sản phẩm #1 có tối đa 2 chữ số thập phân.");
 
     [Fact(DisplayName = "CreatePurchase/UTCID27 – phiếu tạm đơn giá 0: lưu, không đổi tồn")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID27")][Trait("Type", "B")]

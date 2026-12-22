@@ -25,7 +25,7 @@ import type { ProductForTransfer } from '@/features/transfers/types';
 import { disposalService } from '@/features/disposals/services/disposalService';
 import type { SaveDisposalPayload } from '@/features/disposals/types';
 import { formatCost } from '@/lib/utils/cost';
-import { formatMoneyDisplay, MAX_QUANTITY } from '@/lib/utils/money';
+import { formatMoneyDisplay, QUANTITY_DECIMALS, MAX_QUANTITY } from '@/lib/utils/money';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 /** Trạng thái gửi khi lưu phiếu: Lưu tạm hoặc Hoàn thành */
@@ -532,7 +532,7 @@ export default function CreateDisposalScreen() {
                       <span className="text-[#0070f4]">{r.unit}</span>
                       <span className="text-right">{qtyFmt(r.stock)}</span>
                       <span className="text-right">
-                        <DecimalInput positive
+                        <DecimalInput positive decimals={QUANTITY_DECIMALS}
                           value={r.quantity}
                           onChange={(v) => updateQuantity(r.productId, v)}
                           placeholder="Nhập SL"

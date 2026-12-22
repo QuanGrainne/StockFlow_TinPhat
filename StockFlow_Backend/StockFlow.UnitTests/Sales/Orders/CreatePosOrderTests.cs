@@ -1,3 +1,4 @@
+using StockFlow.Application.Common.Inventory;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Validation;
@@ -31,7 +32,7 @@ public class CreatePosOrderTests
         if (settings != null) SalesData.SeedOrderSettings(db, settings);
         TestData.SetStock(db, TestData.K001, TestData.PTest, stock, 10_000m);
         var user = CurrentUser.WithWarehouses(TestData.UserId, userWarehouses ?? new[] { TestData.K001 });
-        return (db, new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object));
+        return (db, new CreatePosOrderCommandHandler(db, new TransactionCodeGenerator(db), user.Object, new InventoryLedger(db)));
     }
 
     private static CreatePosOrderRequest Sale(int partnerId, decimal quantity, string paymentMethod, decimal paid) => new()
@@ -353,5 +354,34 @@ public class CreatePosOrderTests
         Assert.True(result.IsSuccess, result.Error);
         Assert.Equal("COMPLETED", result.Value!.Status);
         Assert.Equal(5, TestData.StockOf(db, TestData.K001));
+    }
+
+    [Fact(DisplayName = "CreatePosOrder/UTCID12 – tồn theo lô (lô 30 + dòng không lô 5), tắt bán âm, bán 10: được bán, thẻ kho tồn cuối = tổng kho 25")]
+    [Trait("Function", Function)]
+    [Trait("UTCID", "CreatePosOrder/UTCID12")]
+    [Trait("Type", "N")]
+    [Trait("Source", "Lỗi thẻ kho SP004637 22/12: tồn cuối dòng Bán hàng chỉ là số dư dòng không lô")]
+    public async Task UTCID12_StockSplitByLot_UsesWarehouseTotal()
+    {
+        // Arrange: dòng không lô 5 (SetStock) + dòng lô 30 → tổng tồn K001 = 35
+        var (db, handler) = Arrange(stock: 5, settings: st => st.AllowNegativeStockSale = false);
+        db.TrxInventoryBalances.Add(new TrxInventoryBalance
+        {
+            WarehouseId = TestData.K001, ProductId = TestData.PTest, LotId = 1, Quantity = 30, UnitCost = 10_000m, LastUpdated = VietnamTime.Now,
+        });
+        await db.SaveChangesAsync();
+
+        // Act
+        var result = await handler.Handle(new CreatePosOrderCommand(Sale(0, 10, "CASH", 1_000_000)), CancellationToken.None);
+
+        // Assert: trước đây báo "không đủ tồn" (chỉ so với dòng không lô = 5) và tồn cuối thẻ kho = −5
+        Assert.True(result.IsSuccess, result.Error);
+        Assert.Equal(25, TestData.StockOf(db, TestData.K001));
+        var card = Assert.Single(db.TrxInventoryTransactions.AsNoTracking().ToList());
+        Assert.Equal("ISSUE_SALE", card.TransactionType);
+        Assert.Equal(-10, card.Quantity);
+        Assert.Equal(25, card.BalanceAfter);
+        Assert.Equal(10_000m, card.UnitCost);
+        Assert.Equal(SalesData.PTestPrice, card.TransactionPrice);
     }
 }

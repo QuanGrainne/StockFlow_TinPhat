@@ -43,7 +43,7 @@ import { purchaseService } from '@/features/purchases/services/purchaseService';
 import { purchaseOrderService } from '@/features/purchase-orders/services/purchaseOrderService';
 import type { PurchaseOrderItem } from '@/features/purchase-orders/types';
 import { PO_STATUS } from '@/features/purchase-orders/utils/purchaseOrderUtils';
-import { parseSheetQuantity, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, exceedsMaxAggregateAmount, formatMoneyDisplay, formatMoneyFull } from '@/lib/utils/money';
+import { parseSheetQuantity, hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, exceedsMaxAggregateAmount, formatMoneyDisplay, formatMoneyFull } from '@/lib/utils/money';
 import { QuickAddSupplierModal } from '@/features/purchases/components/QuickAddSupplierModal';
 import { SupplierPickerDropdown } from '@/features/purchases/components/SupplierPickerDropdown';
 import { AddFromCategoryPopover } from '@/features/purchases/components/AddFromCategoryPopover';
@@ -741,7 +741,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
         const [idText, qtyText] = part.split(':');
         const id = Number(idText.trim());
         const q = Number(qtyText);
-        if (Number.isInteger(id) && id > 0 && qtyText && q > 0) qtyById.set(id, Math.ceil(q));
+        if (Number.isInteger(id) && id > 0 && qtyText && q > 0) qtyById.set(id, Math.ceil(q * 100 - 1e-9) / 100);
         return id;
       })
       .filter((n) => Number.isInteger(n) && n > 0);
@@ -1103,12 +1103,12 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
       return ((isOrder || isEditingPo) && qty <= 0) ||
         [qty, row.defectQuantity ?? 0].some(n => {
           const converted = toBaseQty(row, n);
-          return !Number.isInteger(n) || !Number.isInteger(converted);
+          return !hasValidQuantityScale(n) || !hasValidQuantityScale(converted);
         });
     });
     if (badQty) {
-      focusLine(badQty.productId, 'Số lượng phải là số nguyên dương. Kiểm tra cả đơn vị quy đổi.');
-      showToast(`Kiểm tra số lượng ${badQty.productCode}. SL đặt phải là số nguyên dương, số lượng sau quy đổi phải là số nguyên.`, 'warning');
+      focusLine(badQty.productId, `Số lượng phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}. Kiểm tra cả đơn vị quy đổi.`);
+      showToast(`Kiểm tra số lượng ${badQty.productCode}. SL đặt phải lớn hơn 0; số lượng (cả sau quy đổi) có ${QUANTITY_SCALE_MESSAGE}.`, 'warning');
       return false;
     }
     const bad = items.find(row => invalidDiscount(row.unitPrice, row.discountValue, row.discountType));
@@ -1174,9 +1174,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
           discount: num(r['Giảm giá(%)'] ?? r['Giảm giá (%)'] ?? r['discount']),
         }))
         .filter((l) => l.code);
-      const badQuantity = lines.find(l => !Number.isSafeInteger(l.qty) || l.qty <= 0 || l.qty > MAX_QUANTITY);
+      const badQuantity = lines.find(l => !Number.isFinite(l.qty) || l.qty <= 0 || l.qty > MAX_QUANTITY);
       if (badQuantity) {
-        showToast(`${badQuantity.code}: số lượng phải là số nguyên dương, tối đa 1.000.000.000.000.`, 'error');
+        showToast(`${badQuantity.code}: số lượng phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}, tối đa 1.000.000.000.000.`, 'error');
         return;
       }
       if (lines.length === 0) {
@@ -1412,7 +1412,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
     }
     const zero = items.find((it) => deliveredOf(it) <= 0);
     if (!zero) return false;
-    focusLine(zero.productId, 'Số lượng giao phải là số nguyên dương.');
+    focusLine(zero.productId, 'Số lượng giao phải lớn hơn 0.');
     showToast(`SL giao của ${zero.productCode} phải lớn hơn 0 (hàng hỏng hết thì nhập SL lỗi bằng SL giao)`, 'warning');
     return true;
   };
@@ -2110,7 +2110,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                           (isEditingPo ? (
                             // Đang sửa phiếu đặt: sửa SL đặt (chưa có phiếu nhập nào nên SL đặt = còn phải nhập)
                             <div className="px-1">
-                              <DecimalInput positive
+                              <DecimalInput positive decimals={QUANTITY_DECIMALS}
                                 value={row.remainingQty ?? 0}
                                 onChange={(v) => handleUpdateOrderedInPo(row.productId, v ?? 0)}
                                 title="SL đặt trên phiếu đặt"
@@ -2129,13 +2129,13 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                         {/* SL đặt (phiếu đặt) / SL giao = SL nhập kho + SL lỗi (phiếu nhập) */}
                         <div className="px-1">
                           {isOrder ? (
-                            <DecimalInput positive
+                            <DecimalInput positive decimals={QUANTITY_DECIMALS}
                               value={row.quantity}
                               onChange={(v) => handleUpdateQuantity(row.productId, v ?? 0)}
                               className="h-8 px-2.5 text-right rounded-lg border border-slate-300 focus:border-[#0070f4] focus:outline-none text-[13px] bg-white w-full"
                             />
                           ) : (
-                            <DecimalInput positive={!isFromPo}
+                            <DecimalInput positive={!isFromPo} decimals={QUANTITY_DECIMALS}
                               value={deliveredOf(row)}
                               onChange={(v) => handleUpdateDelivered(row.productId, v ?? 0)}
                               title="Số lượng nhà cung cấp giao tới, gồm cả hàng lỗi"
@@ -2151,7 +2151,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                         {!isOrder && (
                           <>
                             <div className="px-1">
-                              <DecimalInput
+                              <DecimalInput decimals={QUANTITY_DECIMALS}
                                 value={row.defectQuantity ?? 0}
                                 onChange={(v) => handleUpdateDefect(row.productId, v ?? 0)}
                                 title="Hàng lỗi trả lại NCC: không vào tồn kho, không tính tiền. Không lớn hơn SL giao"
