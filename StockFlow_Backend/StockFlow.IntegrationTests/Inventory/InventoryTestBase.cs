@@ -48,11 +48,26 @@ public abstract class InventoryTestBase : SalesTestBase
         return id;
     }
 
-    protected static ReceiveTransferRequest Receive(string? notes, params (int ProductId, decimal Received)[] lines) => new()
+    /// <summary>
+    /// Phiếu nhận hàng chuyển phải gửi đủ từng dòng kèm TransferItemId (ReceiveTransferCommand yêu cầu,
+    /// đúng như màn hình nhận hàng gửi lên), nên lấy mã dòng thật của phiếu thay vì chỉ gửi ProductId.
+    /// </summary>
+    protected async Task<ReceiveTransferRequest> ReceiveAsync(int transferId, string? notes, params (int ProductId, decimal Received)[] lines)
     {
-        Notes = notes,
-        Items = lines.Select(l => new ReceiveTransferItemRequest { ProductId = l.ProductId, ReceivedQuantity = l.Received }).ToList(),
-    };
+        var itemIds = await QueryAsync(db => db.DtlStockTransferItems
+            .Where(i => i.StockTransferId == transferId)
+            .ToDictionaryAsync(i => i.ProductId, i => i.TransferItemId));
+        return new ReceiveTransferRequest
+        {
+            Notes = notes,
+            Items = lines.Select(l => new ReceiveTransferItemRequest
+            {
+                TransferItemId = itemIds.TryGetValue(l.ProductId, out var itemId) ? itemId : null,
+                ProductId = l.ProductId,
+                ReceivedQuantity = l.Received,
+            }).ToList(),
+        };
+    }
 
     protected Task<TrxStockTransfer> TransferAsync(int id) => QueryAsync(db =>
         db.TrxStockTransfers.Include(t => t.DtlStockTransferItems).SingleAsync(t => t.StockTransferId == id));

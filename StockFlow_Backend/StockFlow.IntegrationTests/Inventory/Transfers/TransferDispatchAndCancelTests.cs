@@ -133,7 +133,7 @@ public sealed class TransferDispatchAndCancelTests : InventoryTestBase
     {
         var a = await ArrangeStockAsync();
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
-        var rec = await PostAsync(a, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m))); // 1. Receive 30
+        var rec = await PostAsync(a, $"/api/transfers/{id}/receive", await ReceiveAsync(id, null, (Ids.PTest, 30m))); // 1. Receive 30
         Assert.True(rec.IsSuccess, rec.Body);
 
         var res = await PostAsync(a, $"/api/transfers/{id}/cancel", new { reason = "Hủy" });
@@ -155,7 +155,7 @@ public sealed class TransferDispatchAndCancelTests : InventoryTestBase
     {
         var a = await ArrangeStockAsync();
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
-        var rec = await PostAsync(a, $"/api/transfers/{id}/receive", Receive("Thiếu 5", (Ids.PTest, 25m)));
+        var rec = await PostAsync(a, $"/api/transfers/{id}/receive", await ReceiveAsync(id, "Thiếu 5", (Ids.PTest, 25m)));
         Assert.True(rec.IsSuccess, rec.Body);
 
         var res = await PostAsync(a, $"/api/transfers/{id}/cancel", new { reason = "Hủy" });
@@ -205,7 +205,7 @@ public sealed class TransferDispatchAndCancelTests : InventoryTestBase
     {
         var a = await ArrangeStockAsync();
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
-        var rec = await PostAsync(a, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m)));
+        var rec = await PostAsync(a, $"/api/transfers/{id}/receive", await ReceiveAsync(id, null, (Ids.PTest, 30m)));
         Assert.True(rec.IsSuccess, rec.Body);
         var c = await ClientAsync(TestDataSeeder.OpsK001);
 
