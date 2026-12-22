@@ -26,7 +26,7 @@ public sealed class TransferReceiptQuantityTests : InventoryTestBase
     }
 
     private async Task<ApiResult> ReceiveAsync(HttpClient a, int id, string? notes, params (int, decimal)[] lines) =>
-        await PostAsync(a, $"/api/transfers/{id}/receive", Receive(notes, lines));
+        await PostAsync(a, $"/api/transfers/{id}/receive", await ReceiveAsync(id, notes, lines));
 
     // ───────── Transfer Short Receipt ─────────
 

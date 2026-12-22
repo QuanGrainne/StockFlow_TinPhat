@@ -142,7 +142,8 @@ public sealed class AccountAdminSettingsTests : InventoryTestBase
 
     private static CreateStaffRequest Sales02(string? password = null) => new()
     {
-        Username = "sales02", Name = "Nhân viên bán hàng 02", Phone = "0922222222", Email = "sales02@it.test",
+        // StaffRules: họ tên chỉ gồm chữ cái, không chứa chữ số (tên cũ "Nhân viên bán hàng 02" nay bị chặn)
+        Username = "sales02", Name = "Nhân viên bán hàng", Phone = "0922222222", Email = "sales02@it.test",
         Role = "SalesStaff", AssignedWarehouses = new() { "K001" }, Password = password,
     };
 
@@ -176,7 +177,7 @@ public sealed class AccountAdminSettingsTests : InventoryTestBase
 
         var check = new Checks(Output);
         check.Equal("HTTP status", 400, res.StatusCode);
-        check.Message("Thông báo", "Tên đăng nhập 'sales02' đã tồn tại trong hệ thống. Vui lòng chọn tên đăng nhập khác.", res);
+        check.Message("Thông báo", "Tên đăng nhập đã tồn tại trong hệ thống.", res);
         check.Assert();
     }
 
@@ -187,7 +188,7 @@ public sealed class AccountAdminSettingsTests : InventoryTestBase
         Assert.True((await PostAsync(admin, "/api/staff", Sales02())).IsSuccess);
         var token = (await LoginAsync("sales02", "TinPhat@2026")).String("token")!;
 
-        var lockRes = await SendAsync(admin, HttpMethod.Patch, $"/api/staff/{await Sales02IdAsync()}/toggle-status");
+        var lockRes = await SendAsync(admin, HttpMethod.Patch, $"/api/staff/{await Sales02IdAsync()}/toggle-status?isActive=false");
         var call = await GetAsync(ClientWithToken(token), "/api/products");
 
         var check = new Checks(Output);
@@ -201,7 +202,7 @@ public sealed class AccountAdminSettingsTests : InventoryTestBase
     public async Task INT_ADM_39_04_LockAdmin()
     {
         var admin = await ClientAsync(TestDataSeeder.Admin);
-        var res = await SendAsync(admin, HttpMethod.Patch, $"/api/staff/{Ids.UserId(TestDataSeeder.Admin)}/toggle-status");
+        var res = await SendAsync(admin, HttpMethod.Patch, $"/api/staff/{Ids.UserId(TestDataSeeder.Admin)}/toggle-status?isActive=false");
 
         var check = new Checks(Output);
         check.Equal("HTTP status", 400, res.StatusCode);
@@ -320,7 +321,7 @@ public sealed class AccountAdminSettingsTests : InventoryTestBase
 
         var check = new Checks(Output);
         check.Equal("HTTP status", 400, res.StatusCode);
-        check.Message("Thông báo", "Vai trò '<name>' hoặc mã '<code>' đã tồn tại trong hệ thống.", res);
+        check.Message("Thông báo", "Tên vai trò 'SalesStaff' đã tồn tại hoặc trùng với mã vai trò khác. Vui lòng chọn tên khác.", res);
         check.Assert();
     }
 
