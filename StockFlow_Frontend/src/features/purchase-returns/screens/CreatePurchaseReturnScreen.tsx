@@ -40,6 +40,7 @@ import type { PurchaseReturnType, ReturnSource, SavePurchaseReturnPayload } from
 import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
 import { MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
 
@@ -758,8 +759,9 @@ export default function CreatePurchaseReturnScreen() {
                         </div>
                       )}
                     </div>
-                    <div className="pl-2 pt-1.5 text-[#0070f4] truncate" title={row.productCode}>
-                      {row.productCode}
+                    {/* Bấm mã → mở hàng hóa ở tab mới (phiếu đang nhập không bị mất) */}
+                    <div className="pl-2 pt-1.5 truncate">
+                      <ProductCodeLink code={row.productCode} productId={row.productId} />
                     </div>
                     <div className="pl-2 pr-2 pt-1.5 min-w-0 flex items-center gap-1.5">
                       <span className="truncate" title={row.productName}>{row.productName}</span>

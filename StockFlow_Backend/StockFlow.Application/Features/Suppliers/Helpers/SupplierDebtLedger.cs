@@ -61,13 +61,34 @@ public static class SupplierDebtLedger
         // Khoản trả ngay lúc hoàn thành phiếu nhập (không có mã phiếu chi) → trừ thẳng vào dòng PN
         var paidAtReceipt = SupplierDebtCalculator.PaidByReceipt(activePayments.Where(IsPaidWithReceipt));
 
+        // Tiền trả trước NCC (TT...) đã trừ vào phiếu nhập: dòng PN chỉ ghi phần chưa trả nên khoản trả trước phải
+        // đứng trước PN đó. Thời gian phiếu nhập chọn trên form chỉ đến phút còn khoản trả trước có cả giây → nếu xếp
+        // theo giờ thật, khoản trả trước dễ bị xuống sau PN, số dư giữa chừng lệch (VD 50.000 rồi −200.000).
+        // → xếp theo thời điểm sớm hơn giữa lúc trả trước và phiếu nhập được trừ, trùng giờ thì trả trước đứng trước.
+        var receiptDates = completed.ToDictionary(r => r.GrId, r => r.ReceivedDate);
+        DateTime? DepositSortDate(IEnumerable<TrxFinancialTransaction> g)
+        {
+            var dates = g.Select(t => t.TransactionDate)
+                .Concat(g.Where(t => string.Equals(t.ReferenceType, SupplierDebtCalculator.GoodsReceiptRef, StringComparison.OrdinalIgnoreCase)
+                                     && t.ReferenceId.HasValue)
+                         .Select(t => receiptDates.GetValueOrDefault(t.ReferenceId!.Value)))
+                .Where(d => d.HasValue)
+                .ToList();
+            return dates.Count > 0 ? dates.Min() : null;
+        }
+
         var voucherRows = activePayments
             .Where(t => !string.IsNullOrEmpty(t.TxCode))
             .GroupBy(t => (t.PartnerId, Code: t.TxCode!))
-            .Select(g => new DebtMovement(g.Key.PartnerId, g.Key.Code, g.Min(t => t.TransactionDate), "PAYMENT",
-                                          // TT...: tiền trả trước NCC theo phiếu đặt hàng nhập
-                                          g.Any(PurchaseOrderDeposit.IsDeposit) ? "Trả trước đặt hàng" : "Thanh toán",
-                                          null, -g.Sum(t => t.Amount ?? 0), 1, g.Min(t => t.TxId)));
+            .Select(g =>
+            {
+                var isDeposit = g.Any(PurchaseOrderDeposit.IsDeposit);
+                return new DebtMovement(g.Key.PartnerId, g.Key.Code, g.Min(t => t.TransactionDate), "PAYMENT",
+                                        // TT...: tiền trả trước NCC theo phiếu đặt hàng nhập
+                                        isDeposit ? "Trả trước đặt hàng" : "Thanh toán",
+                                        null, -g.Sum(t => t.Amount ?? 0), isDeposit ? -1 : 1, g.Min(t => t.TxId),
+                                        isDeposit ? DepositSortDate(g) : null);
+            });
 
         var otherPayments = activePayments
             .Where(t => string.IsNullOrEmpty(t.TxCode) && !IsPaidWithReceipt(t))

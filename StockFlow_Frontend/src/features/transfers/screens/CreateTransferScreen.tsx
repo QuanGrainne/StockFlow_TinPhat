@@ -41,6 +41,7 @@ import { AddFromCategoryPopover } from '@/features/purchases';
 import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { parseSheetQuantity, formatMoneyDisplay, MAX_QUANTITY, MAX_UNIT_PRICE } from '@/lib/utils/money';
@@ -1159,8 +1160,9 @@ export default function CreateTransferScreen() {
                       </div>
 
                       {/* Mã hàng */}
-                      <div className="pl-2 pt-1.5 text-[#0070f4] truncate" title={row.productCode}>
-                        {row.productCode}
+                      {/* Bấm mã → mở hàng hóa ở tab mới (phiếu đang nhập không bị mất) */}
+                      <div className="pl-2 pt-1.5 truncate">
+                        <ProductCodeLink code={row.productCode} productId={row.productId} />
                       </div>
 
                       {/* Tên hàng + ghi chú dòng */}
