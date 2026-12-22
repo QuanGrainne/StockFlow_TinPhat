@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Features.Admin.Commands;
 using StockFlow.Application.Features.Admin.DTOs;
+using StockFlow.Application.Features.Auth;
 using StockFlow.UnitTests.Common;
 using Xunit;
 
@@ -77,12 +78,12 @@ public class CreateStaffTests
     [Fact(DisplayName = "CreateStaff/UTCID04 – tên đăng nhập manager01 đã tồn tại")]
     [Trait("Function", Function)][Trait("UTCID", "CreateStaff/UTCID04")][Trait("Type", "A")]
     public Task UTCID04_DuplicateUsername_ReturnsError() =>
-        AssertRejected(Req(username: "manager01"), "Tên đăng nhập 'manager01' đã tồn tại trong hệ thống. Vui lòng chọn tên đăng nhập khác.");
+        AssertRejected(Req(username: "manager01"), "Tên đăng nhập đã tồn tại trong hệ thống.");
 
     [Fact(DisplayName = "CreateStaff/UTCID05 – email sales01@tinphat.vn đã dùng")]
     [Trait("Function", Function)][Trait("UTCID", "CreateStaff/UTCID05")][Trait("Type", "A")]
     public Task UTCID05_DuplicateEmail_ReturnsError() =>
-        AssertRejected(Req(email: "sales01@tinphat.vn"), "Email 'sales01@tinphat.vn' đã được sử dụng cho một tài khoản khác.");
+        AssertRejected(Req(email: "sales01@tinphat.vn"), "Email đã được sử dụng cho tài khoản khác.");
 
     [Fact(DisplayName = "CreateStaff/UTCID06 – vai trò ADMIN")]
     [Trait("Function", Function)][Trait("UTCID", "CreateStaff/UTCID06")][Trait("Type", "A")]
@@ -105,9 +106,11 @@ public class UpdateStaffTests
 {
     private const string Function = "UpdateStaff";
 
-    private static UpdateStaffRequest Req(string name = "Nhân viên bán hàng 01", string phone = "0912345678", string? email = "sales01@tinphat.vn",
-        string role = "SALES", List<string>? warehouses = null) =>
-        new() { Name = name, Phone = phone, Email = email, Role = role, AssignedWarehouses = warehouses ?? new() { "K001", "K003" } };
+    // StaffRules yêu cầu gửi kèm Username đúng định dạng, và họ tên chỉ gồm chữ cái (không có chữ số),
+    // nên fixture dùng "Nhân viên bán hàng" thay cho tên seed "Nhân viên bán hàng 01" có đuôi số.
+    private static UpdateStaffRequest Req(string name = "Nhân viên bán hàng", string phone = "0912345678", string? email = "sales01@tinphat.vn",
+        string role = "SALES", List<string>? warehouses = null, string? username = "sales01") =>
+        new() { Username = username, Name = name, Phone = phone, Email = email, Role = role, AssignedWarehouses = warehouses ?? new() { "K001", "K003" } };
 
     private static async Task<(TestStockFlowDbContext Db, Result<StaffDto> R)> Update(UpdateStaffRequest req, int userId = AuthData.Sales)
     {
@@ -147,7 +150,7 @@ public class UpdateStaffTests
     {
         var (db, r) = await Update(Req(name: "Tên đổi", email: "manager01@tinphat.vn"));
         Assert.False(r.IsSuccess);
-        Assert.Equal("Email 'manager01@tinphat.vn' đã được sử dụng cho một tài khoản khác.", r.Error);
+        Assert.Equal("Email đã được sử dụng cho tài khoản khác.", r.Error);
         Assert.Equal("Nhân viên bán hàng 01", NameOfSales(db));
     }
 
@@ -176,7 +179,7 @@ public class UpdateStaffTests
     {
         var (db, r) = await Update(Req(name: ""));
         Assert.False(r.IsSuccess);
-        Assert.Equal("Họ và tên nhân viên không được để trống.", r.Error);
+        Assert.Equal("Họ tên cần có chữ cái và không quá 100 ký tự.", r.Error);
         Assert.Equal("Nhân viên bán hàng 01", NameOfSales(db));
     }
 }
@@ -240,16 +243,24 @@ public class ResetStaffPasswordTests
 {
     private const string Function = "ResetStaffPassword";
 
-    [Fact(DisplayName = "ResetStaffPassword/UTCID01 – id 3 (sales01 đã đổi mật khẩu): trả TinPhat@2026, đăng nhập được bằng mật khẩu mới")]
+    // Đặt lại mật khẩu nay sinh MẬT KHẨU TẠM ngẫu nhiên (TemporaryPassword.Generate) thay cho
+    // mật khẩu mặc định cũ: mỗi lần đặt lại ra một chuỗi khác, nhân viên bắt buộc đổi khi đăng nhập.
+    [Fact(DisplayName = "ResetStaffPassword/UTCID01 – id 3 (sales01 đã đổi mật khẩu): trả mật khẩu tạm ngẫu nhiên, đăng nhập được bằng mật khẩu đó")]
     [Trait("Function", Function)][Trait("UTCID", "ResetStaffPassword/UTCID01")][Trait("Type", "N")]
-    public async Task UTCID01_Reset_DefaultPassword()
+    public async Task UTCID01_Reset_TemporaryPassword()
     {
         var db = AuthData.Db();
         var r = await new ResetStaffPasswordCommandHandler(db, AuthData.Hasher).Handle(new ResetStaffPasswordCommand(AuthData.Sales), CancellationToken.None);
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(AuthData.DefaultPassword, r.Value);
-        var hash = db.SecUsers.AsNoTracking().Single(u => u.UserId == AuthData.Sales).PasswordHash!;
-        Assert.True(AuthData.Hasher.Verify(AuthData.DefaultPassword, hash));
+        var temporary = r.Value!;
+        Assert.NotEqual(AuthData.DefaultPassword, temporary);
+        Assert.NotEqual(AuthData.SalesPassword, temporary);
+        Assert.True(temporary.Length >= 12, $"Mật khẩu tạm quá ngắn: {temporary.Length} ký tự.");
+        // Hash lưu kèm tiền tố đánh dấu mật khẩu tạm ("TEMP:"), phải bóc ra trước khi kiểm bằng BCrypt
+        var stored = db.SecUsers.AsNoTracking().Single(u => u.UserId == AuthData.Sales).PasswordHash!;
+        Assert.StartsWith(TemporaryPassword.Marker, stored);
+        var hash = stored[TemporaryPassword.Marker.Length..];
+        Assert.True(AuthData.Hasher.Verify(temporary, hash));
         Assert.False(AuthData.Hasher.Verify(AuthData.SalesPassword, hash));
     }
 

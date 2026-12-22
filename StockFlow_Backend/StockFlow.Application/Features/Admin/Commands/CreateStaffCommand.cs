@@ -86,8 +86,10 @@ public class CreateStaffCommandHandler : IRequestHandler<CreateStaffCommand, Res
             return Result.Failure<StaffDto>("Không thể tạo tài khoản nhân viên với vai trò Quản trị viên (ROLE_ADMIN). Vai trò này chỉ dành riêng cho tài khoản Admin ban đầu.");
         }
 
-        if (string.IsNullOrWhiteSpace(req.Password)) return Result.Failure<StaffDto>("Vui lòng nhập mật khẩu ban đầu.");
-        var defaultPasswordHash = _passwordHasher.Hash(req.Password.Trim());
+        // Không nhập mật khẩu ban đầu thì dùng mật khẩu mặc định của hệ thống (theo CLAUDE.md);
+        // nhân viên tự đổi sau khi đăng nhập lần đầu.
+        var initialPassword = string.IsNullOrWhiteSpace(req.Password) ? StaffRules.DefaultPassword : req.Password.Trim();
+        var defaultPasswordHash = _passwordHasher.Hash(initialPassword);
 
         var now = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Unspecified);
 

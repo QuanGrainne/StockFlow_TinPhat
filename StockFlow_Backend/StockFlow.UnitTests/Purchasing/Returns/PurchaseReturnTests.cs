@@ -136,17 +136,14 @@ public class CreatePurchaseReturnTests
         Assert.Equal(0m, ret.TotalAmount);
     }
 
-    [Fact(DisplayName = "CreatePurchaseReturn/UTCID08 – giảm giá và tiền trả 99.999.999: giảm giá chặn 24.000, tổng 0, refund 0, công nợ không đổi")]
+    // Giảm giá vượt tổng tiền hàng nay bị TỪ CHỐI thay vì kẹp lại bằng tiền hàng.
+    [Fact(DisplayName = "CreatePurchaseReturn/UTCID08 – giảm giá 99.999.999 vượt tiền hàng: báo lỗi, công nợ không đổi")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseReturn/UTCID08")][Trait("Type", "B")]
-    public async Task UTCID08_HugeAmounts_Clamped()
+    public async Task UTCID08_DiscountAboveGoods_ReturnsError()
     {
         var (db, grId, itemId) = ReceiptSetup.Completed();
-        var r = await Save(db, Req(grId, itemId, status: "COMPLETED", discount: 99_999_999, refund: 99_999_999));
-        Assert.True(r.IsSuccess, r.Error);
-        var ret = Saved(db, r.Value!.PurchaseReturnId);
-        Assert.Equal(24_000m, ret.DiscountAmount);
-        Assert.Equal(0m, ret.TotalAmount);
-        Assert.Equal(0m, ret.RefundAmount);
+        await AssertRejected(db, Req(grId, itemId, status: "COMPLETED", discount: 99_999_999, refund: 99_999_999),
+            "Giảm giá phiếu không được âm hoặc vượt tổng tiền hàng.");
         Assert.Equal(60_000m, PurchaseData.Payable(db));
     }
 
@@ -422,14 +419,14 @@ public class CreateRefundTests
         Assert.Equal("BANK_TRANSFER", Assert.Single(Refunds(db)).PaymentMethod);
     }
 
-    [Fact(DisplayName = "CreateRefund/UTCID03 – số tiền 1.000,4: làm tròn 1.000")]
+    // Tiền thanh toán nay bắt buộc là số nguyên đồng (PurchaseValidation.Payment), 1.000,4 bị từ chối
+    // thay vì làm tròn xuống 1.000.
+    [Fact(DisplayName = "CreateRefund/UTCID03 – số tiền 1.000,4: báo lỗi phải là số nguyên đồng")]
     [Trait("Function", Function)][Trait("UTCID", "CreateRefund/UTCID03")][Trait("Type", "N")]
-    public async Task UTCID03_Amount_Rounded()
+    public async Task UTCID03_FractionalAmount_ReturnsError()
     {
         var (db, id) = Arrange();
-        var r = await Refund(db, id, 1000.4m);
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(1000m, Assert.Single(Refunds(db)).Amount);
+        await AssertRejected(db, id, 1000.4m, "Tiền thanh toán phải là số nguyên đồng.");
     }
 
     [Fact(DisplayName = "CreateRefund/UTCID04 – thu đủ 24.000: số còn phải trả = 0")]
@@ -458,7 +455,12 @@ public class CreateRefundTests
     public async Task UTCID06_Negative_ReturnsError()
     {
         var (db, id) = Arrange();
-        await AssertRejected(db, id, -1, "Số tiền nhà cung cấp trả phải lớn hơn 0.");
+        // PurchaseValidation.Payment chặn trước bằng thông báo khoảng giá trị (số tiền tối đa định dạng
+        // theo culture nên chỉ so phần đầu, không so cả chuỗi).
+        var r = await Refund(db, id, -1);
+        Assert.False(r.IsSuccess);
+        Assert.StartsWith("Số tiền thanh toán phải từ 0 đến", r.Error);
+        Assert.Empty(Refunds(db));
     }
 
     [Fact(DisplayName = "CreateRefund/UTCID07 – số tiền 24.001 > 24.000 còn phải trả")]

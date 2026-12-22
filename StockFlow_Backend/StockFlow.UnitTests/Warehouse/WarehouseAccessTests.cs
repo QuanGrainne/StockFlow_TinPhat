@@ -105,44 +105,60 @@ public class UpdateWarehouseAccessTests
     private static List<int> Ticked(TestStockFlowDbContext db, int userId) =>
         db.JncUserWarehouseAccesses.AsNoTracking().Where(a => a.UserId == userId).Select(a => a.WarehouseId).OrderBy(i => i).ToList();
 
-    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID01 – warehouseIds [3] + assignedWarehouses [K002]: K001, K002")]
+    // StaffRules.WarehousesAsync yêu cầu gửi ĐÚNG MỘT trong hai danh sách (warehouseIds hoặc
+    // assignedWarehouses) và mọi kho phải tồn tại, đang hoạt động. Mã kho cũ (WH-HN-02) và id dạng
+    // chuỗi ("3") không còn được quy đổi. Danh sách rỗng của một bên vẫn hợp lệ = thu hồi hết.
+    private const string WarehouseError =
+        "Danh sách kho bị thiếu, không hợp lệ hoặc có kho đã ngừng hoạt động. Vui lòng tải lại.";
+
+    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID01 – chỉ gửi warehouseIds [3, 4]: K001, K002")]
     [Trait("Function", Function)][Trait("UTCID", "UpdateWarehouseAccess/UTCID01")][Trait("Type", "N")]
-    public async Task UTCID01_IdsAndCodes_Merged()
+    public async Task UTCID01_IdsOnly_Applied()
+    {
+        var (db, r) = await Update(AuthData.Sales, new() { TestData.K001, TestData.K002 }, null);
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(new[] { "K001", "K002" }, r.Value!.AssignedWarehouses.OrderBy(c => c));
+        Assert.Equal(new[] { TestData.K001, TestData.K002 }, Ticked(db, AuthData.Sales));
+    }
+
+    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID01b – gửi cả warehouseIds và assignedWarehouses: báo lỗi")]
+    [Trait("Function", Function)][Trait("UTCID", "UpdateWarehouseAccess/UTCID01b")][Trait("Type", "A")]
+    public async Task UTCID01b_BothLists_ReturnsError()
     {
         var (db, r) = await Update(AuthData.Sales, new() { TestData.K001 }, new() { "K002" });
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(new[] { "K001", "K002" }, r.Value!.AssignedWarehouses.OrderBy(c => c));
-        Assert.Equal(new[] { TestData.K001, TestData.K002 }, Ticked(db, AuthData.Sales));
+        Assert.False(r.IsSuccess);
+        Assert.Equal(WarehouseError, r.Error);
+        Assert.Equal(new[] { TestData.K001, TestData.K003 }, Ticked(db, AuthData.Sales));
     }
 
-    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID02 – mã cũ WH-HN-02 và id dạng chuỗi \"3\": K001, K002")]
-    [Trait("Function", Function)][Trait("UTCID", "UpdateWarehouseAccess/UTCID02")][Trait("Type", "N")]
-    public async Task UTCID02_LegacyCodeAndStringId_Resolved()
+    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID02 – mã cũ WH-HN-02 và id dạng chuỗi \"3\": báo lỗi")]
+    [Trait("Function", Function)][Trait("UTCID", "UpdateWarehouseAccess/UTCID02")][Trait("Type", "A")]
+    public async Task UTCID02_LegacyCodeAndStringId_ReturnsError()
     {
         var (db, r) = await Update(AuthData.Sales, null, new() { "WH-HN-02", "3" });
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(new[] { "K001", "K002" }, r.Value!.AssignedWarehouses.OrderBy(c => c));
-        Assert.Equal(new[] { TestData.K001, TestData.K002 }, Ticked(db, AuthData.Sales));
+        Assert.False(r.IsSuccess);
+        Assert.Equal(WarehouseError, r.Error);
+        Assert.Equal(new[] { TestData.K001, TestData.K003 }, Ticked(db, AuthData.Sales));
     }
 
-    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID03 – hai danh sách rỗng: thu hồi hết")]
+    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID03 – assignedWarehouses rỗng: thu hồi hết")]
     [Trait("Function", Function)][Trait("UTCID", "UpdateWarehouseAccess/UTCID03")][Trait("Type", "B")]
     public async Task UTCID03_Empty_AllRevoked()
     {
-        var (db, r) = await Update(AuthData.Sales, new(), new());
+        var (db, r) = await Update(AuthData.Sales, null, new());
         Assert.True(r.IsSuccess, r.Error);
         Assert.Empty(r.Value!.AssignedWarehouses);
         Assert.Empty(Ticked(db, AuthData.Sales));
     }
 
-    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID04 – warehouseIds [999], assignedWarehouses [XXX]: thu hồi hết")]
+    [Fact(DisplayName = "UpdateWarehouseAccess/UTCID04 – warehouseIds [999] không tồn tại: báo lỗi, giữ nguyên kho cũ")]
     [Trait("Function", Function)][Trait("UTCID", "UpdateWarehouseAccess/UTCID04")][Trait("Type", "A")]
-    public async Task UTCID04_UnknownWarehouses_AllRevoked()
+    public async Task UTCID04_UnknownWarehouses_ReturnsError()
     {
-        var (db, r) = await Update(AuthData.Sales, new() { 999 }, new() { "XXX" });
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Empty(r.Value!.AssignedWarehouses);
-        Assert.Empty(Ticked(db, AuthData.Sales));
+        var (db, r) = await Update(AuthData.Sales, new() { 999 }, null);
+        Assert.False(r.IsSuccess);
+        Assert.Equal(WarehouseError, r.Error);
+        Assert.Equal(new[] { TestData.K001, TestData.K003 }, Ticked(db, AuthData.Sales));
     }
 
     [Fact(DisplayName = "UpdateWarehouseAccess/UTCID05 – userId 999999 không tồn tại")]

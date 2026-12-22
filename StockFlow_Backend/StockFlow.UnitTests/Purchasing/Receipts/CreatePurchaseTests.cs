@@ -162,16 +162,11 @@ public class CreatePurchaseTests
         Assert.Equal(10, TestData.StockOf(db, TestData.K001));
     }
 
-    [Fact(DisplayName = "CreatePurchase/UTCID09 – SL 0,01: tồn 0,01, giá vốn 6.000, công nợ +60")]
+    // Số lượng đạt nay bắt buộc là số nguyên (PurchaseItemMapper), SL 0,01 bị từ chối thay vì ghi tồn lẻ.
+    [Fact(DisplayName = "CreatePurchase/UTCID09 – SL 0,01: báo lỗi số lượng phải là số nguyên")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID09")][Trait("Type", "B")]
-    public async Task UTCID09_SmallQty_Posted()
-    {
-        var (db, r) = await Run(Req(items: Line(qty: 0.01m)));
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(0.01m, TestData.StockOf(db, TestData.K001));
-        Assert.Equal(6000m, PurchaseData.UnitCost(db));
-        Assert.Equal(60m, PurchaseData.Payable(db));
-    }
+    public Task UTCID09_FractionalQty_ReturnsError() =>
+        AssertRejected(Req(items: Line(qty: 0.01m)), "Số lượng đạt của sản phẩm #1 phải là số nguyên.");
 
     [Fact(DisplayName = "CreatePurchase/UTCID10 – đơn giá 0: tồn 10, giá vốn 0, công nợ +0")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID10")][Trait("Type", "B")]
@@ -194,14 +189,19 @@ public class CreatePurchaseTests
         Assert.Equal(6000m, PurchaseData.UnitCost(db));
     }
 
-    [Fact(DisplayName = "CreatePurchase/UTCID12 – trả trước 70.000 > 60.000: chặn còn 60.000, công nợ +0")]
+    // Trả thừa nay sinh THÊM một giao dịch SUPPLIER_PAYMENT ghi phần dư vào công nợ NCC
+    // (SupplierExcessPayment, mô tả "Tiền trả thừa ..."), nên phải tách khỏi khoản trả cho phiếu.
+    [Fact(DisplayName = "CreatePurchase/UTCID12 – trả trước 70.000 > 60.000: phiếu ghi 60.000, phần dư 10.000 vào công nợ NCC")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID12")][Trait("Type", "B")]
-    public async Task UTCID12_OverPayment_Clamped()
+    public async Task UTCID12_OverPayment_ExcessRecorded()
     {
         var (db, r) = await Run(Req(paid: 70_000));
         Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(60_000m, Assert.Single(Payments(db)).Amount);
-        Assert.Equal(0m, PurchaseData.Payable(db));
+        var all = Payments(db);
+        var forReceipt = all.Where(t => t.Description?.Contains("Tiền trả thừa") != true).ToList();
+        var excess = all.Where(t => t.Description?.Contains("Tiền trả thừa") == true).ToList();
+        Assert.Equal(60_000m, Assert.Single(forReceipt).Amount);
+        Assert.Equal(10_000m, Assert.Single(excess).Amount);
     }
 
     [Fact(DisplayName = "CreatePurchase/UTCID13 – không xác định người dùng")]
@@ -308,16 +308,11 @@ public class CreatePurchaseTests
         Assert.Empty(db.TrxGoodsReceipts);
     }
 
-    [Fact(DisplayName = "CreatePurchase/UTCID26 – phiếu tạm SL 0,01: lưu, không đổi tồn")]
+    // Luật số lượng nguyên áp cho cả phiếu tạm: SL 0,01 bị từ chối ngay, không lưu được bản nháp.
+    [Fact(DisplayName = "CreatePurchase/UTCID26 – phiếu tạm SL 0,01: báo lỗi số lượng phải là số nguyên")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID26")][Trait("Type", "B")]
-    public async Task UTCID26_DraftSmallQty_Saved()
-    {
-        var (db, r) = await Run(Req(status: "DRAFT", items: Line(qty: 0.01m)));
-        Assert.True(r.IsSuccess, r.Error);
-        var line = await db.DtlGoodsReceiptItems.AsNoTracking().SingleAsync();
-        Assert.Equal(0.01m, line.AcceptedQty);
-        Assert.Empty(db.TrxInventoryBalances.AsNoTracking());
-    }
+    public Task UTCID26_DraftFractionalQty_ReturnsError() =>
+        AssertRejected(Req(status: "DRAFT", items: Line(qty: 0.01m)), "Số lượng đạt của sản phẩm #1 phải là số nguyên.");
 
     [Fact(DisplayName = "CreatePurchase/UTCID27 – phiếu tạm đơn giá 0: lưu, không đổi tồn")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchase/UTCID27")][Trait("Type", "B")]
