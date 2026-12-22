@@ -55,6 +55,7 @@ import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import * as XLSX from 'xlsx';
 import { ProductThumb } from '@/components/ProductThumb';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
 import {
   PurchaseDisplayOptions,
@@ -2051,8 +2052,9 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                         )}
 
                         {/* Mã hàng */}
-                        <div className="pl-2 pt-1.5 text-[#0070f4] truncate" title={row.productCode}>
-                          {row.productCode}
+                        {/* Bấm mã → mở hàng hóa ở tab mới (form đang nhập không bị mất) */}
+                        <div className="pl-2 pt-1.5 truncate">
+                          <ProductCodeLink code={row.productCode} productId={row.productId} />
                         </div>
 
                         {/* Tên hàng + thông tin + ghi chú dòng */}
