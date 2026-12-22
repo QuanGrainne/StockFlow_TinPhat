@@ -2189,7 +2189,12 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                               className={`w-full ${priceAboveSale ? 'text-[#fb2c36] font-semibold' : 'text-[#15171a]'}`}
                             />
                           )}
-                            {zeroPrice && <p className="text-amber-700 text-xs mt-1">Đơn giá 0 đ</p>}
+                          {priceAboveSale && (
+                            <p role="status" className="mt-1 text-right text-xs font-medium text-red-700">
+                              Đơn giá cao hơn giá bán
+                            </p>
+                          )}
+                          {zeroPrice && <p className="text-amber-700 text-xs mt-1">Đơn giá 0 đ</p>}
                         </div>
 
                         {/* Giảm giá: bấm mở popover [VND | %]; nhập theo phiếu đặt thì chỉ xem */}
