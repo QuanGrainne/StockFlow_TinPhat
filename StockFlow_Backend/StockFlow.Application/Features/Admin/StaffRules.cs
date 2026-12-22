@@ -8,6 +8,12 @@ namespace StockFlow.Application.Features.Admin;
 
 internal static class StaffRules
 {
+    /// <summary>
+    /// Mật khẩu mặc định khi tạo nhân viên mà không nhập mật khẩu ban đầu (theo CLAUDE.md,
+    /// trùng mật khẩu DatabaseSeeder gán cho tài khoản seed). Nhân viên đổi lại sau khi đăng nhập.
+    /// </summary>
+    public const string DefaultPassword = "TinPhat@2026";
+
     public static string NormalizeName(string? name) => Regex.Replace(name?.Trim() ?? "", @"\s+", " ");
 
     public static string? ProfileError(string? title, string? avatar)

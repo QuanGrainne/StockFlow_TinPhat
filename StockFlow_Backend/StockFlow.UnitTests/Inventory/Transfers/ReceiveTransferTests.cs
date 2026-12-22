@@ -33,11 +33,24 @@ public class ReceiveTransferTests
         return (db, new ReceiveTransferCommandHandler(db, user.Object), id, transferDate);
     }
 
-    private static ReceiveTransferRequest Received(decimal quantity, string? notes = null, DateTime? receivedDate = null) => new()
+    /// <summary>
+    /// Phiếu nhận phải gửi đủ từng dòng hàng kèm TransferItemId (ReceiveTransferCommand yêu cầu),
+    /// nên lấy thẳng mã dòng từ phiếu đang kiểm thay vì tự dựng dòng rời.
+    /// </summary>
+    private static ReceiveTransferRequest Received(
+        TestStockFlowDbContext db, int transferId, decimal quantity, string? notes = null, DateTime? receivedDate = null) => new()
     {
         Notes = notes,
         ReceivedDate = receivedDate,
-        Items = new List<ReceiveTransferItemRequest> { new() { ProductId = TestData.PTest, ReceivedQuantity = quantity } },
+        Items = db.DtlStockTransferItems.AsNoTracking()
+            .Where(i => i.StockTransferId == transferId)
+            .Select(i => new ReceiveTransferItemRequest
+            {
+                TransferItemId = i.TransferItemId,
+                ProductId = i.ProductId,
+                ReceivedQuantity = quantity,
+            })
+            .ToList(),
     };
 
     [Fact(DisplayName = "ReceiveTransfer/UTCID01 – nhận đủ 30: RECEIVED, K002 = 50, thẻ kho TRANSFER_IN +30")]
@@ -50,7 +63,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange();
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(30), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 30), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.True(result.IsSuccess, result.Error);
@@ -76,7 +89,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange();
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(25, "Thiếu 5 cái"), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 25, "Thiếu 5 cái"), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.True(result.IsSuccess, result.Error);
@@ -97,7 +110,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange();
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(29), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 29), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -116,7 +129,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange(TransferStatus.Draft);
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(30), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 30), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -135,7 +148,7 @@ public class ReceiveTransferTests
         var receivedDate = transferDate.AddDays(-1);
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(30, receivedDate: receivedDate), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 30, receivedDate: receivedDate), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -155,7 +168,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange(TransferStatus.InTransit, TestData.K001);
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(30), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 30), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.False(result.IsSuccess);
@@ -173,7 +186,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange();
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(31), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, 31), TestData.UserId), CancellationToken.None);
 
         // Assert – chốt lại 24/11/2026: số lượng nhận không được lớn hơn số lượng chuyển
         Assert.False(result.IsSuccess);
@@ -193,7 +206,7 @@ public class ReceiveTransferTests
         var (db, handler, id, _) = Arrange();
 
         // Act
-        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(-5, "Ghi chú"), TestData.UserId), CancellationToken.None);
+        var result = await handler.Handle(new ReceiveTransferCommand(id, Received(db, id, -5, "Ghi chú"), TestData.UserId), CancellationToken.None);
 
         // Assert
         Assert.False(result.IsSuccess);

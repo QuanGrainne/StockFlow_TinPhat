@@ -120,14 +120,11 @@ public class CreatePurchaseOrderTests
         Assert.Equal(40_000m, po.TotalAmount);
     }
 
-    [Fact(DisplayName = "CreatePurchaseOrder/UTCID07 – SL 0,01: tổng 50 (làm tròn đồng)")]
+    // Số lượng đặt nay bắt buộc là số nguyên (PurchaseOrderHelper), 0,01 bị từ chối thay vì làm tròn tiền.
+    [Fact(DisplayName = "CreatePurchaseOrder/UTCID07 – SL 0,01: báo lỗi số lượng phải là số nguyên")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID07")][Trait("Type", "B")]
-    public async Task UTCID07_SmallQty_Rounded()
-    {
-        var (db, r) = await Run(PoSetup.Req(items: PoSetup.Line(qty: 0.01m)));
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal(50m, (await Saved(db, r.Value)).TotalAmount);
-    }
+    public Task UTCID07_FractionalQty_ReturnsError() =>
+        AssertFails(PoSetup.Req(items: PoSetup.Line(qty: 0.01m)), "Số lượng đặt phải là số nguyên.");
 
     [Fact(DisplayName = "CreatePurchaseOrder/UTCID08 – đơn giá 0: tổng 0, phiếu vẫn lưu")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID08")][Trait("Type", "B")]
@@ -138,25 +135,18 @@ public class CreatePurchaseOrderTests
         Assert.Equal(0m, (await Saved(db, r.Value)).TotalAmount);
     }
 
-    [Fact(DisplayName = "CreatePurchaseOrder/UTCID09 – giảm giá 9.000 > tiền hàng 5.000: giảm giá chặn 5.000, tổng 0")]
+    // Giảm giá vượt tiền hàng nay bị TỪ CHỐI thay vì kẹp lại bằng tiền hàng (PurchaseValidation.Discount).
+    [Fact(DisplayName = "CreatePurchaseOrder/UTCID09 – giảm giá 9.000 > tiền hàng 5.000: báo lỗi")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID09")][Trait("Type", "B")]
-    public async Task UTCID09_DiscountAboveGoods_Clamped()
-    {
-        var (db, r) = await Run(PoSetup.Req(discount: 9000, items: PoSetup.Line(qty: 1)));
-        Assert.True(r.IsSuccess, r.Error);
-        var po = await Saved(db, r.Value);
-        Assert.Equal(5000m, po.DiscountAmount);
-        Assert.Equal(0m, po.TotalAmount);
-    }
+    public Task UTCID09_DiscountAboveGoods_ReturnsError() =>
+        AssertFails(PoSetup.Req(discount: 9000, items: PoSetup.Line(qty: 1)),
+            "Giảm giá phiếu không được âm hoặc vượt tổng tiền hàng.");
 
-    [Fact(DisplayName = "CreatePurchaseOrder/UTCID10 – Status \"ABC\": lưu thành phiếu tạm (DRAFT)")]
+    // Trạng thái lạ nay bị từ chối thay vì âm thầm lưu thành DRAFT.
+    [Fact(DisplayName = "CreatePurchaseOrder/UTCID10 – Status \"ABC\": báo lỗi trạng thái không hợp lệ")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID10")][Trait("Type", "A")]
-    public async Task UTCID10_UnknownStatus_SavedAsDraft()
-    {
-        var (db, r) = await Run(PoSetup.Req(status: "ABC"));
-        Assert.True(r.IsSuccess, r.Error);
-        Assert.Equal("DRAFT", (await Saved(db, r.Value)).Status);
-    }
+    public Task UTCID10_UnknownStatus_ReturnsError() =>
+        AssertFails(PoSetup.Req(status: "ABC"), "Trạng thái phiếu đặt hàng nhập không hợp lệ.");
 
     [Fact(DisplayName = "CreatePurchaseOrder/UTCID11 – không xác định người dùng")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID11")][Trait("Type", "A")]
@@ -197,7 +187,7 @@ public class CreatePurchaseOrderTests
     [Fact(DisplayName = "CreatePurchaseOrder/UTCID18 – kho 999 không tồn tại")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID18")][Trait("Type", "A")]
     public Task UTCID18_UnknownWarehouse_ReturnsError() =>
-        AssertFails(PoSetup.Req(warehouseId: 999), "Không tìm thấy kho hàng ID #999.", PoSetup.User(999));
+        AssertFails(PoSetup.Req(warehouseId: 999), "Kho không tồn tại hoặc đã ngừng hoạt động.", PoSetup.User(999));
 
     [Fact(DisplayName = "CreatePurchaseOrder/UTCID19 – đối tác loại CUSTOMER")]
     [Trait("Function", Function)][Trait("UTCID", "CreatePurchaseOrder/UTCID19")][Trait("Type", "A")]
