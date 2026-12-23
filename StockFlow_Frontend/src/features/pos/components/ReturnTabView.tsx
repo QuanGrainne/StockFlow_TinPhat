@@ -295,7 +295,7 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
         {isQuick && !tab.customer && (
           <div className="relative mt-3">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484]" />
-            <input
+            <input maxLength={255}
               value={customerQuery}
               onChange={(e) => setCustomerQuery(e.target.value)}
               placeholder="Tìm khách hàng (bỏ trống = Khách lẻ)"

@@ -543,7 +543,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {permittedFacilities.length > 3 && (
                     <div className="relative my-2">
                       <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
+                      <input maxLength={255}
                         type="text"
                         value={branchSearch}
                         onChange={(e) => setBranchSearch(e.target.value)}

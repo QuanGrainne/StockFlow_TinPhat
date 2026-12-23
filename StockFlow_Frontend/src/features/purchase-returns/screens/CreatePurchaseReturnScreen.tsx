@@ -616,7 +616,7 @@ export default function CreatePurchaseReturnScreen() {
         {/* Tìm hàng hóa */}
         <div className="flex-1 max-w-xl mx-4 mr-auto relative" ref={searchRef}>
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
-          <input
+          <input maxLength={255}
             type="text"
             value={searchQuery}
             onChange={(e) => {
@@ -882,7 +882,7 @@ export default function CreatePurchaseReturnScreen() {
                         </button>
                       </div>
                     ) : (
-                      <input
+                      <input maxLength={255}
                         type="text"
                         value={supplierKeyword}
                         onChange={(e) => {

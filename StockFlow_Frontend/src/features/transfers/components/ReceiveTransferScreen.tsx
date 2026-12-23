@@ -370,7 +370,7 @@ export const ReceiveTransferScreen: React.FC<Props> = ({
             <div className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none">
               <Search size={14} />
             </div>
-            <input
+            <input maxLength={255}
               ref={searchInputRef}
               type="text"
               value={searchQuery}

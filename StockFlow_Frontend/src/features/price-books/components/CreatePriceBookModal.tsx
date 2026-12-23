@@ -84,7 +84,7 @@ function MultiSelectScopeInput<T extends string | number>({
         <div className="absolute left-0 top-full mt-1 z-50 w-full rounded-md border border-slate-200 bg-white shadow-xl p-2 text-xs space-y-1 animate-in fade-in duration-100">
           <div className="relative mb-1">
             <Search size={13} className="absolute left-2.5 top-2 text-slate-400" />
-            <input
+            <input maxLength={255}
               type="text"
               value={keyword}
               onChange={e => setKeyword(e.target.value)}
@@ -565,7 +565,7 @@ export default function CreatePriceBookModal({
                             <div className="px-1.5 pb-1 border-b border-slate-100">
                               <div className="relative">
                                 <Search size={13} className="absolute left-2 top-2 text-slate-400" />
-                                <input
+                                <input maxLength={255}
                                   type="text"
                                   value={baseSearchKeyword}
                                   onChange={e => setBaseSearchKeyword(e.target.value)}

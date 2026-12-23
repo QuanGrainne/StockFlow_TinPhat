@@ -211,7 +211,7 @@ export default function PriceBookFilterSidebar({
 
             <div className="relative">
               <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#677484]" />
-              <input
+              <input maxLength={255}
                 type="text"
                 value={searchKeyword}
                 onChange={e => setSearchKeyword(e.target.value)}

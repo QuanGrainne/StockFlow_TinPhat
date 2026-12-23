@@ -1269,7 +1269,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                                           <tr className="bg-white border-t border-slate-200">
                                             <th />
                                             <th className="py-1.5 px-3">
-                                              <input
+                                              <input maxLength={255}
                                                 value={itemSearch.code}
                                                 onChange={(e) => setItemSearch((s) => ({ ...s, code: e.target.value }))}
                                                 placeholder="Tìm mã hàng"
@@ -1277,7 +1277,7 @@ export default function PurchasesScreen({ onNavigate }: { onNavigate?: (screen: 
                                               />
                                             </th>
                                             <th className="py-1.5 px-3">
-                                              <input
+                                              <input maxLength={255}
                                                 value={itemSearch.name}
                                                 onChange={(e) => setItemSearch((s) => ({ ...s, name: e.target.value }))}
                                                 placeholder="Tìm tên hàng"
