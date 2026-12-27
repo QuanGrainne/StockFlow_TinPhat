@@ -8,6 +8,7 @@ using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Inventory;
 using StockFlow.Application.Common.Validation;
 using StockFlow.Application.Features.Customers.Helpers;
 using StockFlow.Application.Features.Orders.DTOs;
@@ -48,6 +49,7 @@ public class CreatePosOrderCommandValidator : AbstractValidator<CreatePosOrderCo
             // số trong thông báo khớp MoneyValidationConstants.MaxQuantity
             item.RuleFor(i => i.Quantity)
                 .GreaterThan(0).WithMessage("Số lượng sản phẩm phải lớn hơn 0 (POS-005, POS-006).")
+                .Must(StockQuantity.HasValidScale).WithMessage($"Số lượng có {StockQuantity.ScaleMessage}.")
                 .LessThanOrEqualTo(MoneyValidationConstants.MaxQuantity)
                 .WithMessage("Số lượng sản phẩm vượt quá giới hạn 1.000.000.000.000 (POS-008).");
 
@@ -86,15 +88,48 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
     private readonly IStockFlowDbContext _context;
     private readonly ITransactionCodeGenerator _codeGenerator;
     private readonly ICurrentUserService _currentUserService;
+    private readonly IInventoryLedger _ledger;
 
     public CreatePosOrderCommandHandler(
         IStockFlowDbContext context,
         ITransactionCodeGenerator codeGenerator,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        IInventoryLedger ledger)
     {
         _context = context;
         _codeGenerator = codeGenerator;
         _currentUserService = currentUserService;
+        _ledger = ledger;
+    }
+
+    /// <summary>
+    /// Hàng chưa có dòng tồn nào mang giá vốn tại kho xuất (chưa từng nhập, bán âm): tạo/gán dòng tồn chung với giá vốn
+    /// của hàng hóa trước khi trừ, để sổ tồn kho không coi giá vốn = 0 rồi ghi đè giá vốn hàng hóa về 0.
+    /// </summary>
+    private async Task SeedCostAsync(StockKey key, MstProduct product, CancellationToken ct)
+    {
+        var cost = product.MovingAverageCost ?? 0;
+        if (cost <= 0) return;
+        var rows = await InventoryCosting.ProductRowsAsync(_context, key.ProductId, ct);
+        var warehouseRows = rows.Where(b => b.WarehouseId == key.WarehouseId).ToList();
+        if (warehouseRows.Any(b => (b.UnitCost ?? 0) > 0)) return;
+
+        var row = warehouseRows.FirstOrDefault(b => b.LocationId == null && b.LotId == null);
+        if (row == null)
+        {
+            _context.TrxInventoryBalances.Add(new TrxInventoryBalance
+            {
+                WarehouseId = key.WarehouseId,
+                ProductId = key.ProductId,
+                Quantity = 0,
+                UnitCost = cost,
+                LastUpdated = VietnamTime.Now,
+            });
+        }
+        else
+        {
+            row.UnitCost = cost;
+        }
     }
 
     public async Task<Result<PosOrderResultDto>> Handle(CreatePosOrderCommand request, CancellationToken cancellationToken)
@@ -303,12 +338,16 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             var prod = products[item.ProductId];
             decimal origPrice = item.OriginalPrice > 0 ? item.OriginalPrice : (item.UnitPrice > 0 ? item.UnitPrice : (prod.StandardPrice ?? 0));
             string itemDiscType = string.Equals(item.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
-            decimal itemDiscValue = Math.Max(0, item.DiscountValue > 0 ? item.DiscountValue : item.DiscountPercent);
+            decimal itemDiscValue = item.DiscountValue > 0 ? item.DiscountValue : item.DiscountPercent;
+            if (item.DiscountValue < 0 || item.DiscountPercent is < 0 or > 100 ||
+                item.DiscountAmount < 0 || item.DiscountAmount > origPrice * item.Quantity ||
+                !SalesDiscount.IsValid(origPrice, itemDiscType, itemDiscValue))
+                return Result<PosOrderResultDto>.Failure($"Giảm giá của {prod.ProductCode} phải từ 0 đến 100% hoặc không vượt đơn giá, tối đa 2 chữ số thập phân.");
 
             decimal discPerUnit = 0;
             if (itemDiscType == "PERCENT")
             {
-                discPerUnit = Math.Min(origPrice, Math.Round(origPrice * (itemDiscValue / 100m), 2));
+                discPerUnit = SalesDiscount.Percentage(origPrice, itemDiscValue);
             }
             else
             {
@@ -351,12 +390,15 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
 
         // Tính toán giảm giá toàn bộ hóa đơn (Cấp đơn hàng theo % hoặc VNĐ)
         string orderDiscountType = string.Equals(req.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase) ? "PERCENT" : "AMOUNT";
-        decimal orderDiscountValue = Math.Max(0, req.DiscountValue);
+        decimal orderDiscountValue = req.DiscountValue;
+        if (!SalesDiscount.IsValid(serverSubTotal, orderDiscountType, orderDiscountValue) ||
+            req.DiscountAmount < 0 || req.DiscountAmount > serverSubTotal)
+            return Result<PosOrderResultDto>.Failure("Giảm giá hóa đơn phải từ 0 đến 100% hoặc không vượt tổng tiền hàng, tối đa 2 chữ số thập phân.");
         decimal orderDiscountAmount = 0;
 
         if (orderDiscountType == "PERCENT")
         {
-            orderDiscountAmount = Math.Round(serverSubTotal * (orderDiscountValue / 100m), 2);
+            orderDiscountAmount = SalesDiscount.Percentage(serverSubTotal, orderDiscountValue);
         }
         else
         {
@@ -387,16 +429,15 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                             !string.Equals(req.Status, "PENDING", StringComparison.OrdinalIgnoreCase));
         bool isPendingBooking = string.Equals(req.Status, "PENDING", StringComparison.OrdinalIgnoreCase);
 
-        Dictionary<int, TrxInventoryBalance> balanceMap = new();
-
         var balances = await _context.TrxInventoryBalances
             .Where(b => productIds.Contains(b.ProductId) && b.WarehouseId == req.WarehouseId)
             .ToListAsync(cancellationToken);
 
-        // Một hàng có thể có nhiều dòng tồn (vị trí / lô) → dùng dòng tồn chung (không vị trí, không lô) nếu có
-        balanceMap = balances
+        // Một hàng có thể có nhiều dòng tồn (vị trí / lô): tồn của hàng tại kho = TỔNG mọi dòng
+        // (trước đây chỉ lấy dòng "không lô" nên hàng có tồn theo lô bị báo thiếu tồn / thẻ kho sai tồn cuối)
+        var warehouseStock = balances
             .GroupBy(b => b.ProductId)
-            .ToDictionary(g => g.Key, g => g.FirstOrDefault(b => b.LocationId == null && b.LotId == null) ?? g.First());
+            .ToDictionary(g => g.Key, g => g.Sum(b => b.Quantity ?? 0));
 
         // Gom số lượng yêu cầu theo từng sản phẩm (xử lý tình huống quét nhiều dòng cùng mã - POS-004),
         // quy về đơn vị cơ bản (1 túi = 10 bịch) để so với tồn kho
@@ -414,8 +455,7 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
             foreach (var (pId, requestedQty) in productQuantitySummary)
             {
                 var prod = products[pId];
-                balanceMap.TryGetValue(pId, out var currentBalance);
-                decimal currentStock = currentBalance?.Quantity ?? 0;
+                decimal currentStock = warehouseStock.GetValueOrDefault(pId);
 
                 // Nếu không cho phép bán âm (B1 = false)
                 if (!settings.AllowNegativeStockSale && currentStock < requestedQty)
@@ -648,43 +688,19 @@ public class CreatePosOrderCommandHandler : IRequestHandler<CreatePosOrderComman
                     };
                     _context.DtlStockIssueItems.Add(stockIssueItem);
 
-                    // Trừ tồn kho tại kho xuất
-                    if (balanceMap.TryGetValue(item.ProductId, out var balance))
-                    {
-                        balance.Quantity = (balance.Quantity ?? 0) - baseQty;
-                        balance.LastUpdated = finalOrderDate;
-                    }
-                    else
-                    {
-                        var newBalance = new TrxInventoryBalance
-                        {
-                            WarehouseId = req.WarehouseId,
-                            ProductId = item.ProductId,
-                            Quantity = -baseQty,
-                            LastUpdated = finalOrderDate
-                        };
-                        _context.TrxInventoryBalances.Add(newBalance);
-                        balanceMap[item.ProductId] = newBalance;
-                    }
-
-                    // Ghi lịch sử biến động thẻ kho trỏ tới phiếu xuất kho
-                    // (thời gian thẻ kho theo giờ Việt Nam như các nghiệp vụ kho khác; bán hàng không đổi giá vốn)
-                    var issuedBalance = balanceMap[item.ProductId];
-                    _context.TrxInventoryTransactions.Add(new TrxInventoryTransaction
-                    {
-                        WarehouseId = req.WarehouseId,
-                        ProductId = item.ProductId,
-                        TransactionType = "ISSUE_SALE",
-                        Quantity = -baseQty,
-                        ReferenceType = "STOCK_ISSUE",
-                        ReferenceId = stockIssue.StockIssueId,
-                        TransactionDate = VietnamTime.From(finalOrderDate),
-                        CreatedBy = currentUserId,
-                        // Giá trên thẻ kho theo đơn vị cơ bản
-                        TransactionPrice = rate > 0 ? Math.Round((orderItem.UnitPrice ?? 0) / rate, 2) : orderItem.UnitPrice,
-                        UnitCost = issuedBalance.UnitCost ?? prod.MovingAverageCost,
-                        BalanceAfter = issuedBalance.Quantity
-                    });
+                    // Trừ tồn + ghi thẻ kho qua sổ tồn kho dùng chung (như nhập hàng, chuyển hàng, hủy hóa đơn):
+                    // trừ vào dòng tồn chung (không vị trí, không lô) của kho xuất, tồn cuối trên thẻ kho = TỔNG tồn
+                    // của hàng trong kho. Xuất đúng giá vốn của kho nên bán hàng không đổi giá vốn.
+                    var key = new StockKey(req.WarehouseId, item.ProductId, null, null);
+                    await SeedCostAsync(key, prod, cancellationToken);
+                    var (_, warehouseCost) = await _ledger.GetBalanceAsync(key, cancellationToken);
+                    await _ledger.OutboundAsync(
+                        key, baseQty, warehouseCost, products,
+                        new StockRef("ISSUE_SALE", "STOCK_ISSUE", stockIssue.StockIssueId, currentUserId),
+                        cancellationToken,
+                        // Giá GD trên thẻ kho = giá bán theo đơn vị cơ bản
+                        transactionPrice: rate > 0 ? Math.Round((orderItem.UnitPrice ?? 0) / rate, 2) : orderItem.UnitPrice ?? 0,
+                        transactionDate: VietnamTime.From(finalOrderDate));
                 }
             }
 

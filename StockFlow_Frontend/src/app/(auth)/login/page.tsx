@@ -5,6 +5,7 @@
 // - apiClient coi 401 là hết phiên (xoá phiên, báo "Phiên đăng nhập đã hết hạn…"), sai ngữ cảnh khi đăng nhập.
 // - Giữ nguyên các thông báo lỗi riêng của trang (sai mật khẩu, không kết nối được máy chủ).
 
+import { firstPasswordViolation, passwordRuleMessage } from '@/lib/auth/passwordPolicy';
 import { tabSession } from '@/lib/auth/tabSession';
 import { useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
@@ -17,6 +18,9 @@ export default function LoginPage() {
   const router = useRouter();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [mustChange, setMustChange] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [invalid, setInvalid] = useState<InvalidField>(null);
@@ -33,6 +37,12 @@ export default function LoginPage() {
       return;
     }
 
+    if (mustChange) {
+      const violation = firstPasswordViolation(newPassword);
+      if (violation) return setError(passwordRuleMessage('Mật khẩu mới', violation));
+      if (newPassword === password) return setError('Mật khẩu mới không được trùng mật khẩu tạm.');
+      if (newPassword !== confirmation) return setError('Xác nhận mật khẩu không khớp.');
+    }
     setLoading(true);
     try {
       const res = await fetch(
@@ -40,12 +50,17 @@ export default function LoginPage() {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ username, password }),
+          body: JSON.stringify({ username, password, ...(mustChange ? { newPassword, confirmNewPassword: confirmation } : {}) }),
         }
       );
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        if (data?.mustChangePassword) {
+          setMustChange(true);
+          setShowPassword(false);
+          return;
+        }
         setError(data?.message ?? 'Tên đăng nhập hoặc mật khẩu không chính xác.');
         setInvalid('password');
         return;
@@ -62,7 +77,7 @@ export default function LoginPage() {
       const upperRole = String(rawRole).toUpperCase();
 
       let targetRole: 'ADMIN' | 'MANAGER' | 'SALES' | 'WAREHOUSE' | 'PRODUCTION' = 'SALES';
-      if (upperRole.includes('ADMIN')) targetRole = 'ADMIN';
+      if (upperRole === 'ADMIN' || upperRole === 'ROLE_ADMIN') targetRole = 'ADMIN';
       else if (upperRole.includes('MGR') || upperRole.includes('MANAGER')) targetRole = 'MANAGER';
       else if (upperRole.includes('WAREHOUSE') || upperRole.includes('KHO')) targetRole = 'WAREHOUSE';
       else if (upperRole.includes('PROD') || upperRole.includes('SANXUAT')) targetRole = 'PRODUCTION';
@@ -160,12 +175,25 @@ export default function LoginPage() {
             </button>
           </div>
 
+          {mustChange && (
+            <fieldset className="mt-5 space-y-3">
+              <legend className="font-semibold text-slate-800">Đặt mật khẩu mới để đăng nhập</legend>
+              <p className="text-sm text-slate-600">Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường, số và ký tự đặc biệt.</p>
+              <input type="password" autoComplete="new-password" aria-label="Mật khẩu mới" placeholder="Mật khẩu mới"
+                className="w-full rounded-lg border p-3" value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+              <input type="password" autoComplete="new-password" aria-label="Xác nhận mật khẩu mới" placeholder="Xác nhận mật khẩu mới"
+                className="w-full rounded-lg border p-3" value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+              <button type="button" className="text-sm underline" onClick={() => {
+                setMustChange(false); setNewPassword(''); setConfirmation(''); setPassword(''); setError('');
+              }}>Quay lại đăng nhập</button>
+            </fieldset>
+          )}
           <button
             type="submit"
             disabled={loading}
             className="w-full h-12 mt-10 rounded-lg bg-[#D71920] hover:bg-[#BE141B] active:bg-[#A51117] text-white text-[15px] font-medium transition disabled:opacity-60 disabled:cursor-not-allowed"
           >
-            {loading ? 'Đang đăng nhập...' : 'Đăng nhập'}
+            {loading ? 'Đang đăng nhập...' : mustChange ? 'Đổi mật khẩu và đăng nhập' : 'Đăng nhập'}
           </button>
         </form>
       </div>

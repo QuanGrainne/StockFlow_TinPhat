@@ -2,7 +2,7 @@
 // Service chuyên biệt xử lý Tài khoản Nhân viên (Staff Accounts - Người 1 phụ trách)
 
 import { tabSession } from '@/lib/auth/tabSession';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 import { StaffAccount, SystemUser } from '../types';
 
 // T18: đã bỏ dữ liệu giả. API lỗi thì ném lỗi để màn hình báo, không hiện nhân viên/trạng thái giả.
@@ -14,7 +14,14 @@ function toNumericStaffId(id: string): number {
   return numericId;
 }
 
+export type WarehouseStaff = Pick<StaffAccount, 'id' | 'code' | 'name' | 'status' | 'roleTitle' | 'department' | 'assignedWarehouses'>;
+
 export const staffService = {
+  getStaffSummary: () => apiClient.get<{ total: number; locked: number }>('/api/Staff/summary'),
+  getWarehouseStaff: () => apiClient.get<WarehouseStaff[]>('/api/Staff/warehouse-access'),
+  checkStaff: (fields: { exceptId?: number; username?: string; email?: string; phone?: string }) =>
+    apiClient.post<{ username: boolean; email: boolean; phone: boolean }>('/api/Staff/check', fields),
+
   async getStaffList(search?: string, statusFilter?: string, deptFilter?: string): Promise<StaffAccount[]> {
     const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
     const params = new URLSearchParams();
@@ -32,26 +39,26 @@ export const staffService = {
     try {
       return await apiClient.post<StaffAccount>('/api/Staff', payload, token);
     } catch (e) {
-      console.error('API createStaff failed:', e);
+      logApiError('API createStaff failed:', e);
       throw e;
     }
   },
 
-  async updateStaff(id: string, updates: Partial<StaffAccount>): Promise<StaffAccount> {
+  async updateStaff(id: string, updates: Partial<StaffAccount> & { previousWarehouses?: string[]; previousRole?: string }): Promise<StaffAccount> {
     const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
     const numericId = toNumericStaffId(id);
     try {
       return await apiClient.put<StaffAccount>(`/api/Staff/${numericId}`, updates, token);
     } catch (e) {
-      console.error('API updateStaff failed:', e);
+      logApiError('API updateStaff failed:', e);
       throw e;
     }
   },
 
-  async toggleStaffStatus(id: string): Promise<StaffAccount> {
+  async toggleStaffStatus(id: string, isActive: boolean): Promise<StaffAccount> {
     const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
     const numericId = toNumericStaffId(id);
-    const res = await apiClient.put<{ isActive: boolean }>(`/api/Staff/${numericId}/toggle-status`, {}, token);
+    const res = await apiClient.put<{ isActive: boolean }>(`/api/Staff/${numericId}/toggle-status?isActive=${isActive}`, {}, token);
     // Màn hình chỉ dùng status rồi tải lại danh sách từ server
     return {
       id,
@@ -138,8 +145,8 @@ export const staffService = {
     };
   },
 
-  async toggleUserStatus(id: string): Promise<SystemUser> {
-    const s = await this.toggleStaffStatus(id);
+  async toggleUserStatus(id: string, isActive: boolean): Promise<SystemUser> {
+    const s = await this.toggleStaffStatus(id, isActive);
     return {
       id: s.id,
       userCode: s.code,

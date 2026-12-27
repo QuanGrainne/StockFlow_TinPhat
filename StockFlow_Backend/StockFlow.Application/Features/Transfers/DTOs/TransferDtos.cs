@@ -119,6 +119,7 @@ public class ReceiveTransferItemRequest
 {
     public int? TransferItemId { get; set; }
     public int ProductId { get; set; }
+    [System.Text.Json.Serialization.JsonRequired]
     public decimal ReceivedQuantity { get; set; }
     /// <summary>Ghi chú dòng hàng lúc nhận (VD: "thiếu 1")</summary>
     public string? Notes { get; set; }

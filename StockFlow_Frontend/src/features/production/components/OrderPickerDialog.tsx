@@ -57,7 +57,7 @@ export function OrderPickerDialog({ title, statuses, emptyText, onClose, onPick 
     >
       <div className="relative mb-3">
         <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
-        <input
+        <input maxLength={255}
           autoFocus
           value={search}
           onChange={(e) => setSearch(e.target.value)}

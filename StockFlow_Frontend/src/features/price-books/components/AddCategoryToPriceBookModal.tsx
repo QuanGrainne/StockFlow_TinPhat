@@ -83,7 +83,7 @@ export default function AddCategoryToPriceBookModal({
           {/* Ô tìm kiếm */}
           <div className="relative">
             <Search size={14} className="absolute left-3 top-2.5 text-slate-400" />
-            <input
+            <input maxLength={255}
               type="text"
               value={searchKeyword}
               onChange={e => setSearchKeyword(e.target.value)}

@@ -90,8 +90,9 @@ public class NumericLimitRulesTests
         Assert.StartsWith("Giá bán không được vượt quá", ProductNumericLimits.Validate(0, Trillion + 1, 0, 0, 0, 0, 0));
     }
 
-    [Fact(DisplayName = "Import hàng hóa – tồn âm từ file KiotViet vẫn nhập được")]
-    public async Task Import_NegativeStock_IsAccepted()
+    // ProductNumericLimits nay CHẶN tồn âm khi import (trước đây chấp nhận để nhận file xuất từ KiotViet).
+    [Fact(DisplayName = "Import hàng hóa – tồn âm: báo lỗi kèm số dòng, không nhập")]
+    public async Task Import_NegativeStock_ReportsRow()
     {
         var db = TestStockFlowDbContext.Create();
         TestData.SeedMasterData(db);
@@ -101,7 +102,8 @@ public class NumericLimitRulesTests
         };
         var result = await new ImportProductsCommandHandler(db, new Mock<IImageStorage>(MockBehavior.Strict).Object)
             .Handle(new ImportProductsCommand(request), CancellationToken.None);
-        Assert.True(result.IsSuccess, result.Error);
+        Assert.False(result.IsSuccess);
+        Assert.Equal("Dòng 1: Tồn kho và định mức tồn không được âm.", result.Error);
     }
 
     [Fact(DisplayName = "Import hàng hóa – giá quá lớn: báo đúng số dòng sai")]

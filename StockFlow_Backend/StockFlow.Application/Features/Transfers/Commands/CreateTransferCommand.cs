@@ -62,8 +62,14 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
             return Result.Failure<TransferDetailDto>("Vui lòng chọn ít nhất 1 mặt hàng cần chuyển.");
         }
 
+        var draftError = await TransferHelper.ValidateDraftAsync(_context, req.SourceWarehouseId,
+            req.DestWarehouseId, req.Notes, req.Items, cancellationToken);
+        if (draftError != null) return Result.Failure<TransferDetailDto>(draftError);
+
         foreach (var it in req.Items)
         {
+            if (!StockQuantity.HasValidScale(it.Quantity))
+                return Result.Failure<TransferDetailDto>($"Số lượng chuyển có {StockQuantity.ScaleMessage}.");
             if (it.Quantity <= 0)
             {
                 return Result.Failure<TransferDetailDto>("Số lượng chuyển của các mặt hàng phải lớn hơn 0.");
@@ -106,6 +112,8 @@ public class CreateTransferCommandHandler : IRequestHandler<CreateTransferComman
                          string.Equals(req.Status, "COMPLETE", StringComparison.OrdinalIgnoreCase);
 
         var transferDate = TransferHelper.GetVietnamTime(req.TransferDate);
+        if (!isComplete && req.Status != null && !string.Equals(req.Status, TransferStatus.Draft, StringComparison.OrdinalIgnoreCase))
+            return Result.Failure<TransferDetailDto>("Trạng thái tạo phiếu chuyển không hợp lệ.");
         if (VietnamTime.IsFuture(transferDate))
             return Result.Failure<TransferDetailDto>("Thời gian chuyển hàng không được ở tương lai.");
 

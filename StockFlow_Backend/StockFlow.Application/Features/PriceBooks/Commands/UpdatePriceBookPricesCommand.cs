@@ -17,8 +17,33 @@ namespace StockFlow.Application.Features.PriceBooks.Commands;
 
 public record UpdatePriceBookPricesCommand(
     int PriceBookId,
-    List<UpdateProductPriceItemDto> Items
+    List<UpdateProductPriceItemDto> Items,
+    DateTime? ExpectedUpdatedAt = null
 ) : IRequest<Result>;
+
+public record SavePriceBatchCommand(List<UpdatePriceBookPricesCommand> Books) : IRequest<Result>;
+
+public class SavePriceBatchHandler(IStockFlowDbContext db, IMediator mediator)
+    : IRequestHandler<SavePriceBatchCommand, Result>
+{
+    public async Task<Result> Handle(SavePriceBatchCommand request, CancellationToken ct)
+    {
+        var books = request.Books;
+        if (books == null || books.Count == 0 || books.Any(b => b == null || b.Items == null || b.Items.Count == 0) ||
+            books.Select(b => b.PriceBookId).Distinct().Count() != books.Count)
+            return Result.Failure("Danh sách bảng giá trống, thiếu dòng hoặc trùng bảng giá.");
+
+        await using var transaction = await db.BeginTransactionAsync(ct);
+        foreach (var book in books.OrderBy(b => b.PriceBookId))
+        {
+            await db.AcquireTransactionLockAsync($"price-book:{book.PriceBookId}", ct);
+            var result = await mediator.Send(book, ct);
+            if (!result.IsSuccess) return result;
+        }
+        await transaction.CommitAsync(ct);
+        return Result.Success();
+    }
+}
 
 public class UpdatePriceBookPricesCommandValidator : AbstractValidator<UpdatePriceBookPricesCommand>
 {
@@ -52,7 +77,7 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
     {
         if (request.Items == null || !request.Items.Any())
         {
-            return Result.Success();
+            return Result.Failure("Vui lòng nhập ít nhất một dòng giá.");
         }
 
         var pb = await _context.MstPriceBooks
@@ -63,11 +88,23 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
             return Result.Failure("Không tìm thấy bảng giá.");
         }
 
+        if (request.ExpectedUpdatedAt.HasValue && (pb.UpdatedAt ?? pb.CreatedAt) != request.ExpectedUpdatedAt)
+            return Result.Failure($"Bảng giá {pb.PriceBookName} đã thay đổi. Vui lòng tải lại trang và kiểm tra giá trước khi lưu.");
+        if (!pb.IsDefault && !string.IsNullOrWhiteSpace(pb.FormulaBaseType))
+            return Result.Failure("Hãy tắt liên kết công thức trước khi sửa giá trực tiếp.");
+        if (request.Items.Any(i => i == null))
+            return Result.Failure("Dòng giá không hợp lệ.");
+        if (request.Items.GroupBy(i => (i.ProductId, Unit: i.UnitCode?.Trim().ToUpperInvariant() ?? ""))
+            .Any(g => g.Count() > 1))
+            return Result.Failure("Trùng hàng hóa và đơn vị tính trong cùng bảng giá.");
+
         // Chặn đơn giá vô lý / tràn cột numeric ngay từ đầu (áp cho cả giá đơn vị quy đổi)
         foreach (var item in request.Items)
         {
             if (item.ProductId <= 0)
                 return Result.Failure("ID sản phẩm không hợp lệ.");
+            if (decimal.Truncate(item.Price) != item.Price)
+                return Result.Failure("Đơn giá VNĐ phải là số nguyên.");
             if (item.Price < 0)
                 return Result.Failure("Đơn giá không được âm.");
             if (item.Price > PriceBookFormulaRules.MaxPrice)
@@ -124,84 +161,13 @@ public class UpdatePriceBookPricesCommandHandler : IRequestHandler<UpdatePriceBo
 
         pb.UpdatedAt = VietnamTime.Now;
 
+        var prices = baseItems.ToDictionary(i => i.ProductId, i => i.Price);
         if (products != null)
-        {
-            var priceLookup = baseItems
-                .GroupBy(x => x.ProductId)
-                .ToDictionary(g => g.Key, g => Math.Max(0, g.Last().Price));
-            foreach (var prod in products)
-            {
-                if (priceLookup.TryGetValue(prod.ProductId, out var newStdPrice))
-                {
-                    prod.StandardPrice = newStdPrice;
-                }
-            }
+            foreach (var product in products)
+                product.StandardPrice = prices[product.ProductId];
 
-            // Tìm các bảng giá phụ thuộc theo công thức
-            var dependentBooks = await _context.MstPriceBooks
-                .Where(b => b.IsActive && !b.IsDefault &&
-                    (b.FormulaBaseType == "STANDARD" ||
-                     (b.FormulaBaseType == "PRICE_BOOK" && b.FormulaBasePriceBookId == pb.PriceBookId)))
-                .ToListAsync(cancellationToken);
-
-            if (dependentBooks.Any())
-            {
-                var depBookIds = dependentBooks.Select(b => b.PriceBookId).ToList();
-                var depExistingItems = await _context.DtlPriceBookItems
-                    .Where(i => depBookIds.Contains(i.PriceBookId) && productIds.Contains(i.ProductId))
-                    .ToListAsync(cancellationToken);
-
-                var depItemMap = depExistingItems
-                    .GroupBy(i => (i.PriceBookId, i.ProductId))
-                    .ToDictionary(g => g.Key, g => g.First());
-
-                // Kiểm tra trước toàn bộ giá tính lại: tránh lưu nửa chừng rồi mới phát hiện tràn giới hạn
-                var productCodeMap = products.ToDictionary(p => p.ProductId, p => p.ProductCode ?? $"#{p.ProductId}");
-                foreach (var depBook in dependentBooks)
-                {
-                    foreach (var item in baseItems)
-                    {
-                        var checkPrice = PriceFormulaCalculator.CalculatePrice(
-                            Math.Max(0, item.Price), depBook.FormulaOperator, depBook.FormulaValue, depBook.FormulaUnit);
-                        var priceError = PriceBookFormulaRules.ValidateResultPrice(
-                            checkPrice, productCodeMap.GetValueOrDefault(item.ProductId, $"#{item.ProductId}"), depBook.PriceBookName);
-                        if (priceError != null) return Result.Failure(priceError);
-                    }
-                }
-
-                foreach (var depBook in dependentBooks)
-                {
-                    foreach (var item in baseItems)
-                    {
-                        var basePrice = Math.Max(0, item.Price);
-                        var calculatedPrice = PriceFormulaCalculator.CalculatePrice(
-                            basePrice,
-                            depBook.FormulaOperator,
-                            depBook.FormulaValue,
-                            depBook.FormulaUnit
-                        );
-
-                        if (depItemMap.TryGetValue((depBook.PriceBookId, item.ProductId), out var existingDepItem))
-                        {
-                            existingDepItem.Price = calculatedPrice;
-                            existingDepItem.UpdatedAt = VietnamTime.Now;
-                        }
-                        else
-                        {
-                            await _context.DtlPriceBookItems.AddAsync(new DtlPriceBookItem
-                            {
-                                PriceBookId = depBook.PriceBookId,
-                                ProductId = item.ProductId,
-                                Price = calculatedPrice,
-                                UpdatedAt = VietnamTime.Now
-                            }, cancellationToken);
-                        }
-                    }
-
-                    depBook.UpdatedAt = VietnamTime.Now;
-                }
-            }
-        }
+        var error = await LinkedPrices.PropagateAsync(_context, pb.PriceBookId, pb.IsDefault, prices, cancellationToken);
+        if (error != null) return Result.Failure(error);
 
         await _context.SaveChangesAsync(cancellationToken);
 

@@ -26,6 +26,7 @@ export function DiscountInput({
   base,
   onChange,
   className = 'w-full',
+  validateRange = false,
   percentHint,
   popoverClassName = 'w-[340px]',
 }: {
@@ -34,6 +35,8 @@ export function DiscountInput({
   base: number;
   onChange: (value: number, type: DiscountType) => void;
   className?: string;
+  /** Chặn gõ hoặc dán mức giảm vượt 100% hoặc số tiền gốc. */
+  validateRange?: boolean;
   /** Hậu tố trong tooltip khi giảm theo %, VD "/ đơn vị" */
   percentHint?: string;
   /** Độ rộng popover (sidebar hẹp hơn bảng) */
@@ -44,8 +47,6 @@ export function DiscountInput({
   const inputRef = useRef<HTMLInputElement>(null);
   // Chuỗi đang gõ (cho phép "12,5" với %), tách khỏi giá trị số để không mất dấu phẩy khi đang nhập
   const [text, setText] = useState(() => formatDiscountValue(value, type));
-  // Lỗi hiển thị trong popover khi số tiền giảm (VND) vượt ngưỡng đơn giá tối đa
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   // Số chữ số trước con trỏ cần khôi phục sau khi `text` đổi (chặn ký tự nhánh VND) — pattern NumberInput.tsx
   const pendingCaretDigits = useRef<number | null>(null);
 
@@ -80,7 +81,6 @@ export function DiscountInput({
   // Đổi đơn vị thì quy đổi để giữ nguyên số tiền giảm
   const switchType = (next: DiscountType) => {
     if (next === type) return;
-    setErrorMsg(null);
     const converted =
       next === 'PERCENT'
         ? base > 0
@@ -95,19 +95,20 @@ export function DiscountInput({
     if (type === 'PERCENT') {
       // Cho phép 1 dấu phẩy thập phân, tối đa 2 chữ số sau dấu phẩy
       let cleaned = input.value.replace(/[^\d,]/g, '');
+      if (validateRange && (!/^\d*(,\d{0,2})?$/.test(cleaned) || Number(cleaned.replace(',', '.')) > 100)) return;
       const [intPart, ...rest] = cleaned.split(',');
       cleaned = rest.length > 0 ? `${intPart},${rest.join('').slice(0, 2)}` : intPart;
       const num = Math.min(parseFloat(cleaned.replace(',', '.')) || 0, 100);
-      setText(num >= 100 ? '100' : cleaned);
-      setErrorMsg(null);
+      setText(!validateRange && num >= 100 ? '100' : cleaned);
       onChange(num, 'PERCENT');
     } else {
-      // Chặn NGAY khi gõ/dán nếu khiến giá trị vượt mốc đơn giá tối đa (10^12), không đợi submit
-      const result = guardUnitPriceKeystroke(input, value, MAX_DISCOUNT_AMOUNT_DIGITS);
+      const limit = validateRange
+        ? String(Math.min(MAX_DISCOUNT_AMOUNT, Math.max(0, Math.round(base))))
+        : MAX_DISCOUNT_AMOUNT_DIGITS;
+      const result = guardUnitPriceKeystroke(input, value, limit);
       if (!result) return; // bị chặn, DOM đã tự khôi phục giá trị cũ, không gọi onChange
       pendingCaretDigits.current = result.digitsBeforeCaret;
       setText(result.numericValue.toLocaleString('vi-VN'));
-      setErrorMsg(null);
       onChange(result.numericValue, 'VND');
     }
   };
@@ -119,7 +120,6 @@ export function DiscountInput({
         onClick={() => {
           if (!open) {
             setText(formatDiscountValue(value, type));
-            setErrorMsg(null);
           }
           setOpen((v) => !v);
         }}
@@ -164,7 +164,6 @@ export function DiscountInput({
               </div>
             </div>
           </div>
-          {errorMsg && <div className="mt-1.5 text-[11px] font-medium text-rose-600">{errorMsg}</div>}
         </div>
       )}
     </div>

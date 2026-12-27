@@ -72,6 +72,38 @@ builder.Services.AddCors(options =>
 builder.Services.AddAuthentication(Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                var identity = context.Principal?.Identity as System.Security.Claims.ClaimsIdentity;
+                if (identity == null || !int.TryParse(identity.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id))
+                {
+                    context.Fail("Phiên đăng nhập không hợp lệ.");
+                    return;
+                }
+                var db = context.HttpContext.RequestServices.GetRequiredService<StockFlow.Application.Common.Interfaces.IStockFlowDbContext>();
+                var account = await db.SecUsers.AsNoTracking().Where(u => u.UserId == id && u.IsActive != false)
+                    .Select(u => new
+                    {
+                        u.SessionVersion,
+                        Roles = u.JncUserRoles.Select(r => r.Role.RoleName).ToList(),
+                        Warehouses = u.JncUserWarehouseAccesses.Where(w => w.Warehouse.IsActive != false)
+                            .Select(w => w.WarehouseId).ToList()
+                    }).SingleOrDefaultAsync(context.HttpContext.RequestAborted);
+                if (account == null || (identity.FindFirst("SessionVersion")?.Value ?? "0") != account.SessionVersion.ToString())
+                {
+                    context.Fail("Phiên đăng nhập không còn hiệu lực.");
+                    return;
+                }
+                foreach (var claim in identity.Claims.Where(c => c.Type == identity.RoleClaimType || c.Type == "WarehouseId").ToList())
+                    identity.RemoveClaim(claim);
+                foreach (var role in account.Roles)
+                    if (!string.IsNullOrWhiteSpace(role)) identity.AddClaim(new(identity.RoleClaimType, role));
+                foreach (var warehouse in account.Warehouses)
+                    identity.AddClaim(new("WarehouseId", warehouse.ToString()));
+            }
+        };
         options.TokenValidationParameters = new()
         {
             ValidateIssuer = true,

@@ -18,7 +18,8 @@ import { salesReturnService } from '@/features/sales-returns/services/salesRetur
 import { posService } from '../services/posService';
 import type { PosCustomer } from '../types';
 import type { PayMethod, PosLine, PosTab } from '../utils/posTabs';
-import { acceptDigits, formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
+import { acceptDigits, formatMoneyDisplay, roundQuantity, QUANTITY_DECIMALS, MAX_QUANTITY } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 const fmt = (n: number) => formatMoneyDisplay(n || 0);
 const PAY_METHODS: { value: PayMethod; label: string }[] = [
@@ -73,7 +74,7 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
 
   const updateLine = (key: string, patch: Partial<PosLine>) =>
     onChange((t) => ({ lines: t.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)), paid: null }));
-  const setQty = (l: PosLine, q: number) => updateLine(l.key, { quantity: Math.max(0, Math.min(l.maxQty ?? MAX_QUANTITY, q)) });
+  const setQty = (l: PosLine, q: number) => updateLine(l.key, { quantity: roundQuantity(Math.max(0, Math.min(l.maxQty ?? MAX_QUANTITY, q))) });
 
   const active = tab.lines.filter((l) => l.quantity > 0);
   const totalQty = active.reduce((s, l) => s + l.quantity, 0);
@@ -107,6 +108,8 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
     if (submitting || (!tab.returnInvoiceId && !isQuick)) return;
     if (!canReturn) return message.error('Vai trò của bạn chưa được phân quyền chức năng Trả hàng.');
     if (active.length === 0) return message.warning('Chọn ít nhất 1 hàng hóa với số lượng trả lớn hơn 0.');
+    if (!isQuick && active.some((l) => l.returnSalePrice != null && l.unitPrice !== l.returnSalePrice))
+      return message.error('Giá trả phải bằng giá bán trên hóa đơn gốc. Vui lòng chọn lại hóa đơn.');
     if (walkIn && refund < mustRefund) return message.error('Khách lẻ không có công nợ — phải trả đủ tiền cho khách.');
     if (discountTooLow)
       return message.error(
@@ -226,14 +229,11 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
                         >
                           <Minus size={15} />
                         </button>
-                        <input
-                          inputMode="numeric"
+                        {/* SL trả lẻ tối đa 2 chữ số thập phân (vd trả 0,5 kg) */}
+                        <DecimalInput
                           value={l.quantity}
-                          onChange={(e) => {
-                            const v = acceptDigits(e.target.value, l.quantity, MAX_QUANTITY_DIGITS);
-                            if (v !== null) setQty(l, v);
-                          }}
-                          onFocus={(e) => e.target.select()}
+                          decimals={QUANTITY_DECIMALS}
+                          onChange={(v) => setQty(l, v ?? 0)}
                           className={`w-12 text-center bg-transparent border-b outline-none py-0.5 ${
                             l.quantity === 0 ? 'border-[#fb2c36] text-[#fb2c36]' : 'border-slate-300 focus:border-[#0070f4]'
                           }`}
@@ -295,7 +295,7 @@ export function ReturnTabView({ tab, userName, onChange, onDone, canReturn, ware
         {isQuick && !tab.customer && (
           <div className="relative mt-3">
             <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484]" />
-            <input
+            <input maxLength={255}
               value={customerQuery}
               onChange={(e) => setCustomerQuery(e.target.value)}
               placeholder="Tìm khách hàng (bỏ trống = Khách lẻ)"

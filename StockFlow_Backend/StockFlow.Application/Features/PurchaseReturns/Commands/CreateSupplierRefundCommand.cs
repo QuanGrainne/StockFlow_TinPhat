@@ -1,3 +1,4 @@
+using StockFlow.Application.Features.Purchases.Helpers;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
@@ -32,6 +33,10 @@ public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundC
         if (!_currentUser.UserId.HasValue)
             return Result.Failure<PurchaseReturnDetailDto>("Không xác định được người dùng đăng nhập.");
 
+        await using var transaction = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync($"purchase-return:{command.PurchaseReturnId}", ct);
+        if (PurchaseValidation.Payment(command.Request.Amount, command.Request.PaymentMethod) is string paymentError)
+            return Result.Failure<PurchaseReturnDetailDto>(paymentError);
         var ret = await _context.TrxPurchaseReturns
             .FirstOrDefaultAsync(r => r.PurchaseReturnId == command.PurchaseReturnId, ct);
         if (ret == null)
@@ -41,6 +46,8 @@ public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundC
         if (!PurchaseReturnLogic.Is(ret.Status, PurchaseReturnLogic.Completed))
             return Result.Failure<PurchaseReturnDetailDto>("Chỉ thu tiền được cho phiếu trả hàng nhập đã hoàn thành.");
 
+        if (ret.GrId is int linkedReceiptId)
+            await _context.AcquireTransactionLockAsync($"goods-receipt:{linkedReceiptId}", ct);
         var paymentDate = VietnamTime.From(command.Request.PaymentDate);
         if (VietnamTime.IsFuture(paymentDate) || VietnamTime.Before(paymentDate, ret.ReturnDate))
             return Result.Failure<PurchaseReturnDetailDto>("Thời gian thu tiền phải từ lúc trả hàng đến hiện tại.");
@@ -57,12 +64,13 @@ public class CreateSupplierRefundHandler : IRequestHandler<CreateSupplierRefundC
         if (partner == null)
             return Result.Failure<PurchaseReturnDetailDto>("Không tìm thấy nhà cung cấp của phiếu trả.");
 
-        await using var transaction = await _context.BeginTransactionAsync(ct);
         try
         {
             // Dùng chung dãy số với phiếu thu khách để mã PT... không trùng (trước đây seq_supplier_refund → trùng mã)
             var code = $"PT{await _context.GetNextSequenceValueAsync(
                 Suppliers.Commands.CreateSupplierRefundReceiptCommandHandler.VoucherSequence, ct):D6}";
+            if (PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, amount) is string payableError)
+                return Result.Failure<PurchaseReturnDetailDto>(payableError);
             var method = string.IsNullOrWhiteSpace(command.Request.PaymentMethod)
                 ? "CASH"
                 : command.Request.PaymentMethod.Trim().ToUpperInvariant();

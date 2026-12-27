@@ -21,12 +21,28 @@ internal static class ProductFormValidation
         if (initialStock.HasValue || stocks.Any(s => s == null || s.WarehouseId <= 0 ||
             s.Quantity is < 0 or > MoneyValidationConstants.MaxQuantity))
             return "Dữ liệu tồn kho không hợp lệ.";
+        if (stocks.Any(s => !StockQuantity.HasValidScale(s.Quantity)))
+            return $"Số lượng tồn từng kho có {StockQuantity.ScaleMessage}.";
         var ids = stocks.Select(s => s.WarehouseId).ToArray();
         if (ids.Distinct().Count() != ids.Length) return "Kho bị trùng.";
         if (await db.MstWarehouses.CountAsync(w => ids.Contains(w.WarehouseId) && w.IsActive != false, ct) != ids.Length)
             return "Kho không tồn tại hoặc đã ngừng hoạt động.";
         foreach (var id in ids)
             if (!await user.HasWarehouseAccessAsync(id, ct)) return $"Bạn không có quyền cập nhật tồn kho tại kho ID {id}.";
+        return null;
+    }
+
+    public static async Task<string?> OtherReferenceAsync(IStockFlowDbContext db, int id, CancellationToken ct)
+    {
+        if (await db.DtlStockTransferItems.AnyAsync(i => i.ProductId == id, ct)) return "phiếu chuyển hàng";
+        if (await db.DtlStocktakeItems.AnyAsync(i => i.ProductId == id, ct)) return "phiếu kiểm kho";
+        if (await db.DtlPurchaseOrderItems.AnyAsync(i => i.ProductId == id, ct)) return "đơn mua hàng";
+        if (await db.DtlPurchaseReturnItems.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.DtlReturnRequestItems.AnyAsync(i => i.ProductId == id, ct)) return "phiếu trả hàng";
+        if (await db.MstBoms.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.DtlBomItems.AnyAsync(i => i.MaterialId == id, ct)) return "định mức nguyên vật liệu";
+        if (await db.DtlProductionPlanItems.AnyAsync(i => i.ProductId == id, ct) ||
+            await db.DtlProductionOrderItems.AnyAsync(i => i.ProductId == id, ct)) return "kế hoạch hoặc lệnh sản xuất";
         return null;
     }
 

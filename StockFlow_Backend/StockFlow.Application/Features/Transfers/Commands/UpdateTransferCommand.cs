@@ -66,6 +66,10 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
             return Result.Failure<TransferDetailDto>("Vui lòng chọn ít nhất 1 mặt hàng cần chuyển.");
         }
 
+        var draftError = await TransferHelper.ValidateDraftAsync(_context, transfer.SourceWarehouseId,
+            req.DestWarehouseId, req.Notes, req.Items, cancellationToken);
+        if (draftError != null) return Result.Failure<TransferDetailDto>(draftError);
+
         if (req.Items.Any(it => it.TransferPrice < 0))
         {
             return Result.Failure<TransferDetailDto>("Giá chuyển không được âm.");
@@ -76,6 +80,10 @@ public class UpdateTransferCommandHandler : IRequestHandler<UpdateTransferComman
             return Result.Failure<TransferDetailDto>($"Giá chuyển không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} đ.");
         }
 
+        if (req.Items.Any(it => it.Quantity <= 0))
+            return Result.Failure<TransferDetailDto>("Số lượng chuyển phải lớn hơn 0.");
+        if (req.Items.Any(it => !StockQuantity.HasValidScale(it.Quantity)))
+            return Result.Failure<TransferDetailDto>($"Số lượng chuyển có {StockQuantity.ScaleMessage}.");
         if (req.Items.Any(it => it.Quantity > MoneyValidationConstants.MaxQuantity))
         {
             return Result.Failure<TransferDetailDto>($"Số lượng chuyển không được vượt quá {MoneyValidationConstants.MaxQuantity:N0}.");

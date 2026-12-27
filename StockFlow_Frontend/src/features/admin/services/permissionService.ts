@@ -2,7 +2,7 @@
 // Service chuyên biệt xử lý Vai trò & Phân quyền Kho (Roles & Warehouse Permissions - Người 2 phụ trách)
 
 import { tabSession } from '@/lib/auth/tabSession';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 import { ADMIN_LOCKED_FEATURES, NAV_ITEMS_FLAT } from '@/lib/navigation/navbar';
 import { ROLE_SWITCHER_ENABLED } from '@/lib/auth/flags';
 import {
@@ -55,11 +55,11 @@ let permissionMatrices: Record<string, PermissionMatrixModule[]> = {
 
 export const permissionService = {
   // ─── 1. Physical Warehouses (Data Isolation - Phân quyền kho) ─────────────
-  async getWarehouseFacilities(): Promise<WarehouseFacility[]> {
+  async getWarehouseFacilities(requireFresh = false): Promise<WarehouseFacility[]> {
     try {
       const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
       const apiData = await apiClient.get<any[]>('/api/warehouses', token);
-      if (Array.isArray(apiData) && apiData.length > 0) {
+      if (Array.isArray(apiData)) {
         const mapped: WarehouseFacility[] = apiData
           .filter((w: any) => w.isActive !== false && w.status !== 'INACTIVE')
           .map((w: any, index: number) => ({
@@ -84,9 +84,11 @@ export const permissionService = {
         return mapped;
       }
     } catch (err) {
+      if (requireFresh) throw err;
       console.warn('API getWarehouseFacilities failed, falling back to cache:', err);
     }
 
+    if (requireFresh) throw new Error('Không tải được danh sách kho.');
     // Fallback: check localStorage cache
     if (typeof window !== 'undefined') {
       try {
@@ -154,7 +156,7 @@ export const permissionService = {
         token
       );
     } catch (err) {
-      console.error('API createWarehouse failed:', err);
+      logApiError('API createWarehouse failed:', err);
       throw err;
     }
 
@@ -214,7 +216,7 @@ export const permissionService = {
           token
         );
       } catch (err) {
-        console.error('API updateWarehouse failed:', err);
+        logApiError('API updateWarehouse failed:', err);
         throw err;
       }
     }
@@ -264,8 +266,8 @@ export const permissionService = {
       try {
         await apiClient.delete<any>(`/api/warehouses/${numericId}`, token);
       } catch (err: any) {
-        console.error('API deleteWarehouse failed:', err);
-        throw new Error(err.message || 'Không thể xóa cơ sở kho từ máy chủ');
+        logApiError('API deleteWarehouse failed:', err);
+        throw err;
       }
     }
 
@@ -285,25 +287,11 @@ export const permissionService = {
     return true;
   },
 
-  async updateWarehousePermissions(staffId: string, assignedWarehouses: string[]): Promise<StaffAccount> {
+  async updateWarehousePermissions(staffId: string, assignedWarehouses: string[], previousWarehouses: string[]): Promise<StaffAccount> {
     const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
-    const numericId = parseInt(staffId.replace(/\D/g, ''), 10);
-
-    if (!isNaN(numericId) && numericId > 0) {
-      try {
-        await apiClient.put(
-          `/api/warehousepermissions/${numericId}`,
-          {
-            assignedWarehouses,
-          },
-          token
-        );
-      } catch (err) {
-        // Không lưu tạm phía client khi server từ chối (VD: 403 không phải Admin) để tránh hiển thị sai trạng thái.
-        console.error('API updateWarehousePermissions failed:', err);
-        throw err;
-      }
-    }
+    const numericId = Number(staffId);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) throw new Error('Mã nhân viên không hợp lệ.');
+    await apiClient.put(`/api/warehousepermissions/${numericId}`, { assignedWarehouses, previousWarehouses }, token);
 
     // Màn hình không dùng giá trị trả về (tải lại danh sách từ server); giữ kiểu StaffAccount.
     return {
@@ -327,10 +315,10 @@ export const permissionService = {
     const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
     const data = await apiClient.get<RoleDefinition[]>('/api/Roles', token);
     if (Array.isArray(data) && data.length > 0) {
-      roleDefinitions = data;
+      roleDefinitions = [...data];
       return data;
     }
-    return [...roleDefinitions];
+    return [];
   },
 
   async createRole(payload: { name: string; code: string; description?: string; rank?: string }): Promise<RoleDefinition> {
@@ -340,12 +328,12 @@ export const permissionService = {
       roleDefinitions.push(created);
       return created;
     } catch (e) {
-      console.error('API createRole failed:', e);
+      logApiError('API createRole failed:', e);
       throw e;
     }
   },
 
-  async updateRole(idOrCode: string, payload: { name: string; description?: string }): Promise<RoleDefinition | null> {
+  async updateRole(idOrCode: string, payload: { name: string; description?: string; previousName?: string; previousDescription?: string }): Promise<RoleDefinition | null> {
     const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
     try {
       const updated = await apiClient.put<RoleDefinition>(`/api/Roles/${encodeURIComponent(idOrCode)}`, payload, token);
@@ -355,7 +343,7 @@ export const permissionService = {
       }
       return updated;
     } catch (e) {
-      console.error('API updateRole failed:', e);
+      logApiError('API updateRole failed:', e);
       throw e;
     }
   },
@@ -367,7 +355,7 @@ export const permissionService = {
       roleDefinitions = roleDefinitions.filter(r => r.id !== idOrCode && r.code !== idOrCode);
       return true;
     } catch (e) {
-      console.error('API deleteRole failed:', e);
+      logApiError('API deleteRole failed:', e);
       throw e;
     }
   },
@@ -410,7 +398,7 @@ export const permissionService = {
     try {
       await apiClient.put(`/api/Roles/${encodeURIComponent(roleCode)}/permissions`, modules, token);
     } catch (e) {
-      console.error(`API savePermissionMatrix for ${roleCode} failed:`, e);
+      logApiError(`API savePermissionMatrix for ${roleCode} failed:`, e);
       throw e;
     }
 
@@ -441,17 +429,12 @@ export const permissionService = {
     const matrix: Record<string, string[]> = {};
     for (const r of rows) matrix[r.roleCode] = r.features;
 
-    // One-time: đẩy ma trận cũ lưu trên trình duyệt lên server cho các vai trò server chưa cấu hình
-    const pushed = await pushLegacyLocalMatrix(rows);
-    if (pushed) {
-      for (const [role, feats] of Object.entries(pushed)) matrix[role] = feats;
-    }
     matrixCache = { token: authToken() ?? '', at: Date.now(), matrix };
     return matrix;
   },
 
-  async saveFeatureMatrix(matrix: Record<string, string[]>): Promise<boolean> {
-    await apiClient.put('/api/Roles/feature-matrix', matrix, authToken());
+  async saveFeatureMatrix(matrix: Record<string, string[]>, previous: Record<string, string[]>): Promise<boolean> {
+    await apiClient.put('/api/Roles/feature-matrix/changes', { matrix, previous }, authToken());
     clearFeatureCaches();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('stockflow_permissions_updated'));
@@ -474,12 +457,14 @@ export const permissionService = {
       if (myFeaturesCache && myFeaturesCache.token === token && Date.now() - myFeaturesCache.at < CACHE_MS) {
         feats = myFeaturesCache.feats;
       } else {
-        myFeaturesInflight ??= apiClient
-          .get<string[]>('/api/Roles/my-features', token || undefined)
-          .finally(() => {
-            myFeaturesInflight = null;
-          });
-        feats = await myFeaturesInflight;
+        if (!myFeaturesInflight || myFeaturesInflight.token !== token) {
+          const request = apiClient.get<string[]>('/api/Roles/my-features', token || undefined)
+            .finally(() => {
+              if (myFeaturesInflight?.request === request) myFeaturesInflight = null;
+            });
+          myFeaturesInflight = { token, request };
+        }
+        feats = await myFeaturesInflight.request;
         myFeaturesCache = { token, at: Date.now(), feats };
       }
     }
@@ -504,7 +489,7 @@ interface RoleFeaturesRow {
 /** Không giữ tạm: mỗi lần mở / chuyển trang đều hỏi lại server, Admin bỏ tick là trang bị chặn ngay */
 const CACHE_MS = 0;
 let myFeaturesCache: { token: string; at: number; feats: string[] } | null = null;
-let myFeaturesInflight: Promise<string[]> | null = null;
+let myFeaturesInflight: { token: string; request: Promise<string[]> } | null = null;
 let matrixCache: { token: string; at: number; matrix: Record<string, string[]> } | null = null;
 let lastAllowed: { token: string; role: string; feats: Set<string> } | null = null;
 
@@ -516,43 +501,6 @@ function clearFeatureCaches() {
   myFeaturesCache = null;
   matrixCache = null;
   lastAllowed = null;
-}
-
-const LEGACY_MATRIX_KEY = 'stockflow_feature_matrix';
-const LEGACY_SYNCED_KEY = 'stockflow_feature_matrix_synced_server_v1';
-
-/**
- * Trước đây ma trận chỉ lưu trong localStorage của trình duyệt Admin. Lần đầu mở sau khi chuyển lên server:
- * vai trò nào server chưa cấu hình mà trình duyệt có ma trận cũ thì đẩy lên (chỉ Admin lưu được).
- */
-async function pushLegacyLocalMatrix(rows: RoleFeaturesRow[]): Promise<Record<string, string[]> | null> {
-  if (typeof window === 'undefined' || localStorage.getItem(LEGACY_SYNCED_KEY)) return null;
-  const raw = localStorage.getItem(LEGACY_MATRIX_KEY);
-  if (!raw) {
-    localStorage.setItem(LEGACY_SYNCED_KEY, 'true');
-    return null;
-  }
-  try {
-    const local = JSON.parse(raw) as Record<string, unknown>;
-    const payload: Record<string, string[]> = {};
-    for (const row of rows) {
-      const feats = local[row.roleCode];
-      if (!row.configured && Array.isArray(feats)) {
-        payload[row.roleCode] = migrateFeatureList(row.roleCode, feats.map(String));
-      }
-    }
-    if (Object.keys(payload).length > 0) {
-      await apiClient.put('/api/Roles/feature-matrix', payload, authToken());
-    }
-    localStorage.setItem(LEGACY_SYNCED_KEY, 'true');
-    localStorage.removeItem(LEGACY_MATRIX_KEY);
-    return Object.keys(payload).length > 0 ? payload : null;
-  } catch (e) {
-    const status = (e as { status?: number }).status;
-    // Không phải Admin (403): bỏ qua, không thử lại
-    if (status === 403) localStorage.setItem(LEGACY_SYNCED_KEY, 'true');
-    return null;
-  }
 }
 
 export interface NavFeatureConfig {
@@ -642,26 +590,3 @@ export const DEFAULT_ROLE_FEATURE_PERMS: Record<string, string[]> = {
   ROLE_WAREHOUSE: ['feat-goods', ...STOCK_FEATS, ...PURCHASE_FEATS],
   ROLE_PRODUCTION: ['feat-goods', ...PROD_ACCOUNTANT_FEATS],
 };
-
-/**
- * Chuyển ma trận đã lưu (bộ chức năng cũ) sang bộ chức năng mới theo navbar:
- * tách chức năng gộp thành từng mục, bỏ các nhóm đã gỡ khỏi navbar (Quản trị kho, Đối tác & Công nợ, Tài chính & Báo cáo).
- */
-function migrateFeatureList(role: string, feats: string[]): string[] {
-  const out = new Set(feats);
-  const addIf = (has: string, add: string[]) => {
-    if (out.has(has)) add.forEach((a) => out.add(a));
-  };
-  addIf('feat-goods', ['feat-price-books']);
-  addIf('feat-sales', SALES_FEATS);
-  addIf('feat-purchase', ['feat-purchase-orders', 'feat-purchase-returns']);
-  addIf('feat-partner', ['feat-customers']);
-  // Nhân viên: gộp "Tất cả nhân sự" + "Đang hoạt động" thành 1 mục
-  addIf('feat-staff-active', ['feat-staff']);
-  addIf('feat-roles', ['feat-role-matrix']);
-  // Phân quyền kho: gộp "Danh sách quyền kho" + "Cơ sở kho" thành 1 mục
-  addIf('feat-warehouse-facilities', ['feat-warehouse-perms']);
-  if (role === 'ROLE_ADMIN') out.add('feat-dashboard');
-  const valid = new Set(NAVBAR_FEATURES.map((f) => f.id));
-  return [...out].filter((id) => valid.has(id));
-}

@@ -45,7 +45,9 @@ public sealed class WarehouseIsolationTests : InventoryTestBase
     private async Task<ApiResult> SetWarehousesAsync(TestUser user, params int[] warehouseIds)
     {
         var admin = await ClientAsync(TestDataSeeder.Admin);
-        var res = await PutAsync(admin, $"/api/WarehousePermissions/{Ids.UserId(user)}", new { warehouseIds, assignedWarehouses = Array.Empty<string>() });
+        // StaffRules.WarehousesAsync chỉ nhận ĐÚNG MỘT trong hai danh sách: gửi kèm assignedWarehouses
+        // (dù rỗng) khiến cả hai cùng khác null → bị từ chối. Danh sách rỗng của warehouseIds = thu hồi hết.
+        var res = await PutAsync(admin, $"/api/WarehousePermissions/{Ids.UserId(user)}", new { warehouseIds });
         Step($"Admin đặt quyền kho {user.Username} = [{string.Join(", ", warehouseIds)}]: {res.StatusCode}");
         return res;
     }
@@ -126,7 +128,7 @@ public sealed class WarehouseIsolationTests : InventoryTestBase
         var c = await ClientAsync(TestDataSeeder.OpsK002); // User C: chỉ K002
 
         var dispatch = await PostAsync(c, $"/api/transfers/{draft}/complete");
-        var receive = await PostAsync(c, $"/api/transfers/{inTransit}/receive", Receive(null, (Ids.PTest, 10m)));
+        var receive = await PostAsync(c, $"/api/transfers/{inTransit}/receive", await ReceiveAsync(inTransit, null, (Ids.PTest, 10m)));
 
         var check = new Checks(Output);
         check.True("Xuất phiếu nháp từ K001 bị từ chối", !dispatch.IsSuccess, $"{dispatch.StatusCode} {dispatch.Message}");
@@ -207,11 +209,17 @@ public sealed class WarehouseIsolationTests : InventoryTestBase
     {
         var admin = await ClientAsync(TestDataSeeder.Admin);
         var user = TestDataSeeder.OpsK001K002;
+        // PUT /api/staff bắt buộc gửi Version của hồ sơ (chống sửa đè), và StaffRules chỉ cho họ tên
+        // gồm chữ cái nên tên seed "IT Nghiệp vụ K001+K002" (có chữ số và dấu +) không lưu lại được.
+        var list = await GetAsync(admin, "/api/staff");
+        var version = list.Node?.AsArray()
+            .FirstOrDefault(n => n?["id"]?.GetValue<string>() == Ids.UserId(user).ToString())
+            ?["version"]?.GetValue<string>();
         // 1. Admin lưu tài khoản (form Nhân viên) không chọn kho nào
         var save = await PutAsync(admin, $"/api/staff/{Ids.UserId(user)}", new UpdateStaffRequest
         {
-            Name = "IT Nghiệp vụ K001+K002", Phone = "0900000000", Email = $"{user.Username}@it.test", Username = user.Username,
-            Role = TestDataSeeder.OpsRole, AssignedWarehouses = new(),
+            Name = "IT Nghiệp vụ", Phone = "0900000000", Email = $"{user.Username}@it.test", Username = user.Username,
+            Role = TestDataSeeder.OpsRole, AssignedWarehouses = new(), Version = version,
         });
         // 2. Người dùng đăng nhập
         var login = await LoginAsync(user.Username, user.Password);

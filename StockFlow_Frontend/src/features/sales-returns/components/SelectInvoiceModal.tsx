@@ -70,7 +70,7 @@ export default function SelectInvoiceModal({ open, warehouseId, onClose, onSelec
         <div className="px-5 pb-3">
           <div className="relative">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
-            <input
+            <input maxLength={255}
               autoFocus
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}

@@ -19,6 +19,34 @@ export const MAX_QUANTITY = 1_000_000_000_000;
 /** Chuỗi chữ số thô của mốc số lượng 10^12, dùng cho chặn ký tự ngay lúc gõ */
 export const MAX_QUANTITY_DIGITS = '1000000000000';
 
+/**
+ * Số chữ số thập phân tối đa của số lượng tồn kho/bán hàng (đồng bộ StockQuantity.Decimals ở Backend).
+ * Áp dụng cho mọi đơn vị tính (vd 4,5 kg; 1,25 m). Thành phẩm sản xuất vẫn là số nguyên.
+ */
+export const QUANTITY_DECIMALS = 2;
+
+/** Câu báo lỗi chung khi số lượng có quá QUANTITY_DECIMALS chữ số thập phân */
+export const QUANTITY_SCALE_MESSAGE = 'tối đa 2 chữ số thập phân';
+
+/** true nếu số lượng có không quá QUANTITY_DECIMALS chữ số thập phân (chịu sai số dấu phẩy động) */
+export function hasValidQuantityScale(value: number): boolean {
+  if (!Number.isFinite(value)) return false;
+  const scaled = value * 10 ** QUANTITY_DECIMALS;
+  return Math.abs(scaled - Math.round(scaled)) < 1e-6;
+}
+
+/** Làm tròn số lượng về QUANTITY_DECIMALS chữ số thập phân (tránh 0,1 + 0,2 = 0,30000000000000004) */
+export function roundQuantity(value: number): number {
+  const f = 10 ** QUANTITY_DECIMALS;
+  return Math.round(value * f) / f;
+}
+
+/** Đọc số lượng từ ô Excel: nhận "4", "4.5", "4,5" (tối đa 2 chữ số thập phân); sai định dạng → NaN */
+export function parseSheetQuantity(raw: unknown): number {
+  const text = String(raw ?? '').trim().replace(',', '.');
+  return /^\d+(\.\d{1,2})?$/.test(text) ? Number(text) : NaN;
+}
+
 /** Trị tuyệt đối tối đa cho ô lọc tiền và số lượng. */
 export const MAX_FILTER_DIGITS = '1000000000000';
 
@@ -295,3 +323,6 @@ export function documentAmountError(total: number, documentName: string): string
     ? `Tổng tiền ${documentName} vượt quá giới hạn cho phép. Vui lòng kiểm tra lại số lượng / đơn giá hoặc tách thành nhiều chứng từ.`
     : null;
 }
+
+export const isVndInput = (text: string): boolean =>
+  /^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/.test(text);

@@ -1,6 +1,7 @@
 // src/features/products/components/GoodsImportModal.tsx
 'use client';
 
+import { logApiError } from '@/lib/api/client';
 import React, { useState, useRef } from 'react';
 import { X, Info, Lightbulb, ChevronDown, Check, Loader2 } from 'lucide-react';
 import { productService } from '../services/goodsCatalogService';
@@ -491,10 +492,10 @@ export default function GoodsImportModal({
         onImportSuccess(imported + updated, file.name, existingGoods, `${parts.join(', ')}. ${serverNotes.join(' ')}`.trim());
         onClose();
       } catch (apiErr: unknown) {
-        console.error('Lỗi API import vào CSDL:', apiErr);
+        logApiError('Lỗi API import vào CSDL:', apiErr);
         const saved = imported + updated;
         setErrorMessage(
-          `Lỗi khi lưu vào cơ sở dữ liệu: ${apiErr instanceof Error ? apiErr.message : 'Không thể kết nối máy chủ'}` +
+          (apiErr instanceof Error ? apiErr.message : 'Không thể nhập hàng hóa. Vui lòng thử lại.') +
             (saved > 0 ? ` (đã lưu ${saved.toLocaleString('vi-VN')}/${total.toLocaleString('vi-VN')} hàng hóa trước khi lỗi).` : '')
         );
         // Đã lưu được một phần: vẫn tải lại danh sách để thấy đúng dữ liệu trong DB

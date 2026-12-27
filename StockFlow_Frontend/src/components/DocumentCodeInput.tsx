@@ -10,7 +10,7 @@ type Props = {
 };
 
 export default function DocumentCodeInput({ prefix, value, onChange, readOnly, inputRef }: Props) {
-  const hintId = useId();
+  const errorId = useId();
   const [blockedReason, setBlockedReason] = useState<string | null>(null);
   const validationError = readOnly ? null : documentCodeError(value, prefix);
   const error = readOnly ? null : blockedReason ?? validationError;
@@ -33,7 +33,7 @@ export default function DocumentCodeInput({ prefix, value, onChange, readOnly, i
         ref={inputRef}
         type="text"
         aria-label="Mã phiếu"
-        aria-describedby={readOnly ? undefined : hintId}
+        aria-describedby={error ? errorId : undefined}
         aria-invalid={!!validationError}
         value={value}
         readOnly={readOnly}
@@ -57,9 +57,9 @@ export default function DocumentCodeInput({ prefix, value, onChange, readOnly, i
           error ? 'border-red-500' : 'border-slate-300 focus:border-[#0070f4]'
         }`}
       />
-      {!readOnly && (
-        <p id={hintId} aria-live="polite" className={`mt-1 text-xs ${error ? 'text-red-600' : 'text-slate-500'}`}>
-          {error ?? 'Để trống để tự động tạo mã.'}
+      {error && (
+        <p id={errorId} role="alert" className="mt-1 text-xs text-red-600">
+          {error}
         </p>
       )}
     </div>

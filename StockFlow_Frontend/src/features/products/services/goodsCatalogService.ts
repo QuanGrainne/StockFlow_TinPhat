@@ -2,7 +2,7 @@
 // Service kết nối API Danh mục Hàng hóa (Products) với backend ASP.NET Core & MediatR
 
 import { tabSession } from '@/lib/auth/tabSession';
-import { apiClient } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 import { Product, ProductAttributeDef, ProductUnitConversion, ProductVariant } from '@/features/admin/types';
 
 export interface CreateProductPayload {
@@ -200,7 +200,7 @@ export const productService = {
       const token = typeof window !== 'undefined' ? tabSession.get('stockflow_token') ?? undefined : undefined;
       return await apiClient.get<Product>(`/api/Products/${id}`, token);
     } catch (e) {
-      console.error('API getProductById failed:', e);
+      logApiError('API getProductById failed:', e);
       return null;
     }
   },
@@ -284,7 +284,7 @@ export const productService = {
     try {
       return await apiClient.post<ImportProductsResult>('/api/Products/import', payload, token);
     } catch (e) {
-      console.error('API importProducts failed:', e);
+      logApiError('API importProducts failed:', e);
       throw e;
     }
   },

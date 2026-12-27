@@ -403,7 +403,7 @@ export function MrpScreen() {
                 <div className="space-y-3">
                   <div className="relative max-w-sm">
                     <Search size={14} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
+                    <input maxLength={255}
                       value={dailyFilter}
                       onChange={(e) => setDailyFilter(e.target.value)}
                       placeholder="Lọc theo mã hoặc tên NVL"

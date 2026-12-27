@@ -45,33 +45,24 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
     public async Task<Result<RoleDto>> Handle(CreateRoleCommand command, CancellationToken cancellationToken)
     {
         var req = command.Request;
-        var roleCode = req.Code.Trim();
-        var roleName = req.Name.Trim();
-
-        // So cả tên lưu trong DB ("Manager"), tên hiển thị ("Quản lý") và mã vai trò ("ROLE_MANAGER",
-        // vai trò tự tạo lưu mã ở "[CODE:…]" trong mô tả) để không tạo được vai trò trùng (DEF-E2E-04).
-        var newCode = PermissionConstants.ToRoleCode(roleCode);
-        var roles = await _context.SecRoles
-            .AsNoTracking()
-            .Where(r => r.RoleName != null)
-            .Select(r => new { r.RoleName, r.Description })
-            .ToListAsync(cancellationToken);
-
-        var exists = roles.Any(r =>
-        {
-            var name = r.RoleName!.Trim();
-            var codeMatch = System.Text.RegularExpressions.Regex.Match(r.Description ?? "", @"\[CODE:([^\]]+)\]");
-            var existingCode = PermissionConstants.ToRoleCode(codeMatch.Success ? codeMatch.Groups[1].Value.Trim() : name);
-            return name.Equals(roleName, StringComparison.OrdinalIgnoreCase)
-                || PermissionConstants.ToRoleDisplayName(name).Equals(roleName, StringComparison.OrdinalIgnoreCase)
-                || existingCode.Equals(newCode, StringComparison.OrdinalIgnoreCase)
-                || PermissionConstants.ToRoleCode(name).Equals(newCode, StringComparison.OrdinalIgnoreCase);
-        });
-
-        if (exists)
-        {
-            return Result.Failure<RoleDto>($"Vai trò '{roleName}' hoặc mã '{roleCode}' đã tồn tại trong hệ thống.");
-        }
+        if (string.IsNullOrWhiteSpace(req.Code)) return Result.Failure<RoleDto>("Mã vai trò không được để trống.");
+        if (req.Description?.Contains("[CODE:", StringComparison.OrdinalIgnoreCase) == true)
+            return Result.Failure<RoleDto>("Mô tả không được chứa thẻ mã vai trò.");
+        var roleCode = PermissionConstants.ToRoleCode(req.Code.Trim());
+        var roleName = RoleIdentity.Name(req.Name);
+        if (roleName.Length is 0 or > 50) return Result.Failure<RoleDto>("Tên vai trò cần từ 1 đến 50 ký tự.");
+        if (roleCode.Length > 50 || !System.Text.RegularExpressions.Regex.IsMatch(roleCode, "^ROLE_[A-Z0-9]+(?:_[A-Z0-9]+)*$"))
+            return Result.Failure<RoleDto>("Mã vai trò tối đa 50 ký tự, ví dụ ROLE_SUPERVISOR.");
+        if (CodeTag(roleCode).Length + (req.Description?.Trim().Length ?? 0) > TextLengthRules.ShortText)
+            return Result.Failure<RoleDto>("Mô tả vai trò quá dài.");
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("role-catalog", cancellationToken);
+        var roles = await _context.SecRoles.AsNoTracking().ToListAsync(cancellationToken);
+        if (RoleIdentity.NameTaken(roles, roleName))
+            return Result.Failure<RoleDto>($"Tên vai trò '{roleName}' đã tồn tại hoặc trùng với mã vai trò khác. Vui lòng chọn tên khác.");
+        if (roles.Any(r => RoleIdentity.Code(r.RoleName, r.Description) == roleCode ||
+                PermissionConstants.ToRoleCode(r.RoleName ?? "") == roleCode))
+            return Result.Failure<RoleDto>($"Mã vai trò '{roleCode}' đã tồn tại. Vui lòng nhập mã khác.");
 
         var rawDesc = string.IsNullOrWhiteSpace(req.Description) 
             ? "Vai trò phân quyền tùy biến mở rộng theo yêu cầu doanh nghiệp." 
@@ -85,8 +76,10 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
         };
 
         await _context.SecRoles.AddAsync(newRole, cancellationToken);
+        _context.RecordAccessChange("Tạo vai trò", roleCode, roleName);
         await _context.SaveChangesAsync(cancellationToken);
 
+        if (tx != null) await tx.CommitAsync(cancellationToken);
         var totalRoles = await _context.SecRoles.CountAsync(cancellationToken);
 
         var response = new RoleDto(
@@ -95,7 +88,7 @@ public class CreateRoleCommandHandler : IRequestHandler<CreateRoleCommand, Resul
             Code: PermissionConstants.ToRoleCode(roleCode),
             Rank: req.Rank ?? $"Rank #{totalRoles}",
             IsSystem: false,
-            Description: newRole.Description,
+            Description: rawDesc,
             StaffCount: 0
         );
 

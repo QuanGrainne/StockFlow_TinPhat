@@ -53,8 +53,9 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
   const s = detail.summary;
   const { activeWarehouse, warehouses } = useActiveWarehouse();
   const [warehouseId, setWarehouseId] = useState<number>(activeWarehouse.warehouseId);
-  const [lotNumber, setLotNumber] = useState(s.code);
+  const [manualLot, setManualLot] = useState<string | null>(null);
   const [productionDate, setProductionDate] = useState(vnToday);
+  const automaticLot = `${s.code}-${(productionDate || vnToday()).replace(/-/g, '')}`;
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   // Hỏi xác nhận trước khi duyệt (sinh phiếu nhập thành phẩm, cộng tồn kho)
@@ -79,7 +80,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
       const producible = producibleFromIssued(detail.materials, it.plannedQuantity, it.id, undefined, items.length > 1);
       const maxApprovable =
         producible == null ? null : Math.max(0, Math.round((producible - producedSoFar(detail.receipts, it.productId)) * 100) / 100);
-      const suggest = maxApprovable == null ? 0 : Math.min(remaining, maxApprovable);
+      const suggest = maxApprovable == null ? 0 : Math.floor(Math.min(remaining, maxApprovable));
       return {
         productionOrderItemId: it.id,
         productCode: it.productCode,
@@ -131,7 +132,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
     }
     const badIdx = parsed.findIndex((p) => p.acceptedBad || p.defectBad);
     if (badIdx >= 0) {
-      message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải ≥ 0 và tối đa 2 chữ số thập phân.`);
+      message.error(`Số lượng của thành phẩm ${lines[badIdx].productCode} phải là số nguyên không âm.`);
       return false;
     }
     const missing = lines.find((l, i) => l.maxApprovable == null && parsed[i].accepted + parsed[i].defect > 0);
@@ -178,7 +179,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
         warehouseId,
         locationId: null,
         locationName: null,
-        lotNumber: lotNumber.trim() || null,
+        lotNumber: manualLot?.trim() || null,
         productionDate: productionDate || null,
         notes: notes.trim() || null,
         reviewNote: note,
@@ -298,7 +299,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         </td>
                         <td className="py-1 px-3">
                           <input
-                            inputMode="decimal"
+                            inputMode="numeric"
                             value={l.accepted}
                             onChange={(e) => guardQtyInput(e.currentTarget, l.accepted, (v) => updateLine(i, { accepted: v }))}
                             className={`w-full h-7 px-2 text-right text-xs border rounded-[6px] focus:outline-none ${
@@ -312,7 +313,7 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
                         </td>
                         <td className="py-1 px-3">
                           <input
-                            inputMode="decimal"
+                            inputMode="numeric"
                             value={l.defect}
                             onChange={(e) => guardQtyInput(e.currentTarget, l.defect, (v) => updateLine(i, { defect: v }))}
                             placeholder="0"
@@ -410,10 +411,12 @@ export function ApproveCompletionModal({ detail, onClose, onDone }: ApproveCompl
             <div>
               <label className={labelCls}>Số lô thành phẩm</label>
               <input
-                value={lotNumber}
-                onChange={(e) => setLotNumber(e.target.value)}
+                aria-label="Số lô thành phẩm"
+                value={manualLot ?? automaticLot}
+                onChange={(e) => setManualLot(e.target.value)}
+                onBlur={() => { if (!manualLot?.trim()) setManualLot(null); }}
                 maxLength={50}
-                placeholder="Để trống = theo mã lệnh"
+                placeholder="Để trống để tự tạo theo mã lệnh và ngày sản xuất"
                 className={inputCls}
               />
             </div>

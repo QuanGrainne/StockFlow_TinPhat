@@ -15,6 +15,7 @@ public class UpdateWarehouseCommandValidator : AbstractValidator<UpdateWarehouse
 {
     public UpdateWarehouseCommandValidator()
     {
+        RuleFor(x => x.Request.WarehouseName).MustNotExceed(100, "Tên kho");
         RuleFor(x => x.Request.Address).MustNotExceed(TextLengthRules.ShortText, "Địa chỉ kho");
         RuleFor(x => x.Request.Description).MustNotExceed(TextLengthRules.ShortText, "Mô tả kho");
     }

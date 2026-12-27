@@ -26,7 +26,8 @@ public class SystemTestDefectTests
         var db = AuthData.Db();
         var r = await CreateRole(db, name, code);
         Assert.False(r.IsSuccess);
-        Assert.Contains("đã tồn tại trong hệ thống", r.Error);
+        // Thông báo trùng nay là "Tên vai trò ... đã tồn tại hoặc trùng với mã vai trò khác" / "Mã vai trò ... đã tồn tại"
+        Assert.Contains("đã tồn tại", r.Error);
         Assert.Equal(5, db.SecRoles.Count());
     }
 
@@ -40,24 +41,28 @@ public class SystemTestDefectTests
         Assert.Equal(7, db.SecRoles.Count());
     }
 
-    [Fact(DisplayName = "DEF-E2E-05 – Admin bỏ tick hết chức năng trên ma trận vẫn có mọi chức năng")]
-    public async Task Admin_UntickedMatrix_StillHasAllFeatures()
+    [Fact(DisplayName = "DEF-E2E-05 – Admin bỏ tick hết chức năng trên ma trận vẫn giữ Danh mục vai trò + Phân quyền chức năng, mất chức năng khác")]
+    public async Task Admin_UntickedMatrix_KeepsOnlyLockedFeatures()
     {
         var db = AuthData.Db();
         AuthData.GivePermissions(db, AuthData.AdminRole, FeatureConstants.ConfiguredMarker);
         var features = await new UserPermissionService(db).GetFeatureCodesAsync(AuthData.Admin);
         foreach (var f in FeatureConstants.Features)
-            Assert.Contains(f.Code, features);
+        {
+            if (FeatureConstants.AdminLockedFeatureIds.Contains(f.Id)) Assert.Contains(f.Code, features);
+            else Assert.DoesNotContain(f.Code, features);
+        }
     }
 
-    [Fact(DisplayName = "SYS-ROL-08 – sửa nhân viên với vai trò rỗng: báo \"Vai trò không được để trống.\", giữ vai trò cũ")]
+    [Fact(DisplayName = "SYS-ROL-08 – sửa nhân viên với vai trò rỗng: báo \"Vai trò không tồn tại. Vui lòng tải lại danh sách.\", giữ vai trò cũ")]
     public async Task UpdateStaff_EmptyRole_Rejected()
     {
         var db = AuthData.Db();
-        var req = new UpdateStaffRequest { Name = "Nhân viên bán hàng 01", Phone = "0912345678", Role = "", AssignedWarehouses = new() { "K001" } };
+        // StaffRules chạy trước: phải gửi Username hợp lệ và họ tên không chứa chữ số, nếu không sẽ dừng ở lỗi khác
+        var req = new UpdateStaffRequest { Username = "sales01", Name = "Nhân viên bán hàng", Phone = "0912345678", Role = "", AssignedWarehouses = new() { "K001" } };
         var r = await new UpdateStaffCommandHandler(db, AuthData.Hasher).Handle(new UpdateStaffCommand(AuthData.Sales, req), CancellationToken.None);
         Assert.False(r.IsSuccess);
-        Assert.Equal("Vai trò không được để trống.", r.Error);
+        Assert.Equal("Vai trò không tồn tại. Vui lòng tải lại danh sách.", r.Error);
         Assert.Contains(db.JncUserRoles, ur => ur.UserId == AuthData.Sales && ur.RoleId == AuthData.SalesRole);
     }
 

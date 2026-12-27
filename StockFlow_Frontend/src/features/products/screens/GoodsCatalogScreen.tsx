@@ -3,6 +3,7 @@
 // Hỗ trợ thiết kế Tạo hàng hóa StockFlow chuẩn với Đơn vị tính, Thuộc tính và Ma trận biến thể
 // Hỗ trợ cả TỰ NHẬP (free text) và TỰ CHỌN (dropdown suggestions) cho tất cả các trường dữ liệu
 
+import { logApiError } from '@/lib/api/client';
 import MasterCodeInput from '@/components/MasterCodeInput';
 import { masterCodeError } from '@/utils/masterCode';
 import { tabSession } from '@/lib/auth/tabSession';
@@ -73,6 +74,7 @@ import {
   formatRealDateTime,
   formatThousands,
   parseCleanNumber,
+  parseQuantityNumber,
   getItemCreatedTime,
   parseDateToComparable,
 } from '../components/catalog/goodsCatalogUtils';
@@ -97,8 +99,11 @@ import {
   unitSuggestionsOf,
   type UnitSuggestion,
 } from '../utils/sameTypeGroups';
-import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
-import { GuardedNumberField } from '@/components/inputs/GuardedNumberField';
+import { MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS, MAX_QUANTITY, QUANTITY_DECIMALS, isVndInput, guardUnitPriceKeystroke, indexAfterNDigits } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
+
+/** Hiển thị số lượng tồn: dấu chấm nghìn, phẩy thập phân, tối đa 2 số lẻ (vd 1.234,5) */
+const formatStockQty = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: QUANTITY_DECIMALS });
 
 // T19 lát 1: re-export để các file đang import từ màn hình này (GoodsItem...) không phải sửa.
 export type { GoodsItem, GoodsVariantItem, GoodsUnitConversion, GoodsAttributeDef } from '../types/goodsCatalog';
@@ -1468,7 +1473,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   // Đồng bộ số lượng nhập vào với kho hiện đang chọn
   const handleStockQuantityChange = (val: string | number) => {
     setFormStockQuantity(val);
-    const num = Math.max(0, parseCleanNumber(val));
+    const num = parseQuantityNumber(val);
     const activeWh = formWarehouse || warehouseFilter || facilities[0]?.name || '';
     setFormWarehouseStocks((prev) => ({
       ...prev,
@@ -2143,6 +2148,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       return alert('Nhập đủ chiều rộng và chiều dài lớn hơn 0 hoặc để trống cả hai.');
     }
     if (!Number.isFinite(grams) || grams < 0 || grams > MAX_QUANTITY) return alert('Trọng lượng sau quy đổi không hợp lệ.');
+    if (formStandardPrice === '' || formCostPrice === '') {
+      setModalTab('info');
+      return alert('Vui lòng nhập giá vốn và giá bán. Nếu giá bằng 0, hãy nhập số 0.');
+    }
     if ([formCostPrice, formStandardPrice, formStockQuantity, formMinSafe, formMaxSafe, ...Object.values(formWarehouseStocks)]
       .some(value => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > MAX_QUANTITY))
       return alert('Giá, tồn kho và định mức phải là số không âm trong giới hạn cho phép.');
@@ -2204,11 +2213,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setBranchDropdownOpen(false);
     const finalCode = formCode.trim().toUpperCase() || editingItem?.code || '';
     const activeWh = formWarehouse || warehouseFilter || facilities[0]?.name || '';
-    const numEnteredStock = Math.max(0, parseCleanNumber(formStockQuantity));
+    const numEnteredStock = parseQuantityNumber(formStockQuantity);
     const numEnteredCost = Math.max(0, parseCleanNumber(formCostPrice));
     const numEnteredSalePrice = Math.max(0, parseCleanNumber(formStandardPrice));
-    const numEnteredMinSafe = Math.max(0, parseCleanNumber(formMinSafe));
-    const numEnteredMaxSafe = formMaxSafe === '' ? 999999999 : Math.max(0, parseCleanNumber(formMaxSafe));
+    const numEnteredMinSafe = parseQuantityNumber(formMinSafe);
+    const numEnteredMaxSafe = formMaxSafe === '' ? 999999999 : parseQuantityNumber(formMaxSafe);
 
     const targetFacilities = permittedFacilities.length > 0 ? permittedFacilities : facilities;
 
@@ -2348,7 +2357,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
               docCode: `DC-${finalCode}`,
               type: 'NHAP' as const,
               typeName: `Cập nhật tồn kho tại ${formWarehouse || warehouseFilter}`,
-              qtyChange: parseCleanNumber(formStockQuantity),
+              qtyChange: parseQuantityNumber(formStockQuantity),
               balance: totalActualStock,
               partnerOrDept: formWarehouse || warehouseFilter,
             },
@@ -2527,8 +2536,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         setEditModalOpen(false);
       }
     } catch (err: any) {
-      console.error('Lỗi lưu CSDL:', err);
-      alert(`Lỗi khi lưu vào cơ sở dữ liệu: ${err?.message || 'Không thể kết nối máy chủ backend'}`);
+      logApiError('Lỗi lưu CSDL:', err);
+      alert(err?.message || 'Không thể lưu hàng hóa. Vui lòng thử lại.');
     } finally {
       setIsSaving(false);
     }
@@ -2624,7 +2633,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         }
         showToast(`Đã xóa vĩnh viễn hàng hóa ${item.code} khỏi cơ sở dữ liệu thành công!`);
       } catch (err: any) {
-        console.error('Lỗi khi xóa khỏi CSDL:', err);
+        logApiError('Lỗi khi xóa khỏi CSDL:', err);
         const errMsg = err?.message || 'Thao tác xóa thất bại';
         if (
           window.confirm(
@@ -4869,8 +4878,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               formCostPricePendingCaret.current = result.digitsBeforeCaret;
                               setFormCostPrice(raw === '' ? '' : result.numericValue);
                             }}
-                            onBlur={() => {
-                              if (formCostPrice === '') setFormCostPrice(0);
+                            onPaste={e => {
+                              if (!isVndInput(e.clipboardData.getData('text'))) {
+                                e.preventDefault();
+                                warn('Giá phải là số nguyên không âm, ví dụ 100.000.');
+                              }
                             }}
                             placeholder="0"
                             className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none focus:border-blue-500 ${
@@ -4917,8 +4929,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                               formStandardPricePendingCaret.current = result.digitsBeforeCaret;
                               setFormStandardPrice(raw === '' ? '' : result.numericValue);
                             }}
-                            onBlur={() => {
-                              if (formStandardPrice === '') setFormStandardPrice(0);
+                            onPaste={e => {
+                              if (!isVndInput(e.clipboardData.getData('text'))) {
+                                e.preventDefault();
+                                warn('Giá phải là số nguyên không âm, ví dụ 100.000.');
+                              }
                             }}
                             placeholder="0"
                             className={`w-full h-9 px-3 rounded-lg border font-mono font-bold text-blue-700 text-xs focus:outline-none focus:border-blue-500 ${
@@ -4957,12 +4972,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             Tồn kho tại {formWarehouse || warehouseFilter}
                           </label>
                           <div className="relative">
-                            <GuardedNumberField
-                            onBlocked={warn}
-                              value={formStockQuantity}
-                              onChange={handleStockQuantityChange}
-                              format={formatThousands}
-                              errorMessage={`Tồn kho không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
+                            {/* Số lượng lẻ tối đa 2 chữ số thập phân (vd 4,5 kg); không gõ được số vượt 10^12 */}
+                            <DecimalInput
+                              decimals={QUANTITY_DECIMALS}
+                              value={formStockQuantity === '' ? null : Number(formStockQuantity)}
+                              onChange={(v) => handleStockQuantityChange(v ?? '')}
+                              placeholder="0"
                               onBlur={() => {
                                 if (formStockQuantity === '') handleStockQuantityChange(0);
                               }}
@@ -4973,12 +4988,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         </div>
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Định mức tồn thấp nhất</label>
-                          <GuardedNumberField
-                            onBlocked={warn}
-                            value={formMinSafe}
-                            onChange={setFormMinSafe}
-                            format={formatThousands}
-                            errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
+                          <DecimalInput
+                            decimals={QUANTITY_DECIMALS}
+                            value={formMinSafe === '' ? null : Number(formMinSafe)}
+                            onChange={(v) => setFormMinSafe(v ?? '')}
+                            placeholder="0"
                             onBlur={() => {
                               if (formMinSafe === '') setFormMinSafe(0);
                             }}
@@ -4987,18 +5001,15 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                         </div>
                         <div>
                           <label className="block font-semibold text-slate-700 mb-1">Định mức tồn cao nhất</label>
-                          <GuardedNumberField
-                            onBlocked={warn}
-                            value={formMaxSafe}
-                            onChange={setFormMaxSafe}
-                            invalid={invalidRange}
-                            format={formatThousands}
-                            errorMessage={`Định mức tồn không được vượt quá ${MAX_QUANTITY.toLocaleString('vi-VN')}.`}
+                          <DecimalInput
+                            decimals={QUANTITY_DECIMALS}
+                            value={formMaxSafe === '' ? null : Number(formMaxSafe)}
+                            onChange={(v) => setFormMaxSafe(v ?? '')}
                             onBlur={() => {
                               if (formMaxSafe === '') setFormMaxSafe(999999999);
                             }}
                             placeholder="999,999,999"
-                            className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
+                            className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none focus:border-blue-500 ${invalidRange ? 'border-[#e11d48]' : 'border-slate-200'}`}
                           />
                           {invalidRange && <p role="alert" className="mt-1 text-xs text-rose-600">{rangeError}</p>}
                         </div>
@@ -5229,15 +5240,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <div className="flex items-center gap-2 shrink-0">
                             <span className="text-[11px] text-slate-500 font-medium">Tồn tại kho:</span>
                             <div className="relative w-28">
-                              <input
-                                type="text"
-                                inputMode="numeric"
-                                value={formatThousands(curQty)}
-                                onChange={(e) => {
-                                  if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
-                                  const raw = e.target.value.replace(/\D/g, '');
-                                  if (Number(raw) > MAX_QUANTITY) return warn('Giá trị tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
-                                  const val = raw === '' ? 0 : Number(raw);
+                              <DecimalInput
+                                decimals={QUANTITY_DECIMALS}
+                                value={Number(curQty) || 0}
+                                onChange={(v) => {
+                                  const val = v ?? 0;
                                   const updated = {
                                     ...formWarehouseStocks,
                                     [fac.name]: val,
@@ -5834,19 +5841,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                     className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
                                     title={`Tồn hiện tại tại kho đang làm việc ÷ ${v.conversionRate}. Thay đổi tồn qua nhập hàng / kiểm kho / ô Tồn kho của hàng hóa.`}
                                   >
-                                    {formatThousands(v.stock)}
+                                    {formatStockQty(Number(v.stock) || 0)}
                                   </div>
                                 ) : (
-                                  <input
-                                    type="text"
-                                    inputMode="numeric"
-                                    value={formatThousands(v.stock)}
-                                    onChange={(e) => {
-                                      if (/[^0-9.]/.test(e.target.value)) return warn('Chỉ nhập số nguyên không âm.');
-                                      const raw = e.target.value.replace(/\D/g, '');
-                                      if (Number(raw) > MAX_QUANTITY) return warn('Giá trị tối đa ' + MAX_QUANTITY.toLocaleString('vi-VN') + '.');
-                                      handleUpdateVariantRow(v.id, 'stock', raw === '' ? 0 : Number(raw));
-                                    }}
+                                  <DecimalInput
+                                    decimals={QUANTITY_DECIMALS}
+                                    value={Number(v.stock) || 0}
+                                    onChange={(val) => handleUpdateVariantRow(v.id, 'stock', val ?? 0)}
                                     className="w-full h-8 pl-2 pr-6 rounded border border-slate-200 text-xs font-mono"
                                   />
                                 )}

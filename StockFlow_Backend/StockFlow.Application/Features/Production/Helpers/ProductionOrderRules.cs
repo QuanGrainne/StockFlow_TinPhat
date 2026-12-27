@@ -74,8 +74,8 @@ public static class ProductionOrderRules
         foreach (var it in items)
         {
             if (it.ProductId <= 0) return "Vui lòng chọn thành phẩm.";
-            if (it.PlannedQuantity <= 0 || !ProductionHelper.HasMaxScale(it.PlannedQuantity, ProductionPolicy.QuantityScale))
-                return "Số lượng kế hoạch của từng thành phẩm phải lớn hơn 0 và có tối đa 2 chữ số thập phân.";
+            if (it.PlannedQuantity <= 0 || !ProductionHelper.HasMaxScale(it.PlannedQuantity, 0))
+                return "Số lượng kế hoạch của từng thành phẩm phải lớn hơn 0 và là số nguyên.";
             // Cùng mốc số lượng với kế hoạch sản xuất và định mức (10^12); mốc lưu trữ bên dưới chỉ là lưới chặn tràn cột
             if (it.PlannedQuantity > MoneyValidationConstants.MaxQuantity)
                 return ProductionMessages.OrderQuantityTooLarge;

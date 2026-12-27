@@ -132,7 +132,7 @@ public class CreateProductionPlanTests
         Assert.Equal(new[] { "Thời gian của từng dòng phải nằm trong kỳ kế hoạch." }, errors);
     }
 
-    [Fact(DisplayName = "CreateProductionPlan/UTCID06 – FG-01 SL 0,001 (validator)")]
+    [Fact(DisplayName = "CreateProductionPlan/UTCID06 – FG-01 SL 0,001: validator báo phải là số nguyên")]
     [Trait("Function", Function)]
     [Trait("UTCID", "CreateProductionPlan/UTCID06")]
     [Trait("Type", "B")]
@@ -145,7 +145,8 @@ public class CreateProductionPlanTests
         var errors = Validate(request);
 
         // Assert
-        Assert.Equal(new[] { "Số lượng kế hoạch phải lớn hơn 0 và có tối đa 2 chữ số thập phân." }, errors);
+        // Số lượng kế hoạch nay bắt buộc là số nguyên, không còn cho 2 chữ số thập phân
+        Assert.Equal(new[] { "Số lượng kế hoạch phải lớn hơn 0 và là số nguyên." }, errors);
     }
 
     [Fact(DisplayName = "CreateProductionPlan/UTCID07 – FG-01 SL 1.000.000.000.001 (validator)")]

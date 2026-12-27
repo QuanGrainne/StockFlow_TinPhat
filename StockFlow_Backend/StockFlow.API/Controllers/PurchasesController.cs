@@ -17,6 +17,7 @@ namespace StockFlow.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[PreventDuplicatePurchase]
 public class PurchasesController : ControllerBase
 {
     private readonly IMediator _mediator;

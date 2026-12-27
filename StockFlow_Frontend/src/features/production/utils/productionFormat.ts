@@ -47,11 +47,13 @@ export function parseQty(value: string): number {
 
 /**
  * Chặn ký tự ngay lúc gõ / dán ở ô số lượng, định mức, tỷ lệ của các màn sản xuất (chỉ nhận số, tối đa 10^12).
- * Ô nhập số trơn, dấu ',' hoặc '.' là phần thập phân — khác ô của Kế hoạch vốn đọc kiểu Việt ("1.000,5").
+ * 'quantity' (SL thành phẩm) chỉ số nguyên; định mức 4 chữ số thập phân; tỷ lệ, 'computed' và
+ * 'material' (SL nguyên vật liệu xuất kho, VD 0,2 Kg) tối đa 2 chữ số thập phân.
  */
-type QtyKind = 'quantity' | 'norm' | 'rate';
+type QtyKind = 'quantity' | 'norm' | 'rate' | 'computed' | 'material';
 
 export function validQtyText(value: string, kind: QtyKind = 'quantity'): boolean {
+  if (kind === 'quantity') return /^\d+$/.test(value) && !decimalTextExceeds(value);
   return /^\d*(?:[.,]\d*)?$/.test(value) && /\d/.test(value) && !/\s/.test(value)
     && (value.split(/[.,]/)[1]?.length ?? 0) <= (kind === 'norm' ? 4 : 2)
     && !decimalTextExceeds(value, kind === 'rate' ? '100' : undefined);
@@ -60,6 +62,10 @@ export function validQtyText(value: string, kind: QtyKind = 'quantity'): boolean
 export function guardQtyInput(
   input: HTMLInputElement, previous: string, apply: (value: string) => void, kind: QtyKind = 'quantity'
 ): void {
+  if (kind === 'quantity' && input.value !== '' && !validQtyText(input.value)) {
+    input.value = previous;
+    return;
+  }
   if (/\s/.test(input.value)) {
     input.value = previous;
     return;

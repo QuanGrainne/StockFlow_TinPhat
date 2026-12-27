@@ -93,8 +93,8 @@ public class SaveProductionPlanRequestValidator : AbstractValidator<SaveProducti
         {
             item.RuleFor(i => i.ProductId).GreaterThan(0).WithMessage("Vui lòng chọn thành phẩm.");
             item.RuleFor(i => i.PlannedQuantity)
-                .Must(q => q > 0 && ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng kế hoạch phải lớn hơn 0 và có tối đa 2 chữ số thập phân.")
+                .Must(q => q > 0 && ProductionHelper.HasMaxScale(q, 0))
+                .WithMessage("Số lượng kế hoạch phải lớn hơn 0 và là số nguyên.")
                 .LessThanOrEqualTo(ProductionPlanRules.MaxPlannedQuantity)
                 .WithMessage(ProductionPlanMessages.QuantityTooLarge);
             item.RuleFor(i => i.WarehouseId).NotNull().WithMessage("Vui lòng chọn kho nhận thành phẩm.");

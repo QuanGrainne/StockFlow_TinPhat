@@ -67,7 +67,10 @@ export const tabSession = {
     ensureTabInitialized();
     try {
       sessionStorage.setItem(key, value);
-      localStorage.setItem(key, value);
+      // Không ghi hồ sơ của tab cũ đè lên phiên đăng nhập gần nhất.
+      if (key === 'stockflow_token' || sessionStorage.getItem('stockflow_token') === localStorage.getItem('stockflow_token')) {
+        localStorage.setItem(key, value);
+      }
     } catch {
       // ignore
     }

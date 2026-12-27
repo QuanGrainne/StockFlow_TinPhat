@@ -62,6 +62,8 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
             return Result.Failure<bool>("Không xác định được người dùng đăng nhập.");
         var userId = _currentUser.UserId.Value;
 
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync($"staff-password:{userId}", cancellationToken);
         var user = await _context.SecUsers.FirstOrDefaultAsync(u => u.UserId == userId, cancellationToken);
         if (user == null)
             return Result.Failure<bool>("Không tìm thấy tài khoản.");
@@ -69,6 +71,9 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         // Token còn hạn nhưng tài khoản đã bị khóa: không cho đổi mật khẩu
         if (user.IsActive == false)
             return Result.Failure<bool>("Tài khoản đang bị khóa, không thể đổi mật khẩu.");
+
+        if (user.PasswordHash?.StartsWith(TemporaryPassword.Marker, StringComparison.Ordinal) == true)
+            return Result.Failure<bool>("Vui lòng đăng nhập lại bằng mật khẩu tạm để đặt mật khẩu mới.");
 
         // BR-37: xác thực mật khẩu hiện tại bằng cơ chế băm hiện có của dự án (BCrypt qua IPasswordHasher)
         if (string.IsNullOrEmpty(user.PasswordHash) || !_passwordHasher.Verify(command.CurrentPassword, user.PasswordHash))
@@ -85,6 +90,7 @@ public class ChangePasswordCommandHandler : IRequestHandler<ChangePasswordComman
         user.PasswordHash = _passwordHasher.Hash(command.NewPassword);
         user.UpdatedAt = VietnamTime.Now;
         await _context.SaveChangesAsync(cancellationToken);
+        if (tx != null) await tx.CommitAsync(cancellationToken);
 
         // BR-38: ghi nhật ký hệ thống. Dự án chưa có bảng audit log nên ghi log có cấu trúc (không thêm bảng ngoài phạm vi).
         // Không bao giờ ghi mật khẩu (kể cả dạng băm) vào log.

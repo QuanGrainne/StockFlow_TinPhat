@@ -200,6 +200,16 @@ public class PriceBooksController : ControllerBase
         return Ok(new { success = true, message = "Đã lưu thay đổi giá thành công." });
     }
 
+    [HttpPut("prices/batch")]
+    [RequirePermission("GOODS_UPDATE")]
+    [RequireFeature("feat-price-books")]
+    public async Task<IActionResult> SavePriceBatch([FromBody] SavePriceBatchCommand command)
+    {
+        var result = await _mediator.Send(command, HttpContext.RequestAborted);
+        if (!result.IsSuccess) return BadRequest(new { message = result.Error });
+        return Ok(new { success = true });
+    }
+
     public record ApplyFormulaRequestDto(List<int>? CategoryIds = null, bool AllProducts = false);
 
     /// <summary>

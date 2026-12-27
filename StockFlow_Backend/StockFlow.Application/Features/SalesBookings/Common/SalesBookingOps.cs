@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Validation;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.SalesBookings.Common;
@@ -161,7 +162,7 @@ public static class SalesBookingOps
         var subTotal = remainder.Sum(l => l.LineTotal);
         var isPercent = string.Equals(source.DiscountType, "PERCENT", StringComparison.OrdinalIgnoreCase);
         var discount = isPercent
-            ? Math.Min(subTotal, Math.Round(subTotal * Math.Min(source.DiscountValue, 100) / 100m, 0))
+            ? SalesDiscount.Percentage(subTotal, Math.Min(source.DiscountValue, 100))
             : Math.Min(subTotal, Math.Max(0, sourceDiscountAmountBefore - invoiceDiscountAmount));
         var total = subTotal - discount;
 

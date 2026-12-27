@@ -51,7 +51,7 @@ public sealed class TwoStepTransferTests : InventoryTestBase
         check.Equal("Sau xuất: tồn K001", 70m, await StockAsync(K001, Ids.PTest));
         check.Equal("Sau xuất: tồn K002", 20m, await StockAsync(K002, Ids.PTest));
 
-        var receive = await PostAsync(a, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m)));
+        var receive = await PostAsync(a, $"/api/transfers/{id}/receive", await ReceiveAsync(id, null, (Ids.PTest, 30m)));
         check.Success(receive);
         check.Equal("Sau nhận: trạng thái", "RECEIVED", (await TransferAsync(id)).Status);
         check.Equal("Sau nhận: tồn K002", 50m, await StockAsync(K002, Ids.PTest));
@@ -88,7 +88,7 @@ public sealed class TwoStepTransferTests : InventoryTestBase
         var a = await ArrangeAsync();
         var id = await ArrangeDraftTransferAsync(a, K001, K002, (Ids.PTest, 30m));
 
-        var res = await PostAsync(a, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m)));
+        var res = await PostAsync(a, $"/api/transfers/{id}/receive", await ReceiveAsync(id, null, (Ids.PTest, 30m)));
 
         var check = new Checks(Output);
         check.Message("Thông báo", "Chỉ phiếu ở trạng thái 'Đang chuyển' mới có thể nhận hàng...", res);
@@ -120,7 +120,7 @@ public sealed class TwoStepTransferTests : InventoryTestBase
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
         var c = await ClientAsync(TestDataSeeder.OpsK001); // User C: chỉ K001
 
-        var res = await PostAsync(c, $"/api/transfers/{id}/receive", Receive(null, (Ids.PTest, 30m)));
+        var res = await PostAsync(c, $"/api/transfers/{id}/receive", await ReceiveAsync(id, null, (Ids.PTest, 30m)));
 
         var check = new Checks(Output);
         check.Message("Thông báo", "Bạn không có quyền xác nhận nhận hàng cho kho nhận này.", res);
@@ -134,7 +134,7 @@ public sealed class TwoStepTransferTests : InventoryTestBase
     {
         var a = await ArrangeAsync();
         var id = await ArrangeInTransitTransferAsync(a, K001, K002, (Ids.PTest, 30m));
-        var request = Receive(null, (Ids.PTest, 30m));
+        var request = await ReceiveAsync(id, null, (Ids.PTest, 30m));
         request.ReceivedDate = TransferDateUtc.AddDays(-1);
 
         var res = await PostAsync(a, $"/api/transfers/{id}/receive", request);

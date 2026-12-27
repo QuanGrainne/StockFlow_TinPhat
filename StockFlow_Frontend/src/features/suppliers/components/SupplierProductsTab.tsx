@@ -7,7 +7,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Search, Star, Trash2 } from 'lucide-react';
 import { productService, type BackendProduct } from '@/features/products/services/productService';
 import { NumberInput } from '@/components/inputs/NumberInput';
-import { acceptDigits, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS } from '@/lib/utils/money';
+import { acceptDigits, QUANTITY_DECIMALS, MAX_UNIT_PRICE, MAX_UNIT_PRICE_DIGITS } from '@/lib/utils/money';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 
 /** Một dòng đang sửa trên form */
 export interface SupplierProductRow {
@@ -104,7 +105,7 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
       <div ref={boxRef} className="relative">
         <div className="h-8 px-2.5 rounded-[8px] border border-slate-300 focus-within:border-[#0070f4] flex items-center gap-2 bg-white">
           <Search size={14} className="text-[#677484] shrink-0" />
-          <input
+          <input maxLength={255}
             id="supplier-product-search"
             type="text"
             value={keyword}
@@ -196,11 +197,11 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
                     />
                   </td>
                   <td className="px-2 py-1.5">
-                    <input
-                      type="text"
-                      inputMode="numeric"
-                      value={r.minOrderQty ?? ''}
-                      onChange={(e) => update(r.productId, { minOrderQty: toNullableInt(e.target.value, r.minOrderQty, MAX_QUANTITY_DIGITS) })}
+                    {/* SL đặt tối thiểu: lớn hơn 0, lẻ tối đa 2 chữ số thập phân (vd 2,5 kg); để trống = không giới hạn */}
+                    <DecimalInput positive
+                      decimals={QUANTITY_DECIMALS}
+                      value={r.minOrderQty}
+                      onChange={(v) => update(r.productId, { minOrderQty: v !== null && v > 0 ? v : null })}
                       className={`${cellInputCls} text-right`}
                     />
                   </td>

@@ -55,7 +55,7 @@ public class CreateSalesReturnCommandValidator : AbstractValidator<CreateSalesRe
         RuleForEach(x => x.Request.Items).ChildRules(i =>
         {
             i.RuleFor(l => l.Quantity).GreaterThanOrEqualTo(0).WithMessage("Số lượng trả không được âm.")
-                .MustBeValidQuantity();
+                .MustBeValidStockQuantity();
             i.RuleFor(l => l.ReturnPrice).GreaterThanOrEqualTo(0).WithMessage("Giá nhập lại không được âm.")
                 .MustBeValidUnitPrice();
         });
@@ -140,6 +140,8 @@ public class SalesReturnCommandHandler :
             foreach (var g in lines.GroupBy(l => l.OrderItemId))
             {
                 if (!orderItems.TryGetValue(g.Key, out var oi)) return Fail("Hàng trả không thuộc hóa đơn gốc (BR-18).");
+                if (g.Any(l => l.ReturnPrice != (oi.UnitPrice ?? 0)))
+                    return Fail("Giá trả phải bằng giá bán trên hóa đơn gốc (BR-21).");
                 var remaining = (oi.Quantity ?? 0) - returned.GetValueOrDefault(g.Key);
                 if (g.Sum(x => x.Quantity) > remaining)
                 {

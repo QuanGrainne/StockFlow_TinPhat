@@ -26,6 +26,7 @@ public class GetFeatureMatrixQueryHandler : IRequestHandler<GetFeatureMatrixQuer
             .Select(r => new
             {
                 r.RoleName,
+                r.Description,
                 Codes = r.Permissions
                     .Where(p => p.PermissionCode != null && p.PermissionCode.StartsWith(FeatureConstants.Prefix))
                     .Select(p => p.PermissionCode!)
@@ -37,7 +38,7 @@ public class GetFeatureMatrixQueryHandler : IRequestHandler<GetFeatureMatrixQuer
             .Where(r => !string.IsNullOrEmpty(r.RoleName))
             .Select(r =>
             {
-                var roleCode = PermissionConstants.ToRoleCode(r.RoleName!);
+                var roleCode = RoleIdentity.Code(r.RoleName, r.Description);
                 var configured = r.Codes.Any(c => c.Equals(FeatureConstants.ConfiguredMarker, StringComparison.OrdinalIgnoreCase));
                 var features = configured
                     ? FeatureConstants.Features.Where(f => r.Codes.Contains(f.Code, StringComparer.OrdinalIgnoreCase)).Select(f => f.Id).ToList()

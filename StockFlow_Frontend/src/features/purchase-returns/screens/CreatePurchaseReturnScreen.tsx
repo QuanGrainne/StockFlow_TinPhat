@@ -37,10 +37,12 @@ import { supplierService } from '@/features/suppliers/services/supplierService';
 import type { Supplier } from '@/features/suppliers/types';
 import { purchaseReturnService } from '@/features/purchase-returns/services/purchaseReturnService';
 import type { PurchaseReturnType, ReturnSource, SavePurchaseReturnPayload } from '@/features/purchase-returns/types';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { DiscountInput, discountAmount, type DiscountType } from '@/components/inputs/DiscountInput';
-import { MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
+import { hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, MAX_UNIT_PRICE, MAX_AGGREGATE_AMOUNT_DIGITS, digitStringExceeds, formatMoneyDisplay } from '@/lib/utils/money';
 
 interface ReturnRow {
   /** Khóa dòng: gr-<grItemId> (theo phiếu nhập) hoặc p-<productId> (trả tự do) */
@@ -170,7 +172,7 @@ export default function CreatePurchaseReturnScreen() {
         unitName: it.unit,
         imageUrl: it.imageUrl,
         currentStock: it.currentStock,
-        maxQty: it.remainingQty,
+        maxQty: src.returnType === 'DEFECT' ? it.remainingQty : Math.max(0, Math.min(it.remainingQty, it.currentStock)),
         quantity: src.returnType === 'DEFECT' ? it.remainingQty : 0,
         importPrice: it.importPrice,
         returnPrice: src.returnType === 'DEFECT' ? 0 : it.importPrice,
@@ -235,7 +237,8 @@ export default function CreatePurchaseReturnScreen() {
                 productCode: i.productCode,
                 productName: i.productName,
                 unitName: i.unit,
-                currentStock: 0,
+                currentStock: i.currentStock ?? 0,
+                maxQty: i.currentStock == null ? undefined : Math.max(0, i.currentStock),
                 quantity: i.quantity,
                 importPrice: i.importPrice,
                 returnPrice: i.returnPrice,
@@ -322,10 +325,14 @@ export default function CreatePurchaseReturnScreen() {
   }, [searchQuery, source, effectiveWarehouseId]);
 
   const addFreeProduct = (p: BackendProduct) => {
+    if (p.stockQuantity <= 0) {
+      showToast(`${p.code} không còn tồn kho để trả.`, 'warning');
+      return;
+    }
     setRows((prev) => {
       const existing = prev.find((r) => r.productId === p.productId);
       if (existing) {
-        return prev.map((r) => (r.productId === p.productId ? { ...r, quantity: r.quantity + 1 } : r));
+        return prev.map((r) => (r.productId === p.productId ? { ...r, quantity: Math.min(p.stockQuantity, Number((r.quantity + 1).toFixed(2))) } : r));
       }
       const price = Math.round(p.costPrice || 0);
       return [
@@ -338,7 +345,8 @@ export default function CreatePurchaseReturnScreen() {
           unitName: p.uom || 'Cái',
           imageUrl: p.imageUrl,
           currentStock: p.stockQuantity,
-          quantity: 1,
+          maxQty: p.stockQuantity,
+          quantity: Math.min(1, p.stockQuantity),
           importPrice: price,
           returnPrice: price,
         },
@@ -362,7 +370,7 @@ export default function CreatePurchaseReturnScreen() {
         unitName: it.unit,
         imageUrl: it.imageUrl,
         currentStock: it.currentStock,
-        maxQty: it.remainingQty,
+        maxQty: isDefect ? it.remainingQty : Math.max(0, Math.min(it.remainingQty, it.currentStock)),
         quantity: isDefect ? it.remainingQty : 0,
         importPrice: it.importPrice,
         returnPrice: isDefect ? 0 : it.importPrice,
@@ -375,9 +383,16 @@ export default function CreatePurchaseReturnScreen() {
   const updateRow = (key: string, patch: Partial<ReturnRow>) =>
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
+  const [quantityIssue, setQuantityIssue] = useState<{ key: string; text: string } | null>(null);
+  const [missingSupplier, setMissingSupplier] = useState(false);
+  const warnQuantity = (row: ReturnRow, text: string) => {
+    setQuantityIssue({ key: row.key, text });
+    requestAnimationFrame(() => document.getElementById('return-' + row.key)?.focus());
+  };
   const setQuantity = (row: ReturnRow, qty: number) => {
+    setQuantityIssue(null);
     if (row.maxQty !== undefined && qty > row.maxQty) {
-      showToast(`Chỉ được trả tối đa ${row.maxQty.toLocaleString('vi-VN')} ${row.unitName} cho ${row.productCode}`, 'warning');
+      warnQuantity(row, 'Chỉ được trả tối đa ' + row.maxQty.toLocaleString('vi-VN') + ' ' + row.unitName + '.');
       updateRow(row.key, { quantity: row.maxQty });
       return;
     }
@@ -386,7 +401,12 @@ export default function CreatePurchaseReturnScreen() {
 
   // ─── Tổng tiền ──────────────────────────────────────────────────────────────
   const activeRows = rows.filter((r) => r.quantity > 0);
-  const totalGoods = activeRows.reduce((s, r) => s + lineTotal(r), 0);
+  const higherPrice = !isDefect ? activeRows.find(r => r.returnPrice > r.importPrice) : undefined;
+  const reasonRequired = isDefect || !!higherPrice;
+  const reasonMessage = isDefect
+    ? 'Vui lòng ghi chú lý do / tình trạng hàng lỗi.'
+    : 'Vui lòng ghi lý do trả hàng cao hơn giá nhập.';
+  const totalGoods = Math.round(activeRows.reduce((s, r) => s + r.quantity * r.returnPrice, 0));
   const totalQty = activeRows.reduce((s, r) => s + r.quantity, 0);
   // Phiếu nhập có giảm giá cả phiếu → giá vốn thực mỗi SP thấp hơn Giá nhập; phần chênh × SL trả được
   // gợi ý làm Giảm giá để NCC không bị ghi có nhiều hơn số tiền thực tế mình đã mua.
@@ -406,12 +426,24 @@ export default function CreatePurchaseReturnScreen() {
 
   // ─── Lưu ────────────────────────────────────────────────────────────────────
   const validate = (): boolean => {
+    if (isSubmitting) return false;
+    if (!isDefect && (effDiscountValue < 0 || effDiscountValue > (effDiscountType === 'PERCENT' ? 100 : Math.round(totalGoods)))) {
+      showToast('Giảm giá phiếu không được vượt tiền hàng hoặc 100%.', 'warning');
+      return false;
+    }
+    if (!isDefect && refundAmount > supplierMustPay) {
+      showToast('Tiền NCC trả không được vượt giá trị phiếu trả hàng.', 'warning');
+      return false;
+    }
     if (!partner) {
       showToast('Vui lòng chọn nhà cung cấp', 'warning');
       setIsSidebarCollapsed(false);
+      setMissingSupplier(true);
+      requestAnimationFrame(() => supplierRef.current?.querySelector('input')?.focus());
       return false;
     }
     if (activeRows.length === 0) {
+      if (rows[0]) warnQuantity(rows[0], 'Nhập số lượng trả cho ít nhất một mặt hàng.');
       showToast('Vui lòng nhập số lượng trả cho ít nhất 1 mặt hàng', 'warning');
       return false;
     }
@@ -419,11 +451,22 @@ export default function CreatePurchaseReturnScreen() {
       showToast('Vui lòng chọn kho làm việc', 'warning');
       return false;
     }
+    const fractional = activeRows.find(r => !hasValidQuantityScale(r.quantity));
+    if (fractional) {
+      warnQuantity(fractional, `Số lượng trả có ${QUANTITY_SCALE_MESSAGE}.`);
+      return false;
+    }
+    const over = activeRows.find(r => r.maxQty !== undefined && r.quantity > r.maxQty);
+    if (over) {
+      warnQuantity(over, 'Số lượng trả vượt số lượng còn được trả.');
+      showToast(`${over.productCode} chỉ còn được trả tối đa ${over.maxQty} ${over.unitName}.`, 'warning');
+      return false;
+    }
     // Trả hàng lỗi: bắt buộc ghi chú lý do / tình trạng lỗi (máy chủ cũng kiểm)
-    if (isDefect && !notes.trim()) {
+    if (reasonRequired && !notes.trim()) {
       setNotesError(true);
       setIsSidebarCollapsed(false);
-      showToast('Vui lòng ghi chú lý do / tình trạng hàng lỗi trước khi lưu', 'warning');
+      showToast(reasonMessage, 'warning');
       setTimeout(() => notesRef.current?.focus(), 0);
       return false;
     }
@@ -515,6 +558,10 @@ export default function CreatePurchaseReturnScreen() {
                 </h3>
                 {isDefect ? (
                   <p className="text-xs text-[#677484] mt-1 leading-relaxed">
+                    {higherPrice && <strong className="block text-amber-700 mb-2">
+                      {higherPrice.productCode}: giá trả {formatVnd(higherPrice.returnPrice)} đ cao hơn giá nhập {formatVnd(higherPrice.importPrice)} đ.
+                      Lý do: {notes.trim()}
+                    </strong>}
                     Trả {totalQty.toLocaleString('vi-VN')} sản phẩm lỗi của phiếu nhập {source?.grCode} cho nhà cung cấp
                     &quot;{partner?.name}&quot;. Hàng lỗi chưa nhập kho và chưa tính tiền nên tồn kho và công nợ NCC không
                     thay đổi.
@@ -569,7 +616,7 @@ export default function CreatePurchaseReturnScreen() {
         {/* Tìm hàng hóa */}
         <div className="flex-1 max-w-xl mx-4 mr-auto relative" ref={searchRef}>
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none" />
-          <input
+          <input maxLength={255}
             type="text"
             value={searchQuery}
             onChange={(e) => {
@@ -712,8 +759,9 @@ export default function CreatePurchaseReturnScreen() {
                         </div>
                       )}
                     </div>
-                    <div className="pl-2 pt-1.5 text-[#0070f4] truncate" title={row.productCode}>
-                      {row.productCode}
+                    {/* Bấm mã → mở hàng hóa ở tab mới (phiếu đang nhập không bị mất) */}
+                    <div className="pl-2 pt-1.5 truncate">
+                      <ProductCodeLink code={row.productCode} productId={row.productId} />
                     </div>
                     <div className="pl-2 pr-2 pt-1.5 min-w-0 flex items-center gap-1.5">
                       <span className="truncate" title={row.productName}>{row.productName}</span>
@@ -726,14 +774,13 @@ export default function CreatePurchaseReturnScreen() {
                     </div>
                     <div className="pl-2 pt-1.5 text-[#0070f4]">{row.unitName}</div>
                     <div className="px-1">
-                      <NumberInput
+                      <DecimalInput decimals={QUANTITY_DECIMALS}
+                        id={'return-' + row.key}
                         value={row.quantity}
-                        max={MAX_QUANTITY}
-                        blockOnExceed
-                        maxDigits={MAX_QUANTITY_DIGITS}
-                        onChange={(v) => setQuantity(row, v)}
-                        className="w-full"
+                        onChange={(v) => setQuantity(row, v ?? 0)}
+                        className="h-8 px-2.5 text-right rounded-lg border border-slate-300 focus:border-[#0070f4] focus:outline-none text-[13px] bg-white w-full"
                       />
+                      {quantityIssue?.key === row.key && <p role="alert" className="text-xs text-red-600">{quantityIssue.text}</p>}
                       {row.maxQty !== undefined && (
                         <div className="text-right text-[12px] text-[#677484] mt-0.5 pr-1">
                           /{row.maxQty.toLocaleString('vi-VN')}
@@ -835,11 +882,12 @@ export default function CreatePurchaseReturnScreen() {
                         </button>
                       </div>
                     ) : (
-                      <input
+                      <input maxLength={255}
                         type="text"
                         value={supplierKeyword}
                         onChange={(e) => {
                           setSupplierKeyword(e.target.value);
+                          setMissingSupplier(false);
                           setShowSupplierDropdown(true);
                         }}
                         onFocus={() => setShowSupplierDropdown(true)}
@@ -847,6 +895,7 @@ export default function CreatePurchaseReturnScreen() {
                         className="w-full h-8 px-2.5 rounded-[8px] border border-slate-300 placeholder-[#677484] focus:outline-none focus:border-[#0070f4]"
                       />
                     )}
+                    {missingSupplier && !partner && <p role="alert" className="text-xs text-red-600">Vui lòng chọn nhà cung cấp.</p>}
                     {showSupplierDropdown && !partner && (
                       <div className="absolute left-0 right-0 top-full mt-1 bg-white border border-slate-200 rounded-[8px] shadow-lg z-40 max-h-64 overflow-y-auto">
                         {filteredSuppliers.length === 0 ? (
@@ -930,6 +979,7 @@ export default function CreatePurchaseReturnScreen() {
               <div className="flex items-center justify-between gap-3">
                 <span>Giảm giá</span>
                 <DiscountInput
+                  validateRange
                   value={effDiscountValue}
                   type={effDiscountType}
                   base={totalGoods}
@@ -973,7 +1023,7 @@ export default function CreatePurchaseReturnScreen() {
                     value={refundAmount}
                     maxDigits={MAX_AGGREGATE_AMOUNT_DIGITS}
                     errorMessage="Tiền NCC trả không được vượt quá 10^24 VNĐ."
-                    onChange={(v) => setRefundAmount(Math.min(Math.max(0, v), supplierMustPay))}
+                    onChange={setRefundAmount}
                     className="w-44"
                   />
                 </div>
@@ -1013,6 +1063,11 @@ export default function CreatePurchaseReturnScreen() {
                   Lý do / tình trạng lỗi <span className="text-[#fb2c36]">*</span>
                 </label>
               )}
+              {higherPrice && (
+                <label htmlFor="defect-notes" className="block mb-1 text-xs text-amber-700">
+                  {higherPrice.productCode} có giá trả cao hơn giá nhập. Vui lòng ghi lý do *
+                </label>
+              )}
               <LimitedText as="textarea"
                 id="defect-notes"
                 ref={notesRef}
@@ -1028,7 +1083,7 @@ export default function CreatePurchaseReturnScreen() {
                 }`}
               />
               {notesError && (
-                <div className="mt-1 text-[11px] text-[#fb2c36]">Phiếu trả hàng lỗi bắt buộc ghi chú lý do / tình trạng lỗi.</div>
+                <div className="mt-1 text-[11px] text-[#fb2c36]">{reasonMessage}</div>
               )}
               </div>
             </div>

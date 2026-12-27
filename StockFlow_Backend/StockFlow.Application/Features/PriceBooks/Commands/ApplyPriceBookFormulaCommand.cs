@@ -38,10 +38,9 @@ public class ApplyPriceBookFormulaCommandHandler : IRequestHandler<ApplyPriceBoo
             return Result.Failure("Không tìm thấy bảng giá.");
         }
 
-        if (string.IsNullOrWhiteSpace(pb.FormulaBaseType))
-        {
-            pb.FormulaBaseType = "STANDARD";
-        }
+        var sourceError = await PriceBookFormulaRules.ValidateBaseAsync(_context, pb.FormulaBaseType,
+            pb.FormulaBasePriceBookId, pb.PriceBookId, cancellationToken);
+        if (sourceError != null) return Result.Failure(sourceError);
 
         var productsQuery = _context.MstProducts
             .Include(p => p.TrxInventoryBalances)
@@ -111,6 +110,7 @@ public class ApplyPriceBookFormulaCommandHandler : IRequestHandler<ApplyPriceBoo
 
         var existingMap = existingItems.ToDictionary(i => i.ProductId, i => i);
 
+        var updatedPrices = new Dictionary<int, decimal>();
         foreach (var p in products)
         {
             decimal basePrice;
@@ -165,6 +165,7 @@ public class ApplyPriceBookFormulaCommandHandler : IRequestHandler<ApplyPriceBoo
             var priceError = PriceBookFormulaRules.ValidateResultPrice(calculatedPrice, p.ProductCode ?? $"#{p.ProductId}", pb.PriceBookName);
             if (priceError != null) return Result.Failure(priceError);
 
+            updatedPrices[p.ProductId] = calculatedPrice;
             if (existingMap.TryGetValue(p.ProductId, out var item))
             {
                 item.Price = calculatedPrice;
@@ -182,6 +183,8 @@ public class ApplyPriceBookFormulaCommandHandler : IRequestHandler<ApplyPriceBoo
             }
         }
 
+        var error = await LinkedPrices.PropagateAsync(_context, pb.PriceBookId, pb.IsDefault, updatedPrices, cancellationToken);
+        if (error != null) return Result.Failure(error);
         pb.UpdatedAt = VietnamTime.Now;
         await _context.SaveChangesAsync(cancellationToken);
 

@@ -160,7 +160,7 @@ export function CostScopeConfirmModal({
                       {/* Ô tìm kiếm kho */}
                       <div className="relative flex-1 max-w-xs">
                         <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                        <input
+                        <input maxLength={255}
                           type="text"
                           value={costBranchSearch}
                           onChange={(e) => setCostBranchSearch(e.target.value)}

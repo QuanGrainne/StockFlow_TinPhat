@@ -56,6 +56,8 @@ export function GuardedNumberField({
         aria-invalid={invalid}
         style={invalid ? { borderColor: '#e11d48' } : undefined}
         type="text"
+        onBeforeInput={(e) => { if (/\D/.test(e.data)) e.preventDefault(); }}
+        onPaste={(e) => { if (/\D/.test(e.clipboardData.getData('text'))) e.preventDefault(); }}
         inputMode="numeric"
         value={format(value)}
         onChange={(e) => {

@@ -37,7 +37,8 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
       .then((lines) => {
         if (stale) return;
         setState({ lines, error: null });
-        setQty(Object.fromEntries(lines.map((l) => [l.requirementId, String(l.leftoverQty)])));
+        // Điền sẵn số NVL thừa (làm tròn xuống 2 số lẻ để không vượt số thừa), vd 0,2 Kg
+        setQty(Object.fromEntries(lines.map((l) => [l.requirementId, String(Math.floor(l.leftoverQty * 100 + 1e-9) / 100).replace('.', ',')])));
       })
       .catch((err: unknown) => {
         if (!stale) setState({ lines: null, error: planErrorText(err, 'Không tải được số nguyên vật liệu thừa') });
@@ -51,7 +52,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
   const parsed = lines.map((l) => {
     const raw = qty[l.requirementId] ?? '';
     const value = parseQty(raw);
-    return { l, value, invalid: !validQtyText(raw) || value < 0 || value > l.leftoverQty + EPS };
+    return { l, value, invalid: !validQtyText(raw, 'material') || value < 0 || value > l.leftoverQty + EPS };
   });
   const hasInvalid = parsed.some((p) => p.invalid);
   const lessThanLeftover = parsed.some((p) => !p.invalid && p.value < p.l.leftoverQty - EPS);
@@ -59,7 +60,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
 
   async function submit() {
     if (hasInvalid) {
-      message.error('Nhập số lượng từ 0 đến số NVL thừa, tối đa 1.000.000.000.000 và 2 chữ số thập phân.');
+      message.error('Nhập số lượng từ 0 đến số NVL thừa, tối đa 1.000.000.000.000, tối đa 2 chữ số thập phân.');
       return;
     }
     if (reasonMissing) {
@@ -154,7 +155,7 @@ export function MaterialReturnModal({ orderId, orderCode, onClose, onDone }: Mat
                       value={qty[l.requirementId] ?? ''}
                       onChange={(e) =>
                         guardQtyInput(e.currentTarget, qty[l.requirementId] ?? '', (v) =>
-                          setQty((cur) => ({ ...cur, [l.requirementId]: v }))
+                          setQty((cur) => ({ ...cur, [l.requirementId]: v })), 'material'
                         )
                       }
                       className={`${inputCls} h-7 text-right ${invalid ? '!border-[#fb2c36]' : ''}`}

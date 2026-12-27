@@ -186,6 +186,7 @@ public class SuppliersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [RequirePermission("FIN_CREATE")]
     [RequireFeature("feat-suppliers")]
+    [PreventDuplicatePurchase]
     public async Task<IActionResult> CreateSupplierPayment(int id, [FromBody] CreateSupplierPaymentRequest request)
     {
         var result = await _mediator.Send(new CreateSupplierPaymentCommand(id, request));
@@ -205,6 +206,7 @@ public class SuppliersController : ControllerBase
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [RequirePermission("FIN_CREATE")]
     [RequireFeature("feat-suppliers")]
+    [PreventDuplicatePurchase]
     public async Task<IActionResult> CreateSupplierRefundReceipt(int id, [FromBody] CreateSupplierRefundReceiptRequest request)
     {
         var result = await _mediator.Send(new CreateSupplierRefundReceiptCommand(id, request));

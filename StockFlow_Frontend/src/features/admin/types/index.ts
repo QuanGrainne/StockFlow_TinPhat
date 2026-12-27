@@ -377,6 +377,8 @@ export interface SystemUser {
 }
 
 export interface StaffAccount {
+  version?: string;
+  jobTitle?: string | null;
   id: string;
   code: string;           // Vd: TP-AD001, TP-MN002
   name: string;           // Vd: Nguyễn Văn A

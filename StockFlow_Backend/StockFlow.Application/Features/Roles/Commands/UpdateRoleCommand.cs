@@ -32,25 +32,13 @@ public class UpdateRoleCommandHandler : IRequestHandler<UpdateRoleCommand, Resul
     public async Task<Result<RoleDto>> Handle(UpdateRoleCommand command, CancellationToken cancellationToken)
     {
         var key = command.RoleIdOrCode.Trim();
-        int? parsedId = null;
-        if (key.StartsWith("ROLE-", StringComparison.OrdinalIgnoreCase) && int.TryParse(key[5..], out var num))
-        {
-            parsedId = num;
-        }
-        else if (int.TryParse(key, out var directId))
-        {
-            parsedId = directId;
-        }
-
+        await using var tx = _context.HasActiveTransaction ? null : await _context.BeginTransactionAsync(cancellationToken);
+        await _context.AcquireTransactionLockAsync("role-catalog", cancellationToken);
         var roles = await _context.SecRoles
             .Include(r => r.JncUserRoles)
             .ToListAsync(cancellationToken);
 
-        var role = roles.FirstOrDefault(r => 
-            (parsedId.HasValue && r.RoleId == parsedId.Value) ||
-            (r.RoleName != null && r.RoleName.Equals(key, StringComparison.OrdinalIgnoreCase)) ||
-            (r.Description != null && r.Description.Contains($"[CODE:{key}]", StringComparison.OrdinalIgnoreCase)) ||
-            PermissionConstants.ToRoleCode(r.RoleName ?? "").Equals(key, StringComparison.OrdinalIgnoreCase));
+        var role = RoleIdentity.Resolve(roles, key);
 
         if (role == null)
         {
@@ -58,16 +46,32 @@ public class UpdateRoleCommandHandler : IRequestHandler<UpdateRoleCommand, Resul
         }
 
         var isSystem = role.RoleId == 1 || (role.RoleName != null && (role.RoleName.Equals("Admin", StringComparison.OrdinalIgnoreCase) || role.RoleName.Equals("ROLE_ADMIN", StringComparison.OrdinalIgnoreCase)));
+        var oldName = role.RoleName;
+        var oldDescription = role.Description;
         var req = command.Request;
+        var displayName = isSystem ? "Quản trị viên" : PermissionConstants.ToRoleDisplayName(role.RoleName ?? $"Vai trò {role.RoleId}");
+        if ((req.PreviousName != null && req.PreviousName != displayName) ||
+            (req.PreviousDescription != null && req.PreviousDescription != RoleIdentity.Description(oldDescription)))
+            return Result.Failure<RoleDto>("Vai trò đã được người khác cập nhật. Vui lòng tải lại trước khi sửa.");
 
         // Chỉ cập nhật tên nếu không phải Admin
         if (!isSystem && !string.IsNullOrWhiteSpace(req.Name))
         {
-            role.RoleName = req.Name.Trim();
+            var newName = RoleIdentity.Name(req.Name);
+            if (newName.Length is 0 or > 50) return Result.Failure<RoleDto>("Tên vai trò cần từ 1 đến 50 ký tự.");
+            if (RoleIdentity.NameTaken(roles, newName, role.RoleId))
+                return Result.Failure<RoleDto>("Tên vai trò đã tồn tại hoặc trùng mã vai trò khác.");
+            if (role.Description?.StartsWith("[CODE:", StringComparison.Ordinal) == true)
+                role.RoleName = newName;
+            else if (!string.Equals(role.RoleName, newName, StringComparison.OrdinalIgnoreCase) &&
+                     !string.Equals(PermissionConstants.ToRoleDisplayName(role.RoleName ?? ""), newName, StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<RoleDto>("Không thể đổi tên vai trò mặc định.");
         }
 
         if (req.Description != null)
         {
+            if (req.Description.Contains("[CODE:", StringComparison.OrdinalIgnoreCase))
+                return Result.Failure<RoleDto>("Mô tả không được chứa thẻ mã vai trò.");
             var match = System.Text.RegularExpressions.Regex.Match(role.Description ?? "", @"\[CODE:([^\]]+)\]");
             var prefix = match.Success ? match.Value + " " : "";
             var updatedDesc = $"{prefix}{req.Description.Trim()}".Trim();
@@ -78,27 +82,19 @@ public class UpdateRoleCommandHandler : IRequestHandler<UpdateRoleCommand, Resul
             role.Description = updatedDesc;
         }
 
+        if (oldName != role.RoleName || oldDescription != role.Description)
+            _context.RecordAccessChange("Sửa vai trò", RoleIdentity.Code(role.RoleName, role.Description),
+                oldName == role.RoleName ? "Cập nhật mô tả" : $"{oldName} → {role.RoleName}");
         await _context.SaveChangesAsync(cancellationToken);
-
-        var roleCode = PermissionConstants.ToRoleCode(role.RoleName ?? $"ROLE_{role.RoleId}");
-        var cleanDesc = role.Description ?? "";
-        if (!string.IsNullOrWhiteSpace(role.Description))
-        {
-            var match = System.Text.RegularExpressions.Regex.Match(role.Description, @"\[CODE:([^\]]+)\]");
-            if (match.Success)
-            {
-                roleCode = match.Groups[1].Value.Trim();
-                cleanDesc = role.Description.Replace(match.Value, "").Trim();
-            }
-        }
+        if (tx != null) await tx.CommitAsync(cancellationToken);
 
         var response = new RoleDto(
             Id: $"ROLE-{role.RoleId:D2}",
             Name: isSystem ? "Quản trị viên" : PermissionConstants.ToRoleDisplayName(role.RoleName ?? ""),
-            Code: roleCode,
+            Code: RoleIdentity.Code(role.RoleName, role.Description),
             Rank: $"Rank #{role.RoleId}",
             IsSystem: isSystem,
-            Description: cleanDesc,
+            Description: RoleIdentity.Description(role.Description),
             StaffCount: role.JncUserRoles.Count
         );
 

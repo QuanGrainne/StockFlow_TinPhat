@@ -109,6 +109,7 @@ public static class DatabaseSeeder
             new() { UserId = 4, Username = "whstaff01", FullName = "Lê Văn Thủ Kho", Email = "whstaff01@tinphat.vn", Phone = "0901234570", Avatar = "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=150&auto=format&fit=crop&q=80", PasswordHash = defaultHash, IsActive = true },
             new() { UserId = 5, Username = "prodstaff01", FullName = "Phạm Văn Sản Xuất", Email = "prodstaff01@tinphat.vn", Phone = "0901234571", Avatar = "https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=150&auto=format&fit=crop&q=80", PasswordHash = defaultHash, IsActive = true }
         };
+        // Chỉ cấp quyền mẫu cho tài khoản vừa khởi tạo.
         var userIds = new Dictionary<string, int>();
 
         // Bản deploy chỉ giữ tài khoản admin; nhân viên do Admin tạo qua màn hình Tài khoản
@@ -118,6 +119,8 @@ public static class DatabaseSeeder
             var user = await context.SecUsers.FirstOrDefaultAsync(u => u.Username == username);
             if (user == null)
             {
+                // Tài khoản mẫu đã đổi tên đăng nhập hoặc ID đã được sử dụng.
+                if (await context.SecUsers.AnyAsync(u => u.UserId == seededUser.UserId)) continue;
                 seededUser.CreatedAt = seedTimestamp;
                 await context.SecUsers.AddAsync(seededUser);
                 userIds[username] = seededUser.UserId;
@@ -129,11 +132,6 @@ public static class DatabaseSeeder
                 {
                     user.PasswordHash = defaultHash;
                 }
-                if (string.IsNullOrEmpty(user.Avatar) && !string.IsNullOrEmpty(seededUser.Avatar))
-                {
-                    user.Avatar = seededUser.Avatar;
-                }
-                userIds[username] = user.UserId;
             }
         }
 

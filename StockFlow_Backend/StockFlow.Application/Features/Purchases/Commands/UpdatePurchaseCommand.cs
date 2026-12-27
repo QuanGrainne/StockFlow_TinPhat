@@ -50,6 +50,8 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
         {
             var req = command.Request;
 
+            using var transaction = await _context.BeginTransactionAsync(cancellationToken);
+            await _context.AcquireTransactionLockAsync($"goods-receipt:{command.Id}", cancellationToken);
             var receipt = await _context.TrxGoodsReceipts
                 .Include(r => r.Warehouse)
                 .Include(r => r.Partner)
@@ -97,6 +99,9 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>("Phiếu nhập hàng phải có ít nhất 1 mặt hàng.");
             }
 
+            if (await PurchaseValidation.LotsAsync(_context, req.Items, cancellationToken) is string lotError)
+                return Result.Failure<PurchaseDetailDto>(lotError);
+
             foreach (var item in req.Items)
             {
                 var qtyError = PurchaseItemMapper.ValidateQuantities(item);
@@ -140,6 +145,9 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
                 return Result.Failure<PurchaseDetailDto>("Một số sản phẩm trong danh sách không tồn tại trong danh mục.");
             }
 
+            if (PurchaseValidation.Active(receipt.Warehouse, partner,
+                req.Items.Select(i => products[i.ProductId])) is string activeError)
+                return Result.Failure<PurchaseDetailDto>(activeError);
             var receivedAt = req.ReceivedDate.HasValue ? VietnamTime.From(req.ReceivedDate) : receipt.ReceivedDate;
             if (VietnamTime.IsFuture(receivedAt))
                 return Result.Failure<PurchaseDetailDto>("Thời gian nhập hàng không được ở tương lai.");
@@ -147,6 +155,7 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
             // Phiếu nhập theo phiếu đặt: không thêm hàng / đổi giá / nhận vượt SL còn phải nhập (sửa phiếu đặt trước)
             if (receipt.PurchaseOrderId.HasValue)
             {
+                await _context.AcquireTransactionLockAsync($"purchase-order:{receipt.PurchaseOrderId.Value}", cancellationToken);
                 var orderedAt = await _context.TrxPurchaseOrders.Where(o => o.PoId == receipt.PurchaseOrderId.Value)
                     .Select(o => o.OrderDate).FirstOrDefaultAsync(cancellationToken);
                 if (VietnamTime.Before(receivedAt, orderedAt))
@@ -171,8 +180,6 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
             receipt.ReceivedDate = receivedAt;
             receipt.Notes = req.Notes?.Trim();
 
-            using var transaction = await _context.BeginTransactionAsync(cancellationToken);
-
             // Phiếu đã nhập: đảo nhập kho theo các dòng cũ trước khi thay bằng dòng mới
             var oldItems = receipt.DtlGoodsReceiptItems.ToList();
             var oldNetTotal = PurchaseItemMapper.NetTotal(oldItems);
@@ -189,6 +196,8 @@ public class UpdatePurchaseCommandHandler : IRequestHandler<UpdatePurchaseComman
             _context.DtlGoodsReceiptItems.RemoveRange(oldItems);
 
             var pricing = PurchasePricing.Compute(req.Items, req.DiscountAmount);
+            if (PurchaseValidation.Discount(req.DiscountAmount, pricing.GoodsTotal) is string discountError)
+                return Result.Failure<PurchaseDetailDto>(discountError);
             var totalLimitError = PurchasePricing.ValidateTotalAmount(pricing.GoodsTotal, pricing.NetTotal);
             if (totalLimitError != null)
             {

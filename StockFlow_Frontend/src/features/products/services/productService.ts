@@ -1,7 +1,7 @@
 // src/features/products/services/productService.ts
 // Service kết nối API Danh mục Hàng hóa (.NET 9 CQRS)
 
-import { apiClient } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 
 export interface BackendProduct {
   id: string;
@@ -83,7 +83,7 @@ export const productService = {
       const data = await apiClient.get<BackendProduct[]>(`/api/products${qs}`);
       return Array.isArray(data) ? data : [];
     } catch (err) {
-      console.error('Lỗi khi tải danh mục hàng hóa:', err);
+      logApiError('Lỗi khi tải danh mục hàng hóa:', err);
       throw err;
     }
   },
@@ -95,7 +95,7 @@ export const productService = {
     try {
       return await apiClient.get<any>(`/api/products/${id}`);
     } catch (err) {
-      console.error(`Lỗi khi lấy chi tiết hàng hóa #${id}:`, err);
+      logApiError(`Lỗi khi lấy chi tiết hàng hóa #${id}:`, err);
       throw err;
     }
   },
@@ -114,7 +114,7 @@ export const productService = {
     try {
       return await apiClient.post<BackendProduct>('/api/products', payload);
     } catch (err) {
-      console.error('Lỗi khi thêm mới hàng hóa:', err);
+      logApiError('Lỗi khi thêm mới hàng hóa:', err);
       throw err;
     }
   },

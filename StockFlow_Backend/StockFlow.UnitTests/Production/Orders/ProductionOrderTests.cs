@@ -227,6 +227,37 @@ public class ApproveProductionOrderTests
         new(warehouseId, null, null, null, null, null, new List<ApproveProductionOrderLine> { new(itemId, accepted, defect, reason) },
             FinishOrder: finishOrder, FinishReason: finishReason);
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("LSX0001")]
+    public async Task ApproveAcrossDays_SeparatesDatesAndReusesTodaysLot(string? firstLot)
+    {
+        var (db, h, orderId, itemId) = Arrange();
+        var today = DateOnly.FromDateTime(VietnamTime.Now);
+        var yesterday = today.AddDays(-1);
+        (await db.TrxProductionOrders.SingleAsync()).StartDate = yesterday.ToDateTime(TimeOnly.MinValue);
+        await db.SaveChangesAsync();
+
+        async Task Approve(decimal qty, DateOnly? date, string? lot = null)
+        {
+            db.ChangeTracker.Clear();
+            var request = Req(itemId, qty) with { ProductionDate = date, LotNumber = lot };
+            var result = await h.Handle(new ApproveProductionOrderCommand(orderId, request), CancellationToken.None);
+            Assert.True(result.IsSuccess, result.Error);
+        }
+
+        await Approve(3, yesterday, firstLot);
+        await Approve(4, today);
+        await Approve(3, null, " ");
+
+        var lots = await db.MstInventoryLots.AsNoTracking().Where(l => l.ProductId == ProductionData.Fg01).ToListAsync();
+        Assert.Equal(2, lots.Count);
+        Assert.Equal(firstLot ?? $"LSX0001-{yesterday:yyyyMMdd}", lots.Single(l => l.MfgDate == yesterday).LotNumber);
+        Assert.Equal($"LSX0001-{today:yyyyMMdd}", lots.Single(l => l.MfgDate == today).LotNumber);
+        Assert.Equal(10, TestData.StockOf(db, TestData.K001, ProductionData.Fg01));
+        Assert.Equal(ProductionOrderStatus.Completed, (await db.TrxProductionOrders.AsNoTracking().SingleAsync()).Status);
+    }
+
     [Fact(DisplayName = "ApproveProductionOrder/UTCID01 – K001, FG-01 đạt 10, lỗi 0: lệnh COMPLETED, FG-01 +10, PRODUCTION_RECEIPT")]
     [Trait("Function", Function)][Trait("UTCID", "ApproveProductionOrder/UTCID01")][Trait("Type", "N")]
     public async Task UTCID01_ApproveFullQuantity_CompletesOrder()

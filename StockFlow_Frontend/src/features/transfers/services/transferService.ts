@@ -240,7 +240,7 @@ export const transferService = {
     payload: {
       receivedDate?: string;
       notes?: string;
-      items?: { productId: number; receivedQuantity: number; transferItemId?: number; notes?: string }[];
+      items: { productId: number; receivedQuantity: number; transferItemId: number; notes?: string }[];
     }
   ): Promise<TransferDetail> {
     const data = await apiClient.post<ApiTransferDetail>(`/api/transfers/${id}/receive`, payload);

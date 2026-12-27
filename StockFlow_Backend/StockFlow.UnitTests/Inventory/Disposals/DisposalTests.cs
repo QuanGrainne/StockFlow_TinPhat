@@ -100,11 +100,12 @@ public class CreateDisposalTests
         Assert.Contains("Vui lòng nhập lý do xuất hủy trước khi hoàn thành phiếu.", r.Errors.Select(e => e.ErrorMessage));
     }
 
-    [Fact(DisplayName = "CreateDisposal/UTCID06 – SL 0,001 (validator)")]
+    [Fact(DisplayName = "CreateDisposal/UTCID06 – SL 0,001: validator báo tối đa 2 chữ số thập phân")]
     [Trait("Function", Function)][Trait("UTCID", "CreateDisposal/UTCID06")][Trait("Type", "A")]
     public void UTCID06_ThreeDecimals_ValidatorRejects()
     {
         var r = new CreateDisposalCommandValidator().Validate(new CreateDisposalCommand(DisposalSetup.Req(DisposalStatus.Draft, 0.001m)));
+        // Số lượng hủy được lẻ tối đa 2 chữ số thập phân (VD 4,5 Kg), 3 chữ số thì từ chối
         Assert.Contains("Số lượng hủy có tối đa 2 chữ số thập phân.", r.Errors.Select(e => e.ErrorMessage));
     }
 

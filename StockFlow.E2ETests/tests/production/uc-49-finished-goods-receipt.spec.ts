@@ -130,7 +130,7 @@ test.describe(SHEET, () => {
     const o = await order(adminApi, uid, 10, 20);
     const fgp = await open(page, env, o);
     // Expected Round 2 (theo luật hiện hành của Duyệt hoàn thành): cho phép lô chỉ có hàng lỗi nên kiểm "đạt + lỗi > 0";
-    // số lô không bắt buộc (để trống = theo mã lệnh).
+    // Số lô tự tạo theo mã lệnh và ngày sản xuất.
     await test.step('1a. SL đạt 0, lỗi 0 → "Tổng số lượng thành phẩm (đạt + lỗi) phải lớn hơn 0. …"', async () => {
       await fgp.setAccepted(o.fg.code, 0);
       const msg = page.getByText(/phải lớn hơn 0\./).first();
@@ -139,8 +139,13 @@ test.describe(SHEET, () => {
       testInfo.annotations.push({ type: 'observed', description: `SL 0: "${shown}"` });
       expect.soft(shown.startsWith('Tổng số lượng thành phẩm (đạt + lỗi) phải lớn hơn 0.'), 'câu thông báo').toBe(true);
     });
-    await test.step('1b. Số lô để trống được phép (= theo mã lệnh)', async () => {
-      await expect(fgp.lot).toHaveAttribute('placeholder', 'Để trống = theo mã lệnh');
+    await test.step('1b. Xóa số lô nhập tay để dùng lại số lô tự động', async () => {
+      const automaticLot = await fgp.lot.inputValue();
+      expect(automaticLot).toMatch(/-\d{8}$/);
+      await fgp.lot.fill('LOT-MANUAL');
+      await fgp.lot.clear();
+      await fgp.lot.blur();
+      await expect(fgp.lot).toHaveValue(automaticLot);
     });
     await test.step('1c. Kho không được phân quyền', async () => {
       const options = (await fgp.warehouse.locator('option').allInnerTexts()).map((x) => x.trim());

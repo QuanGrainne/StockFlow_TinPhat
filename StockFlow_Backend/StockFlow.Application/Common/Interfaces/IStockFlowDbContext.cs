@@ -6,6 +6,8 @@ namespace StockFlow.Application.Common.Interfaces;
 
 public interface IStockFlowDbContext
 {
+    DbSet<PermissionHistory> PermissionHistory { get; }
+    void RecordAccessChange(string action, string target, string details);
     DbSet<SecUser> SecUsers { get; }
     DbSet<SecRole> SecRoles { get; }
     DbSet<JncUserRole> JncUserRoles { get; }

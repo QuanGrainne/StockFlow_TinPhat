@@ -1,3 +1,4 @@
+using StockFlow.Application.Features.Purchases.Helpers;
 using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
@@ -76,31 +77,40 @@ public class PurchaseOrderCommandHandler :
         _currentUser = currentUser;
     }
 
-    private static string NormalizeStatus(string? status) =>
-        string.Equals(status?.Trim(), PurchaseOrderHelper.Ordered, StringComparison.OrdinalIgnoreCase)
-            ? PurchaseOrderHelper.Ordered
-            : PurchaseOrderHelper.Draft;
-
-    /// <summary>Kiểm tra tiền trả trước NCC: không âm, chỉ khi Đặt hàng, tổng đã trả trước không vượt tổng tiền phiếu.</summary>
-    private static string? ValidateDeposit(decimal paid, decimal alreadyPaid, string status, decimal total)
+    private static string? ValidateDeposit(decimal paid, decimal alreadyPaid, string status, decimal total, string? method)
     {
-        if (paid < 0) return "Tiền trả nhà cung cấp không được âm.";
-        if (paid > MoneyValidationConstants.MaxPaymentAmount)
-            return $"Tiền trả nhà cung cấp không được vượt quá {MoneyValidationConstants.MaxPaymentAmount:N0} đ.";
+        if (status is not (PurchaseOrderHelper.Draft or PurchaseOrderHelper.Ordered))
+            return "Trạng thái phiếu đặt hàng nhập không hợp lệ.";
+        if (PurchaseValidation.Payment(paid, method) is string error) return error;
         if (status != PurchaseOrderHelper.Ordered && (paid > 0 || alreadyPaid > 0))
             return alreadyPaid > 0
                 ? "Phiếu đã trả trước cho nhà cung cấp, không chuyển về phiếu tạm được."
                 : "Phiếu tạm chưa ghi nhận tiền trả nhà cung cấp. Hãy bấm \"Đặt hàng\" để trả trước.";
-        if (alreadyPaid + paid > total)
-            return paid <= 0
-                ? $"Tổng tiền phiếu đặt ({total:N0} đ) nhỏ hơn số đã trả trước nhà cung cấp ({alreadyPaid:N0} đ)."
-                : alreadyPaid > 0
-                ? $"Tổng tiền trả trước ({alreadyPaid + paid:N0} đ, đã trả {alreadyPaid:N0} đ) vượt tổng tiền phiếu đặt ({total:N0} đ)."
-                : $"Tiền trả trước ({paid:N0} đ) không được vượt tổng tiền phiếu đặt ({total:N0} đ).";
+        if (alreadyPaid > total)
+            return $"Tổng tiền phiếu đặt ({total:N0} đ) nhỏ hơn số đã trả trước nhà cung cấp ({alreadyPaid:N0} đ).";
         return null;
     }
 
-    private async Task<string?> ValidateReferencesAsync(int partnerId, List<PurchaseOrderItemRequest> items, CancellationToken ct)
+    private async Task<string?> CheckPaymentBalanceAsync(int partnerId, decimal amount, CancellationToken ct)
+    {
+        if (amount <= 0) return null;
+        var supplier = await _context.MstBusinessPartners.FirstAsync(p => p.PartnerId == partnerId, ct);
+        return PurchasePricing.ValidatePayableIncrease(supplier.CurrentPayable, -amount);
+    }
+
+    private async Task RecordPaymentAsync(TrxPurchaseOrder po, decimal paid, decimal remaining, string? method, int userId, CancellationToken ct)
+    {
+        var deposit = Math.Min(paid, remaining);
+        if (deposit > 0)
+            await PurchaseOrderDeposit.AddAsync(_context, po, deposit, method, userId, ct);
+        if (paid > deposit)
+        {
+            var partner = await _context.MstBusinessPartners.FirstAsync(p => p.PartnerId == po.PartnerId, ct);
+            await SupplierExcessPayment.RecordAsync(_context, partner, paid - deposit, method, VietnamTime.Now, userId, po.PoCode, null, ct);
+        }
+    }
+
+    private async Task<string?> ValidateReferencesAsync(int warehouseId, int partnerId, List<PurchaseOrderItemRequest> items, CancellationToken ct)
     {
         var partner = await _context.MstBusinessPartners.AsNoTracking()
             .FirstOrDefaultAsync(p => p.PartnerId == partnerId, ct);
@@ -110,8 +120,11 @@ public class PurchaseOrderCommandHandler :
             return "Không tìm thấy nhà cung cấp.";
 
         var productIds = items.Select(i => i.ProductId).Distinct().ToList();
-        var found = await _context.MstProducts.CountAsync(p => productIds.Contains(p.ProductId), ct);
-        return found == productIds.Count ? null : "Một số hàng hóa trong phiếu không tồn tại trong danh mục.";
+        var products = await _context.MstProducts.AsNoTracking()
+            .Where(p => productIds.Contains(p.ProductId)).ToListAsync(ct);
+        if (products.Count != productIds.Count) return "Một số hàng hóa trong phiếu không tồn tại trong danh mục.";
+        var warehouse = await _context.MstWarehouses.AsNoTracking().FirstOrDefaultAsync(w => w.WarehouseId == warehouseId, ct);
+        return PurchaseValidation.Active(warehouse, partner, products);
     }
 
     public async Task<Result<int>> Handle(CreatePurchaseOrderCommand command, CancellationToken ct)
@@ -145,10 +158,9 @@ public class PurchaseOrderCommandHandler :
         }
         if (!await _currentUser.HasWarehouseAccessAsync(warehouseId, ct))
             return Result.Failure<int>("Bạn không có quyền đặt hàng cho kho này.");
-        if (!await _context.MstWarehouses.AnyAsync(w => w.WarehouseId == warehouseId && w.IsActive != false, ct))
-            return Result.Failure<int>($"Kho hàng #{warehouseId} không tồn tại hoặc đã ngừng hoạt động.");
 
-        var refError = await ValidateReferencesAsync(req.PartnerId, req.Items, ct);
+
+        var refError = await ValidateReferencesAsync(warehouseId, req.PartnerId, req.Items, ct);
         if (refError != null) return Result.Failure<int>(refError);
 
         string code;
@@ -175,9 +187,13 @@ public class PurchaseOrderCommandHandler :
         var totalLimitError = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.ValidateTotalAmount(total + discount, total);
         if (totalLimitError != null) return Result.Failure<int>(totalLimitError);
 
-        var status = NormalizeStatus(req.Status);
-        var depositError = ValidateDeposit(req.PaidAmount, 0, status, total);
+        if (req.DiscountAmount != discount)
+            return Result.Failure<int>("Giảm giá phiếu không được âm hoặc vượt tổng tiền hàng.");
+        var status = req.Status?.Trim().ToUpperInvariant() ?? "";
+        var depositError = ValidateDeposit(req.PaidAmount, 0, status, total, req.PaymentMethod);
         if (depositError != null) return Result.Failure<int>(depositError);
+        if (await CheckPaymentBalanceAsync(req.PartnerId, req.PaidAmount, ct) is string balanceError)
+            return Result.Failure<int>(balanceError);
 
         var po = new TrxPurchaseOrder
         {
@@ -202,7 +218,7 @@ public class PurchaseOrderCommandHandler :
             // Trả trước cho NCC ngay lúc đặt hàng (cần PoId để gắn giao dịch)
             if (req.PaidAmount > 0)
             {
-                await PurchaseOrderDeposit.AddAsync(_context, po, req.PaidAmount, req.PaymentMethod, _currentUser.UserId.Value, ct);
+                await RecordPaymentAsync(po, req.PaidAmount, total, req.PaymentMethod, _currentUser.UserId.Value, ct);
                 await _context.SaveChangesAsync(ct);
             }
             if (transaction != null) await transaction.CommitAsync(ct);
@@ -232,17 +248,20 @@ public class PurchaseOrderCommandHandler :
     public async Task<Result<int>> Handle(UpdatePurchaseOrderCommand command, CancellationToken ct)
     {
         var req = command.Request;
+        using var transaction = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync($"purchase-order:{command.PoId}", ct);
         var (po, error) = await LoadAsync(command.PoId, ct);
         if (po == null) return Result.Failure<int>(error!);
 
         if (po.Status != PurchaseOrderHelper.Draft && po.Status != PurchaseOrderHelper.Ordered)
             return Result.Failure<int>("Chỉ sửa được phiếu tạm hoặc phiếu đã đặt hàng chưa nhập.");
+
         if (await HasActiveReceiptsAsync(po.PoId, ct))
             return Result.Failure<int>("Phiếu đã có phiếu nhập liên kết, không thể sửa.");
 
         var itemError = PurchaseOrderHelper.ValidateItems(req.Items);
         if (itemError != null) return Result.Failure<int>(itemError);
-        var refError = await ValidateReferencesAsync(req.PartnerId, req.Items, ct);
+        var refError = await ValidateReferencesAsync(po.WarehouseId, req.PartnerId, req.Items, ct);
         if (refError != null) return Result.Failure<int>(refError);
 
         var orderDate = VietnamTime.From(req.OrderDate);
@@ -255,30 +274,23 @@ public class PurchaseOrderCommandHandler :
         var totalLimitError = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.ValidateTotalAmount(total + discount, total);
         if (totalLimitError != null) return Result.Failure<int>(totalLimitError);
 
-        var status = NormalizeStatus(req.Status);
+        if (req.DiscountAmount != discount)
+            return Result.Failure<int>("Giảm giá phiếu không được âm hoặc vượt tổng tiền hàng.");
+        var status = req.Status?.Trim().ToUpperInvariant() ?? "";
         // Phiếu chưa có phiếu nhập nên toàn bộ tiền trả trước còn nằm trên phiếu đặt
+        if (await PurchaseOrderDeposit.ValidateAsync(_context, po, ct) is string depositIssue)
+            return Result.Failure<int>(depositIssue);
         var alreadyPaid = await PurchaseOrderDeposit.RemainingAsync(_context, po.PoId, ct);
-        var depositError = ValidateDeposit(req.PaidAmount, alreadyPaid, status, total);
+        var depositError = ValidateDeposit(req.PaidAmount, alreadyPaid, status, total, req.PaymentMethod);
         if (depositError != null) return Result.Failure<int>(depositError);
+        if (alreadyPaid > 0 && po.PartnerId != req.PartnerId)
+            return Result.Failure<int>("Phiếu đã trả trước, không được đổi nhà cung cấp. Vui lòng đối chiếu khoản trả trước.");
+        if (await CheckPaymentBalanceAsync(req.PartnerId, req.PaidAmount, ct) is string balanceError)
+            return Result.Failure<int>(balanceError);
         if (!_currentUser.UserId.HasValue) return Result.Failure<int>("Không xác định được người dùng đăng nhập.");
 
-        using var transaction = await _context.BeginTransactionAsync(ct);
         try
         {
-            // Đổi NCC khi đã trả trước: chuyển khoản trả trước (và phần giảm công nợ) sang NCC mới
-            if (alreadyPaid > 0 && po.PartnerId != req.PartnerId)
-            {
-                var deposits = await _context.TrxFinancialTransactions
-                    .Where(t => t.TxType == "SUPPLIER_PAYMENT" && t.Status != "CANCELLED"
-                                && t.ReferenceType == PurchaseOrderDeposit.ReferenceType && t.ReferenceId == po.PoId)
-                    .ToListAsync(ct);
-                foreach (var d in deposits) d.PartnerId = req.PartnerId;
-                var partners = await _context.MstBusinessPartners
-                    .Where(p => p.PartnerId == po.PartnerId || p.PartnerId == req.PartnerId)
-                    .ToListAsync(ct);
-                foreach (var p in partners)
-                    p.CurrentPayable = (p.CurrentPayable ?? 0) + (p.PartnerId == po.PartnerId ? alreadyPaid : -alreadyPaid);
-            }
 
             po.PartnerId = req.PartnerId;
             po.OrderDate = orderDate;
@@ -295,7 +307,7 @@ public class PurchaseOrderCommandHandler :
             // Trả thêm cho NCC khi lưu sửa phiếu (giống "Khách trả thêm" khi sửa đơn đặt hàng bán)
             if (req.PaidAmount > 0)
             {
-                await PurchaseOrderDeposit.AddAsync(_context, po, req.PaidAmount, req.PaymentMethod, _currentUser.UserId.Value, ct);
+                await RecordPaymentAsync(po, req.PaidAmount, total - alreadyPaid, req.PaymentMethod, _currentUser.UserId.Value, ct);
                 await _context.SaveChangesAsync(ct);
             }
             if (transaction != null) await transaction.CommitAsync(ct);
@@ -310,6 +322,8 @@ public class PurchaseOrderCommandHandler :
 
     public async Task<Result<bool>> Handle(CancelPurchaseOrderCommand command, CancellationToken ct)
     {
+        using var transaction = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync($"purchase-order:{command.PoId}", ct);
         var (po, error) = await LoadAsync(command.PoId, ct);
         if (po == null) return Result.Failure<bool>(error!);
 
@@ -318,16 +332,29 @@ public class PurchaseOrderCommandHandler :
             return Result.Failure<bool>("Phiếu đã có phiếu nhập liên kết. Hãy hủy các phiếu nhập đó trước.");
 
         // Tiền đã trả trước NCC: giữ làm khoản trả trước chung hoặc NCC hoàn lại
+        if (!command.KeepDeposit)
+        {
+            var amount = await PurchaseOrderDeposit.RemainingAsync(_context, po.PoId, ct);
+            var partner = await _context.MstBusinessPartners.FirstOrDefaultAsync(p => p.PartnerId == po.PartnerId, ct);
+            if (partner == null) return Result.Failure<bool>("Không tìm thấy nhà cung cấp.");
+            if (PurchasePricing.ValidatePayableIncrease(partner.CurrentPayable, amount) is string balanceError)
+                return Result.Failure<bool>(balanceError);
+        }
+        if (await PurchaseOrderDeposit.ValidateAsync(_context, po, ct) is string depositIssue)
+            return Result.Failure<bool>(depositIssue);
         await PurchaseOrderDeposit.ReleaseAsync(_context, po, command.KeepDeposit, ct);
         po.Status = PurchaseOrderHelper.Cancelled;
         po.UpdatedAt = VietnamTime.Now;
         po.UpdatedBy = _currentUser.UserId;
         await _context.SaveChangesAsync(ct);
+        if (transaction != null) await transaction.CommitAsync(ct);
         return Result.Success(true);
     }
 
     public async Task<Result<bool>> Handle(FinishPurchaseOrderCommand command, CancellationToken ct)
     {
+        using var transaction = await _context.BeginTransactionAsync(ct);
+        await _context.AcquireTransactionLockAsync($"purchase-order:{command.PoId}", ct);
         var (po, error) = await LoadAsync(command.PoId, ct);
         if (po == null) return Result.Failure<bool>(error!);
 
@@ -335,11 +362,14 @@ public class PurchaseOrderCommandHandler :
             return Result.Failure<bool>("Chỉ kết thúc được phiếu đang nhập một phần.");
 
         // Phần trả trước chưa trừ hết vào phiếu nhập: giữ làm khoản trả trước chung cho NCC (công nợ NCC không đổi)
+        if (await PurchaseOrderDeposit.ValidateAsync(_context, po, ct) is string depositIssue)
+            return Result.Failure<bool>(depositIssue);
         await PurchaseOrderDeposit.ReleaseAsync(_context, po, keep: true, ct);
         po.Status = PurchaseOrderHelper.Completed;
         po.UpdatedAt = VietnamTime.Now;
         po.UpdatedBy = _currentUser.UserId;
         await _context.SaveChangesAsync(ct);
+        if (transaction != null) await transaction.CommitAsync(ct);
         return Result.Success(true);
     }
 
@@ -363,6 +393,9 @@ public class PurchaseOrderCommandHandler :
         var ids = (command.PoIds ?? new List<int>()).Distinct().ToList();
         if (ids.Count < 2) return Result.Failure<int>("Cần chọn ít nhất 2 phiếu để gộp.");
 
+        using var transaction = await _context.BeginTransactionAsync(ct);
+        foreach (var id in ids.OrderBy(id => id))
+            await _context.AcquireTransactionLockAsync($"purchase-order:{id}", ct);
         var sources = await _context.TrxPurchaseOrders
             .Include(p => p.DtlPurchaseOrderItems)
             .Where(p => ids.Contains(p.PoId))
@@ -376,6 +409,8 @@ public class PurchaseOrderCommandHandler :
                 return Result.Failure<int>($"Bạn không có quyền thao tác trên kho của phiếu {po.PoCode}.");
             if (po.Status != PurchaseOrderHelper.Draft && po.Status != PurchaseOrderHelper.Ordered)
                 return Result.Failure<int>($"Phiếu {po.PoCode} không gộp được: chỉ gộp phiếu tạm hoặc phiếu đã đặt hàng chưa nhập.");
+            if (await PurchaseOrderDeposit.ValidateAsync(_context, po, ct) is string depositIssue)
+                return Result.Failure<int>(depositIssue);
             if (await HasActiveReceiptsAsync(po.PoId, ct))
                 return Result.Failure<int>($"Phiếu {po.PoCode} đã có phiếu nhập liên kết, không gộp được.");
         }
@@ -399,14 +434,23 @@ public class PurchaseOrderCommandHandler :
             })
             .ToList();
 
+        if (PurchaseOrderHelper.ValidateItems(items) is string itemError)
+            return Result.Failure<int>($"Không thể gộp phiếu. {itemError}");
+        if (await ValidateReferencesAsync(sources[0].WarehouseId, sources[0].PartnerId, items, ct) is string refError)
+            return Result.Failure<int>(refError);
         var (discount, total) = PurchaseOrderHelper.ComputeTotal(items, sources.Sum(p => p.DiscountAmount));
         var totalLimitError = StockFlow.Application.Features.Purchases.Helpers.PurchasePricing.ValidateTotalAmount(total + discount, total);
         if (totalLimitError != null) return Result.Failure<int>(totalLimitError);
+        var deposits = await _context.TrxFinancialTransactions
+            .Where(t => t.ReferenceType == PurchaseOrderDeposit.ReferenceType && t.ReferenceId.HasValue &&
+                ids.Contains(t.ReferenceId.Value) && t.TxType == "SUPPLIER_PAYMENT" && t.Status != "CANCELLED")
+            .SumAsync(t => t.Amount ?? 0, ct);
+        if (deposits > total || discount != sources.Sum(p => p.DiscountAmount))
+            return Result.Failure<int>("Tiền trả trước hoặc giảm giá vượt giá trị phiếu sau khi gộp.");
         var userNotes = sources.Select(p => p.Notes).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct().ToList();
         var notes = userNotes.Count == 0 ? null : string.Join("; ", userNotes);
         if (notes is { Length: > 500 }) notes = notes[..500];
 
-        using var transaction = await _context.BeginTransactionAsync(ct);
         try
         {
             var merged = new TrxPurchaseOrder

@@ -27,9 +27,7 @@ public class GetRolePermissionsQueryHandler : IRequestHandler<GetRolePermissions
             .AsNoTracking()
             .ToListAsync(cancellationToken);
 
-        var role = roles.FirstOrDefault(r => 
-            PermissionConstants.ToRoleCode(r.RoleName ?? "").Equals(targetNormalized, StringComparison.OrdinalIgnoreCase) ||
-            (r.RoleName != null && r.RoleName.Equals(request.RoleCode, StringComparison.OrdinalIgnoreCase)));
+        var role = RoleIdentity.Resolve(roles, request.RoleCode);
 
         var hasAssignedPermissions = role != null && role.Permissions.Any(p => !FeatureConstants.IsFeatureCode(p.PermissionCode));
         var grantedCodes = role?.Permissions
@@ -41,7 +39,7 @@ public class GetRolePermissionsQueryHandler : IRequestHandler<GetRolePermissions
         {
             bool read, create, update, delete, approve;
 
-            if (hasAssignedPermissions)
+            if (hasAssignedPermissions || grantedCodes.Contains(FeatureConstants.ConfiguredMarker))
             {
                 read = grantedCodes.Contains($"{m.ModuleKey}_READ");
                 create = grantedCodes.Contains($"{m.ModuleKey}_CREATE");

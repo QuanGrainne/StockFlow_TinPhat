@@ -35,7 +35,8 @@ public record PurchaseReturnItemDto(
     decimal ImportPrice,
     decimal ReturnPrice,
     decimal TotalPrice,
-    int? GrItemId);
+    int? GrItemId,
+    decimal? CurrentStock = null);
 
 public record PurchaseReturnListDto(
     int PurchaseReturnId,

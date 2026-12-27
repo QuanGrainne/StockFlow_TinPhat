@@ -1,4 +1,5 @@
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using StockFlow.Application.Features.Roles.Commands;
@@ -38,6 +39,16 @@ public class RolesController : ControllerBase
     /// Lưu ma trận Phân quyền chức năng: { "ROLE_SALES": ["feat-pos", ...], ... }.
     /// Quyền phân hệ của vai trò được suy ra lại từ các chức năng được tick.
     /// </summary>
+    [HttpPut("feature-matrix/changes")]
+    [RequireAdmin]
+    public async Task<IActionResult> SaveChangesToMatrix([FromBody] SaveRoleFeaturesCommand changes)
+    {
+        if (changes.Previous == null) return BadRequest(new { message = "Thiếu dữ liệu quyền trước khi sửa." });
+        var result = await _mediator.Send(changes);
+        if (!result.IsSuccess) return BadRequest(new { message = result.Error });
+        return Ok(new { success = true });
+    }
+
     [HttpPut("feature-matrix")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -156,5 +167,13 @@ public class RolesController : ControllerBase
             return BadRequest(new { message = result.Error });
         }
         return Ok(new { success = true });
+    }
+    [HttpGet("history")]
+    [RequireAdmin]
+    public async Task<IActionResult> History([FromServices] IStockFlowDbContext db, [FromQuery] long? before = null)
+    {
+        var query = db.PermissionHistory.AsNoTracking();
+        if (before.HasValue) query = query.Where(h => h.Id < before.Value);
+        return Ok(await query.OrderByDescending(h => h.Id).Take(30).ToListAsync(HttpContext.RequestAborted));
     }
 }

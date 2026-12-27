@@ -1,6 +1,7 @@
 // src/components/layout/Header.tsx
 // Header giao diện: Topbar chuẩn theo thiết kế AI Studio (Logo Tín Phát, Badge Role, Search input, User profile avatar & Switch Role dropdown khớp Ảnh 4)
 
+import { canNavigate } from '@/features/admin/useFormGuard';
 import { tabSession } from '@/lib/auth/tabSession';
 import React, { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
@@ -47,6 +48,12 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const router = useRouter();
   const pathname = usePathname();
+  const [profileVersion, setProfileVersion] = useState(0);
+  useEffect(() => {
+    const refresh = () => setProfileVersion(v => v + 1);
+    window.addEventListener('stockflow_user_updated', refresh);
+    return () => window.removeEventListener('stockflow_user_updated', refresh);
+  }, []);
   const [roleDropdownOpen, setRoleDropdownOpen] = useState(false);
 
   // Nút Cài đặt (bánh răng) mở màn Thiết lập đơn hàng; chỉ hiện khi vai trò được mở màn đó (EXTRA_SCREENS trong navbar)
@@ -126,15 +133,20 @@ export const Header: React.FC<HeaderProps> = ({
       const userPrimaryRole = userRolesList.length > 0 ? userRolesList[0] : (u.role || '');
       const rawRoleStr = currentRole || userPrimaryRole || 'SALES';
 
-      const mappedRole: UserRole = rawRoleStr.toUpperCase().includes('ADMIN')
-        ? 'ADMIN'
-        : rawRoleStr.toUpperCase().includes('MGR') || rawRoleStr.toUpperCase().includes('MANAGER')
-        ? 'MANAGER'
-        : rawRoleStr.toUpperCase().includes('WAREHOUSE') || rawRoleStr.toUpperCase().includes('KHO')
-        ? 'WAREHOUSE'
-        : rawRoleStr.toUpperCase().includes('PROD') || rawRoleStr.toUpperCase().includes('SANXUAT')
-        ? 'PRODUCTION'
-        : 'SALES';
+      // Tên vai trò trong DB (Admin, Manager, WarehouseStaff...) → mã vai trò dùng ở giao diện (ADMIN, MANAGER, WAREHOUSE...)
+      const toUiRole = (roleStr: string): UserRole => {
+        const upper = roleStr.toUpperCase();
+        if (/^(ROLE_)?ADMIN$/i.test(roleStr)) return 'ADMIN';
+        if (upper.includes('MGR') || upper.includes('MANAGER')) return 'MANAGER';
+        if (upper.includes('WAREHOUSE') || upper.includes('KHO')) return 'WAREHOUSE';
+        if (upper.includes('PROD') || upper.includes('SANXUAT')) return 'PRODUCTION';
+        return 'SALES';
+      };
+      const mappedRole = toUiRole(rawRoleStr);
+      // Đang xem dưới vai trò khác vai trò thật của tài khoản (bộ đổi vai trò demo)?
+      // So cùng dạng mã giao diện: trước đây so 'WAREHOUSE' với 'WarehouseStaff' nên luôn khác → bỏ qua chức danh
+      // backend trả về ("Nhân viên kho", hoặc chức danh riêng của nhân viên) và hiện nhãn viết cứng.
+      const viewingOtherRole = !!currentRole && !!userPrimaryRole && currentRole !== toUiRole(userPrimaryRole);
 
       const words = name.trim().split(/\s+/);
       const initials = words.length > 1
@@ -143,9 +155,9 @@ export const Header: React.FC<HeaderProps> = ({
 
       const roleTitleMap: Record<UserRole, { title: string; color: string }> = {
         ADMIN: { title: 'Quản trị viên', color: 'from-blue-600 to-indigo-700' },
-        MANAGER: { title: 'Quản lý vận hành', color: 'from-purple-600 to-indigo-500' },
+        MANAGER: { title: 'Quản lý', color: 'from-purple-600 to-indigo-500' },
         SALES: { title: 'Nhân viên bán hàng', color: 'from-amber-600 to-amber-500' },
-        WAREHOUSE: { title: 'Thủ kho', color: 'from-emerald-600 to-teal-500' },
+        WAREHOUSE: { title: 'Nhân viên kho', color: 'from-emerald-600 to-teal-500' },
         PRODUCTION: { title: 'Nhân viên sản xuất', color: 'from-rose-600 to-pink-500' },
       };
 
@@ -154,7 +166,8 @@ export const Header: React.FC<HeaderProps> = ({
       setCurrentUser({
         name,
         code,
-        title: (currentRole && currentRole !== userPrimaryRole) ? title : (u.title || title),
+        // Chức danh lấy từ backend (chức danh riêng của nhân viên, không có thì tên vai trò); nhãn trên chỉ để dự phòng
+        title: viewingOtherRole ? title : (u.title || title),
         role: mappedRole,
         initials,
         avatarColor: color,
@@ -166,7 +179,7 @@ export const Header: React.FC<HeaderProps> = ({
     // API /api/Staff cần quyền AUTH_READ: nhân viên thường sẽ bị 403 và service rơi về dữ liệu mock,
     // dễ ghép nhầm dữ liệu giả vào tài khoản thật, nên chỉ gọi khi bật demo hoặc là Admin.
     const isAdminUser =
-      Array.isArray(u?.roles) && u.roles.some((r: string) => String(r).toUpperCase().includes('ADMIN'));
+      Array.isArray(u?.roles) && u.roles.some((r: string) => /^(ROLE_)?ADMIN$/i.test(String(r)));
     const staffListPromise: Promise<StaffAccount[]> =
       ROLE_SWITCHER_ENABLED || isAdminUser ? adminService.getStaffList() : Promise.resolve([]);
     staffListPromise.then((list) => {
@@ -222,7 +235,7 @@ export const Header: React.FC<HeaderProps> = ({
       window.removeEventListener('stockflow_branch_changed', handleBranchSync);
       window.removeEventListener('stockflow:warehouse-changed', handleActiveWarehouseSync);
     };
-  }, [currentRole, selectedBranch]);
+  }, [currentRole, selectedBranch, profileVersion]);
 
   // Danh sách kho ĐƯỢC PHÂN QUYỀN (Data Isolation): lấy đúng theo server, kể cả kho mới tạo.
   // Thông tin chi tiết (địa chỉ...) bổ sung từ danh mục kho nếu có.
@@ -423,7 +436,8 @@ export const Header: React.FC<HeaderProps> = ({
     setRoleDropdownOpen(false);
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    if (!(await canNavigate())) return;
     tabSession.remove('stockflow_token');
     tabSession.remove('stockflow_user');
     tabSession.remove('stockflow_current_role');
@@ -529,7 +543,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {permittedFacilities.length > 3 && (
                     <div className="relative my-2">
                       <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                      <input
+                      <input maxLength={255}
                         type="text"
                         value={branchSearch}
                         onChange={(e) => setBranchSearch(e.target.value)}
@@ -585,7 +599,8 @@ export const Header: React.FC<HeaderProps> = ({
         {canOpenSettings && (
           <button
             type="button"
-            onClick={() => {
+            onClick={async () => {
+              if (!(await canNavigate())) return;
               setBranchDropdownOpen(false);
               setRoleDropdownOpen(false);
               router.push(settingsPath);

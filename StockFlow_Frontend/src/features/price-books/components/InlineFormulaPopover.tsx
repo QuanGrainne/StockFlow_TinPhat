@@ -220,7 +220,7 @@ export default function InlineFormulaPopover({
               <div className="px-1 pb-1 border-b border-slate-100">
                 <div className="relative">
                   <Search size={12} className="absolute left-2 top-2 text-slate-400" />
-                  <input
+                  <input maxLength={255}
                     type="text"
                     value={searchKeyword}
                     onChange={e => setSearchKeyword(e.target.value)}
@@ -236,7 +236,7 @@ export default function InlineFormulaPopover({
                   { key: 'COST', label: 'Giá vốn' },
                   { key: 'STANDARD', label: 'Bảng giá chung' },
                   ...existingPriceBooks
-                    .filter(pb => pb.priceBookId !== priceBook.priceBookId && !pb.isDefault)
+                    .filter(pb => pb.isActive && pb.priceBookId !== priceBook.priceBookId && !pb.isDefault)
                     .map(pb => ({ key: `PB_${pb.priceBookId}`, label: pb.priceBookName })),
                 ]
                   .filter(opt => !searchKeyword.trim() || opt.label.toLowerCase().includes(searchKeyword.toLowerCase().trim()))

@@ -3,6 +3,7 @@
 
 'use client';
 
+import { logApiError } from '@/lib/api/client';
 import React, { useEffect, useState, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
@@ -153,7 +154,7 @@ export default function TransfersScreen() {
       setWarehouses(facs);
       setTransfers(list);
     } catch (err) {
-      console.error('Failed to load transfers:', err);
+      logApiError('Failed to load transfers:', err);
     } finally {
       setLoading(false);
     }

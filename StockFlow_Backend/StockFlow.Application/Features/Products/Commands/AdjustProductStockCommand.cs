@@ -25,7 +25,7 @@ public class AdjustProductStockCommandValidator : AbstractValidator<AdjustProduc
 {
     public AdjustProductStockCommandValidator()
     {
-        RuleFor(x => x.Request.Quantity).MustBeValidQuantity();
+        RuleFor(x => x.Request.Quantity).MustBeValidStockQuantity();
     }
 }
 

@@ -11,6 +11,7 @@ namespace StockFlow.API.Controllers;
 /// <summary>Trả hàng nhập (trả hàng cho nhà cung cấp) — thuộc phân hệ Mua hàng.</summary>
 [ApiController]
 [Route("api/[controller]")]
+[PreventDuplicatePurchase]
 public class PurchaseReturnsController : ControllerBase
 {
     private readonly IMediator _mediator;

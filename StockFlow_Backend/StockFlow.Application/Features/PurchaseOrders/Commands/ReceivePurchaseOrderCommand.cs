@@ -84,17 +84,18 @@ public class ReceivePurchaseOrderCommandHandler : IRequestHandler<ReceivePurchas
         var receivedBefore = await _context.TrxGoodsReceipts.AsNoTracking()
             .AnyAsync(r => r.PurchaseOrderId == po.PoId && r.Status == "COMPLETED", ct);
 
+        var goods = items.Sum(i => i.Quantity * (i.UnitPrice * (1 - i.DiscountPercent / 100m)));
         var created = await _sender.Send(new CreatePurchaseCommand(new CreatePurchaseRequest(
             WarehouseId: po.WarehouseId,
             PartnerId: po.PartnerId,
             ExternalPoNumber: po.PoCode,
             ReceivedDate: req.ReceivedDate,
             Status: "COMPLETED",
-            PaidAmount: Math.Max(0, req.PaidAmount),
+            PaidAmount: req.PaidAmount,
             PaymentMethod: req.PaymentMethod,
             Notes: string.IsNullOrWhiteSpace(req.Notes) ? $"Nhập hàng theo phiếu đặt {po.PoCode}" : req.Notes.Trim(),
             Items: items,
-            DiscountAmount: receivedBefore ? 0 : po.DiscountAmount,
+            DiscountAmount: receivedBefore ? 0 : Math.Min(po.DiscountAmount, goods),
             PurchaseOrderId: po.PoId,
             PurchaseOrderVersion: req.Version)), ct);
         if (!created.IsSuccess)

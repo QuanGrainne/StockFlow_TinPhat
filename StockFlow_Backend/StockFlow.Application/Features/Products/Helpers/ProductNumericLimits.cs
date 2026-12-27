@@ -30,6 +30,9 @@ public static class ProductNumericLimits
         if (standardPrice is > MoneyValidationConstants.MaxUnitPrice)
             return $"Giá bán không được vượt quá {MoneyValidationConstants.MaxUnitPrice:N0} VNĐ.";
 
+        if (new[] { initialStock, minSafeStock, maxSafeStock, reorderPoint }
+            .Any(q => !StockQuantity.HasValidScale(q)))
+            return $"Tồn kho và các ngưỡng tồn có {StockQuantity.ScaleMessage}.";
         var max = MoneyValidationConstants.MaxQuantity;
         if (initialStock is > MoneyValidationConstants.MaxQuantity)
             return $"Tồn kho không được vượt quá {max:N0}.";

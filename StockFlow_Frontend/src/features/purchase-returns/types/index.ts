@@ -17,6 +17,7 @@ export interface PurchaseReturnItem {
   returnPrice: number;
   totalPrice: number;
   grItemId?: number | null;
+  currentStock?: number | null;
 }
 
 export interface PurchaseReturnListRecord {

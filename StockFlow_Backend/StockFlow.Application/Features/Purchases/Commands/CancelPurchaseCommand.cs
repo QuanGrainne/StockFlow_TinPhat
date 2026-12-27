@@ -41,6 +41,8 @@ public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseComman
     {
         try
         {
+            using var transaction = await _context.BeginTransactionAsync(cancellationToken);
+            await _context.AcquireTransactionLockAsync($"goods-receipt:{command.Id}", cancellationToken);
             var receipt = await _context.TrxGoodsReceipts
                 .FirstOrDefaultAsync(r => r.GrId == command.Id, cancellationToken);
 
@@ -68,8 +70,8 @@ public class CancelPurchaseCommandHandler : IRequestHandler<CancelPurchaseComman
                     $"Phiếu nhập đã có phiếu trả hàng nhập {string.Join(", ", returnCodes)}. Vui lòng hủy phiếu trả hàng trước.");
             }
 
-            using var transaction = await _context.BeginTransactionAsync(cancellationToken);
-
+            if (receipt.PurchaseOrderId is int linkedPoId)
+                await _context.AcquireTransactionLockAsync($"purchase-order:{linkedPoId}", cancellationToken);
             // Hủy phiếu ĐÃ NHẬP KHO: đảo tồn kho + giá vốn, hủy khoản trả lúc nhập, giảm công nợ NCC
             if (string.Equals(receipt.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
             {

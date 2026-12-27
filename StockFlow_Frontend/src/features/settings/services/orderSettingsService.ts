@@ -1,4 +1,4 @@
-import { apiClient } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 import { OrderSettings, UpdateOrderSettingsPayload } from '../types';
 
 export const orderSettingsService = {
@@ -10,7 +10,7 @@ export const orderSettingsService = {
       const data = await apiClient.get<OrderSettings>('/api/settings/orders');
       return data;
     } catch (error) {
-      console.error('Lỗi khi tải cài đặt:', error);
+      logApiError('Lỗi khi tải cài đặt:', error);
       throw error;
     }
   },
@@ -23,7 +23,7 @@ export const orderSettingsService = {
       const data = await apiClient.put<OrderSettings>('/api/settings/orders', payload);
       return data;
     } catch (error) {
-      console.error('Lỗi khi lưu cài đặt:', error);
+      logApiError('Lỗi khi lưu cài đặt:', error);
       throw error;
     }
   },

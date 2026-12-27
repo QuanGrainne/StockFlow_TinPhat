@@ -1,7 +1,7 @@
 // src/features/suppliers/services/supplierService.ts
 // Service kết nối RESTful API Nhà cung cấp với backend ASP.NET Core & MediatR
 
-import { apiClient, isBusinessError } from '@/lib/api/client';
+import { apiClient, logApiError } from '@/lib/api/client';
 import {
   Supplier,
   SupplierDetail,
@@ -83,7 +83,7 @@ export const supplierService = {
       }
       return [];
     } catch (e) {
-      if (!isBusinessError(e)) console.error('Lỗi khi tải danh sách Nhà cung cấp:', e);
+      logApiError('Lỗi khi tải danh sách Nhà cung cấp:', e);
       throw e;
     }
   },
@@ -95,7 +95,7 @@ export const supplierService = {
     try {
       return await apiClient.get<SupplierDetail>(`/api/Suppliers/${id}`);
     } catch (e) {
-      if (!isBusinessError(e)) console.error(`Lỗi khi lấy chi tiết Nhà cung cấp #${id}:`, e);
+      logApiError(`Lỗi khi lấy chi tiết Nhà cung cấp #${id}:`, e);
       throw e;
     }
   },
@@ -107,7 +107,7 @@ export const supplierService = {
     try {
       return await apiClient.post<Supplier>('/api/Suppliers', payload);
     } catch (e) {
-      if (!isBusinessError(e)) console.error('Lỗi khi tạo mới Nhà cung cấp:', e);
+      logApiError('Lỗi khi tạo mới Nhà cung cấp:', e);
       throw e;
     }
   },
@@ -119,7 +119,7 @@ export const supplierService = {
     try {
       return await apiClient.put<Supplier>(`/api/Suppliers/${id}`, payload);
     } catch (e) {
-      if (!isBusinessError(e)) console.error(`Lỗi khi cập nhật Nhà cung cấp #${id}:`, e);
+      logApiError(`Lỗi khi cập nhật Nhà cung cấp #${id}:`, e);
       throw e;
     }
   },
@@ -131,7 +131,7 @@ export const supplierService = {
     try {
       return await apiClient.patch<{ isActive: boolean }>(`/api/Suppliers/${id}/toggle-status`);
     } catch (e) {
-      if (!isBusinessError(e)) console.error(`Lỗi khi đổi trạng thái Nhà cung cấp #${id}:`, e);
+      logApiError(`Lỗi khi đổi trạng thái Nhà cung cấp #${id}:`, e);
       throw e;
     }
   },
@@ -143,7 +143,7 @@ export const supplierService = {
     try {
       return await apiClient.delete<{ success: boolean }>(`/api/Suppliers/${id}`);
     } catch (e) {
-      if (!isBusinessError(e)) console.error(`Lỗi khi xóa Nhà cung cấp #${id}:`, e);
+      logApiError(`Lỗi khi xóa Nhà cung cấp #${id}:`, e);
       throw e;
     }
   },

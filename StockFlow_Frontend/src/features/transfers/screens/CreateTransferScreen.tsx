@@ -3,6 +3,7 @@
 
 'use client';
 
+import { isBusinessError, logApiError } from '@/lib/api/client';
 import BusinessTimeInput from '@/components/BusinessTimeInput';
 import { actualError, vnMinute } from '@/utils/businessTime';
 import LimitedText from '@/components/LimitedText';
@@ -37,11 +38,13 @@ import { ProductForTransfer, TransferItem } from '@/features/transfers/types';
 import * as XLSX from 'xlsx';
 import { productService, BackendProduct } from '@/features/products/services/productService';
 import { AddFromCategoryPopover } from '@/features/purchases';
+import { DecimalInput } from '@/components/inputs/DecimalInput';
 import { NumberInput } from '@/components/inputs/NumberInput';
 import { ProductThumb } from '@/components/ProductThumb';
+import { ProductCodeLink } from '@/components/links/EntityLinks';
 import { UnitSelect } from '@/components/products/UnitSelect';
 import { parseSaleUnits, type SaleUnitOption } from '@/lib/products/saleUnits';
-import { formatMoneyDisplay, MAX_QUANTITY, MAX_QUANTITY_DIGITS, MAX_UNIT_PRICE } from '@/lib/utils/money';
+import { parseSheetQuantity, hasValidQuantityScale, QUANTITY_DECIMALS, QUANTITY_SCALE_MESSAGE, formatMoneyDisplay, MAX_QUANTITY, MAX_UNIT_PRICE } from '@/lib/utils/money';
 
 // Bố cục cột bảng hàng hóa (cùng kiểu màn Nhập hàng): Xóa | STT | Ảnh | Mã | Tên | ĐVT | Tồn kho | Tồn kho nhận | SL | Giá | Thành tiền
 
@@ -83,7 +86,8 @@ function changeTransferRowUnit(row: CreateItemRow, unit: SaleUnitOption): Create
 }
 
 /** SL theo đơn vị cơ bản (so với tồn, gửi lên server) */
-const baseQtyOf = (row: CreateItemRow) => row.transferQuantity * (row.rate ?? 1);
+// Làm tròn 6 số lẻ để bỏ sai số dấu phẩy động (0,1 × 3 = 0,30000000000000004) trước khi kiểm/gửi
+const baseQtyOf = (row: CreateItemRow) => Number((row.transferQuantity * (row.rate ?? 1)).toFixed(6));
 /** Tồn (đơn vị cơ bản) hiển thị theo đơn vị đang chọn */
 const stockInUnit = (row: CreateItemRow, stock: number) =>
   (stock / (row.rate ?? 1)).toLocaleString('vi-VN', { maximumFractionDigits: 3 });
@@ -123,27 +127,6 @@ export default function CreateTransferScreen() {
         setUserDisplay(name);
       }
 
-      adminService.getStaffList().then((list) => {
-        if (list && list.length > 0 && u) {
-          const matched = list.find(
-            (s) =>
-              (s.username && u.username && s.username.toLowerCase() === u.username.toLowerCase()) ||
-              (s.code && u.code && s.code.toUpperCase() === u.code.toUpperCase()) ||
-              (s.email && u.email && s.email.toLowerCase() === u.email.toLowerCase()) ||
-              (s.name && u.fullName && s.name.toLowerCase() === u.fullName.toLowerCase())
-          );
-          if (matched) {
-            setCurrentUser((prev) => ({
-              ...prev,
-              avatar: prev.avatar || matched.avatar || null,
-              code: prev.code || matched.code,
-              title: prev.title || matched.title || matched.roleTitle,
-              name: prev.name || matched.name,
-            }));
-            setUserDisplay(matched.name || (u?.fullName || u?.username || 'Quản trị viên Hệ thống'));
-          }
-        }
-      }).catch(() => undefined); // T18: getStaffList ném lỗi khi API lỗi; ở đây chỉ để lấy avatar nên bỏ qua.
     } catch {
       // ignore
     }
@@ -200,7 +183,8 @@ export default function CreateTransferScreen() {
         const facs = await adminService.getWarehouseFacilities();
         setFacilities(facs);
       } catch (err) {
-        console.error('Failed to load facilities:', err);
+        logApiError('Failed to load facilities:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
     loadFacilities();
@@ -244,7 +228,8 @@ export default function CreateTransferScreen() {
           }
         }
       } catch (err) {
-        console.error('Failed to load edit transfer:', err);
+        logApiError('Failed to load edit transfer:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
     loadEditData();
@@ -345,7 +330,8 @@ export default function CreateTransferScreen() {
         setSearchResults(prods);
         setShowSearchDropdown(true);
       } catch (err) {
-        console.error('Error searching products:', err);
+        logApiError('Error searching products:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       } finally {
         setIsSearching(false);
       }
@@ -392,7 +378,8 @@ export default function CreateTransferScreen() {
           })
         );
       } catch (err) {
-        console.error('Lỗi cập nhật tồn kho nhận theo chi nhánh:', err);
+        logApiError('Lỗi cập nhật tồn kho nhận theo chi nhánh:', err);
+        if (isBusinessError(err) && err instanceof Error) showToast(err.message, 'warning');
       }
     }
 
@@ -546,10 +533,15 @@ export default function CreateTransferScreen() {
         .map((r) => ({
           // Nhận cả tên cột của file mẫu cũ (Ma_Hang, So_Luong, Gia_Chuyen)
           code: String(r['Mã hàng'] ?? r['Ma hang'] ?? r['Ma_Hang'] ?? r['code'] ?? '').trim(),
-          qty: num(r['Số lượng'] ?? r['SL chuyển'] ?? r['So luong'] ?? r['So_Luong'] ?? r['quantity']),
+          qty: parseSheetQuantity(r['Số lượng'] ?? r['SL chuyển'] ?? r['So luong'] ?? r['So_Luong'] ?? r['quantity']),
           price: num(r['Giá chuyển'] ?? r['Đơn giá'] ?? r['Gia chuyen'] ?? r['Gia_Chuyen'] ?? r['price']),
         }))
         .filter((l) => l.code);
+      const badQuantity = lines.find(l => !Number.isFinite(l.qty) || l.qty <= 0 || l.qty > MAX_QUANTITY);
+      if (badQuantity) {
+        showToast(`${badQuantity.code}: số lượng phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}, tối đa 1.000.000.000.000.`, 'error');
+        return;
+      }
       if (lines.length === 0) {
         showToast('File không có dữ liệu. Cần cột "Mã hàng" và "Số lượng" (tùy chọn "Giá chuyển").', 'error');
         return;
@@ -653,6 +645,23 @@ export default function CreateTransferScreen() {
       showToast('Vui lòng thêm ít nhất một sản phẩm cần chuyển!', 'warning');
       return false;
     }
+    if (!sourceWarehouseId || Number(sourceWarehouseId) === Number(destWarehouseId)) {
+      showToast('Vui lòng chọn hai kho chuyển và nhận khác nhau.', 'warning');
+      return false;
+    }
+    if (new Set(items.map(it => it.productId)).size !== items.length) {
+      showToast('Hàng hóa bị trùng. Vui lòng gộp số lượng theo đơn vị cơ bản.', 'warning');
+      return false;
+    }
+    if (items.some(it => !hasValidQuantityScale(baseQtyOf(it)) || baseQtyOf(it) <= 0 || baseQtyOf(it) > MAX_QUANTITY)) {
+      showToast(`Số lượng sau quy đổi phải lớn hơn 0, ${QUANTITY_SCALE_MESSAGE}, tối đa ` + MAX_QUANTITY.toLocaleString('vi-VN') + '.', 'warning');
+      return false;
+    }
+    if (items.some(it => !Number.isFinite(it.transferPrice) || it.transferPrice < 0 ||
+      it.transferPrice / (it.rate ?? 1) > MAX_UNIT_PRICE)) {
+      showToast('Giá chuyển không hợp lệ. Vui lòng kiểm tra giá và hệ số quy đổi.', 'warning');
+      return false;
+    }
     if (items.some((it) => it.transferQuantity <= 0)) {
       showToast('Số lượng chuyển của sản phẩm phải lớn hơn 0!', 'warning');
       return false;
@@ -750,7 +759,7 @@ export default function CreateTransferScreen() {
         router.push('/transfers');
       }, 900);
     } catch (err: any) {
-      console.error('Error saving transfer:', err);
+      logApiError('Error saving transfer:', err);
       showToast(err.message || 'Có lỗi xảy ra khi lưu phiếu chuyển hàng!', 'error');
     } finally {
       setIsSubmitting(false);
@@ -767,6 +776,7 @@ export default function CreateTransferScreen() {
   const handleComplete = () => {
     if (!validateForm()) return;
 
+    if (items.some(i => i.transferPrice === 0) && !window.confirm('Có hàng hóa có giá chuyển bằng 0. Bạn vẫn muốn xuất chuyển?')) return;
     const hasOverStock = checkOverStock();
     if (hasOverStock) {
       const overStockNames = items
@@ -879,7 +889,7 @@ export default function CreateTransferScreen() {
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none"
             />
-            <input
+            <input maxLength={255}
               ref={searchInputRef}
               type="text"
               value={searchQuery}
@@ -1151,8 +1161,9 @@ export default function CreateTransferScreen() {
                       </div>
 
                       {/* Mã hàng */}
-                      <div className="pl-2 pt-1.5 text-[#0070f4] truncate" title={row.productCode}>
-                        {row.productCode}
+                      {/* Bấm mã → mở hàng hóa ở tab mới (phiếu đang nhập không bị mất) */}
+                      <div className="pl-2 pt-1.5 truncate">
+                        <ProductCodeLink code={row.productCode} productId={row.productId} />
                       </div>
 
                       {/* Tên hàng + ghi chú dòng */}
@@ -1203,13 +1214,10 @@ export default function CreateTransferScreen() {
 
                       {/* SL chuyển */}
                       <div className="px-1">
-                        <NumberInput
+                        <DecimalInput positive decimals={QUANTITY_DECIMALS}
                           value={row.transferQuantity}
-                          max={MAX_QUANTITY}
-                          blockOnExceed
-                          maxDigits={MAX_QUANTITY_DIGITS}
-                          onChange={(v) => handleUpdateQuantity(row.productId, v)}
-                          className="w-full"
+                          onChange={(v) => handleUpdateQuantity(row.productId, v ?? 0)}
+                          className="h-8 px-2 text-right border rounded-lg w-full"
                         />
                       </div>
 

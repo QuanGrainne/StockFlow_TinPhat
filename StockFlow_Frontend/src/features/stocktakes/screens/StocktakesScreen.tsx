@@ -706,7 +706,7 @@ function StocktakeDetailPanel({
             <tr className="bg-white border-t border-slate-200">
               <th />
               <th className="py-1.5 px-3">
-                <input
+                <input maxLength={255}
                   value={search.code}
                   onChange={(e) => onSearch({ ...search, code: e.target.value })}
                   placeholder="Tìm mã hàng"
@@ -714,7 +714,7 @@ function StocktakeDetailPanel({
                 />
               </th>
               <th className="py-1.5 px-3">
-                <input
+                <input maxLength={255}
                   value={search.name}
                   onChange={(e) => onSearch({ ...search, name: e.target.value })}
                   placeholder="Tìm tên hàng"

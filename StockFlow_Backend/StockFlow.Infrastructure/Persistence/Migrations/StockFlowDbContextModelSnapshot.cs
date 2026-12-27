@@ -1885,6 +1885,20 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("sec_permissions", "stockflow");
                 });
 
+            modelBuilder.Entity("StockFlow.Domain.Entities.PermissionHistory", b =>
+                {
+                    b.Property<long>("Id").ValueGeneratedOnAdd().HasColumnType("bigint").HasColumnName("id");
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+                    b.Property<DateTime>("OccurredAt").HasColumnType("timestamp with time zone").HasColumnName("occurred_at");
+                    b.Property<int>("ActorId").HasColumnType("integer").HasColumnName("actor_id");
+                    b.Property<string>("Actor").IsRequired().HasColumnType("text").HasColumnName("actor");
+                    b.Property<string>("Action").IsRequired().HasColumnType("text").HasColumnName("action");
+                    b.Property<string>("Target").IsRequired().HasColumnType("text").HasColumnName("target");
+                    b.Property<string>("Details").IsRequired().HasColumnType("text").HasColumnName("details");
+                    b.HasKey("Id");
+                    b.ToTable("permission_history", "stockflow");
+                });
+
             modelBuilder.Entity("StockFlow.Domain.Entities.SecRole", b =>
                 {
                     b.Property<int>("RoleId")
@@ -1957,6 +1971,10 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<string>("JobTitle").HasMaxLength(100).HasColumnType("character varying(100)").HasColumnName("job_title");
+                    b.Property<int>("SessionVersion").HasColumnType("integer").HasColumnName("session_version");
+                    b.Property<DateTime?>("TemporaryPasswordExpiresAt").HasColumnType("timestamp with time zone").HasColumnName("temporary_password_expires_at");
 
                     b.Property<string>("StaffCode")
                         .HasMaxLength(30)

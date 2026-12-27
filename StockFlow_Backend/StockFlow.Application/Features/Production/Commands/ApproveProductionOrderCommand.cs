@@ -43,13 +43,13 @@ public class ApproveProductionOrderCommandValidator : AbstractValidator<ApproveP
         {
             line.RuleFor(l => l.AcceptedQuantity)
                 .GreaterThanOrEqualTo(0).WithMessage("Số lượng đạt không được âm.")
-                .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng đạt có tối đa 2 chữ số thập phân.")
+                .Must(q => ProductionHelper.HasMaxScale(q, 0))
+                .WithMessage("Số lượng đạt phải là số nguyên.")
                 .MustBeValidQuantity();
             line.RuleFor(l => l.DefectQuantity)
                 .GreaterThanOrEqualTo(0).WithMessage("Số lượng lỗi không được âm.")
-                .Must(q => ProductionHelper.HasMaxScale(q, ProductionPolicy.QuantityScale))
-                .WithMessage("Số lượng lỗi có tối đa 2 chữ số thập phân.")
+                .Must(q => ProductionHelper.HasMaxScale(q, 0))
+                .WithMessage("Số lượng lỗi phải là số nguyên.")
                 .MustBeValidQuantity();
             line.RuleFor(l => l.DefectReason)
                 .NotEmpty().When(l => l.DefectQuantity > 0).WithMessage("Vui lòng nhập lý do lỗi.")
@@ -166,12 +166,18 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
         var needsReview = targets.ToDictionary(t => t.Item?.ProductionOrderItemId ?? 0, _ => false);
         string? reviewNote = null;
 
-        var lotNumber = string.IsNullOrWhiteSpace(req.LotNumber) ? order.ProductionOrderCode ?? $"LSX{order.ProductionOrderId}" : req.LotNumber.Trim();
         var now = VietnamTime.Now;
-
+        var lotNumber = req.LotNumber?.Trim();
+        var productionDate = req.ProductionDate;
+        if (string.IsNullOrEmpty(lotNumber))
+        {
+            productionDate ??= DateOnly.FromDateTime(now);
+            var orderCode = order.ProductionOrderCode ?? $"LSX{order.ProductionOrderId}";
+            lotNumber = FormattableString.Invariant($"{orderCode}-{productionDate:yyyyMMdd}");
+        }
 
         var receiptError = await FinishedGoodsRules.ValidateReceiptAsync(_context, order, products.Values,
-            req.WarehouseId, req.ConfirmWarehouseChange, lotNumber, req.ProductionDate, ct);
+            req.WarehouseId, req.ConfirmWarehouseChange, lotNumber, productionDate, ct);
         if (receiptError != null) return Result.Failure<ProductionOrderDetailDto>(receiptError);
 
         // Tự sinh phiếu nhập thành phẩm cho từng thành phẩm (dùng chung logic với nhập thủ công)
@@ -181,7 +187,7 @@ public class ApproveProductionOrderCommandHandler : IRequestHandler<ApproveProdu
             var receipt = await FinishedGoodsRules.ReceiveAsync(_context, _codeGenerator, _ledger,
                 // Vị trí lấy từ danh mục Hàng hóa (chuỗi) → không gắn location_id, ghi thẻ vị trí vào ghi chú phiếu
                 new FinishedGoodsRules.ReceiveInput(order, t.Item, products[t.ProductId], req.WarehouseId, null,
-                    lotNumber, req.ProductionDate, t.Line.AcceptedQuantity, t.Line.DefectQuantity, t.Line.DefectReason,
+                    lotNumber, productionDate, t.Line.AcceptedQuantity, t.Line.DefectQuantity, t.Line.DefectReason,
                     FinishedGoodsRules.WithLocationTag(req.LocationName, req.Notes),
                     needsReview[t.Item?.ProductionOrderItemId ?? 0], reviewNote),
                 userId, now, ct);
