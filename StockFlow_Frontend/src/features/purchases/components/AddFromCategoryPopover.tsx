@@ -103,7 +103,7 @@ export function AddFromCategoryPopover({ warehouseId, onAddProducts, onError }: 
             <div className="text-[13px] font-bold text-[#15171a] mb-2">Thêm hàng hóa từ nhóm hàng</div>
             <div className="flex items-center gap-1.5 h-8 px-2.5 rounded-[8px] border border-slate-300 focus-within:border-[#0070f4]">
               <Search size={13} className="text-[#677484] shrink-0" />
-              <input
+              <input maxLength={255}
                 type="text"
                 value={keyword}
                 onChange={(e) => setKeyword(e.target.value)}

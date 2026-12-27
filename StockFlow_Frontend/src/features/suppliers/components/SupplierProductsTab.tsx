@@ -105,7 +105,7 @@ export default function SupplierProductsTab({ rows, onChange }: SupplierProducts
       <div ref={boxRef} className="relative">
         <div className="h-8 px-2.5 rounded-[8px] border border-slate-300 focus-within:border-[#0070f4] flex items-center gap-2 bg-white">
           <Search size={14} className="text-[#677484] shrink-0" />
-          <input
+          <input maxLength={255}
             id="supplier-product-search"
             type="text"
             value={keyword}

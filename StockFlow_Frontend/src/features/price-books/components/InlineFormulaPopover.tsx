@@ -220,7 +220,7 @@ export default function InlineFormulaPopover({
               <div className="px-1 pb-1 border-b border-slate-100">
                 <div className="relative">
                   <Search size={12} className="absolute left-2 top-2 text-slate-400" />
-                  <input
+                  <input maxLength={255}
                     type="text"
                     value={searchKeyword}
                     onChange={e => setSearchKeyword(e.target.value)}

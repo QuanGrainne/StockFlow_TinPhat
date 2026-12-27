@@ -3,6 +3,24 @@ import { DEV_AUTO_LOGIN_ENABLED } from '@/lib/auth/flags';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:5000';
 
+/** Độ dài tối đa từ khóa tìm kiếm (cùng mốc maxLength={255} của các ô tìm kiếm) */
+export const MAX_SEARCH_LENGTH = 255;
+
+/**
+ * Cắt tham số tìm kiếm (?search=) còn MAX_SEARCH_LENGTH ký tự trước khi gửi.
+ * Lý do: dán đoạn văn rất dài vào ô tìm kiếm → URL vượt ~8 KB → Kestrel trả 414 không kèm header CORS →
+ * trình duyệt chỉ báo "Failed to fetch". Chỉ dựng lại URL khi thật sự phải cắt, các trường hợp khác giữ nguyên.
+ */
+function clampSearchParam(path: string): string {
+  const q = path.indexOf('?');
+  if (q < 0) return path;
+  const params = new URLSearchParams(path.slice(q + 1));
+  const search = params.get('search');
+  if (search === null || search.length <= MAX_SEARCH_LENGTH) return path;
+  params.set('search', search.slice(0, MAX_SEARCH_LENGTH));
+  return `${path.slice(0, q)}?${params.toString()}`;
+}
+
 /** Xóa phiên hiện tại và đưa người dùng về màn đăng nhập. */
 function redirectToLogin(): void {
   if (typeof window === 'undefined') return;
@@ -139,7 +157,7 @@ function splitErrorMeta(message: string): { meta?: Record<string, string>; text:
 export const apiClient = {
   async get<T>(path: string, token?: string): Promise<T> {
     const headers = await buildHeaders(token);
-    const res = await fetch(`${API_BASE_URL}${path}`, { headers });
+    const res = await fetch(`${API_BASE_URL}${clampSearchParam(path)}`, { headers });
     return handleResponse<T>(res, () => apiClient.get<T>(path, token));
   },
 

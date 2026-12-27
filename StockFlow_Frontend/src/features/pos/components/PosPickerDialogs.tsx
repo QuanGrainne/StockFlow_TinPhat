@@ -229,10 +229,10 @@ export function PickInvoiceDialog({
       filters={
         <>
           <FilterCard title="Tìm kiếm">
-            <input autoFocus value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Theo mã hóa đơn" className={fieldCls} />
+            <input maxLength={255} autoFocus value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Theo mã hóa đơn" className={fieldCls} />
             <input value={f.customer} onChange={(e) => setF({ ...f, customer: e.target.value })} placeholder="Theo khách hàng hoặc ĐT" className={fieldCls} />
-            <input value={f.productCode} onChange={(e) => setF({ ...f, productCode: e.target.value })} placeholder="Theo mã hàng" className={fieldCls} />
-            <input value={f.productName} onChange={(e) => setF({ ...f, productName: e.target.value })} placeholder="Theo tên hàng" className={fieldCls} />
+            <input maxLength={255} value={f.productCode} onChange={(e) => setF({ ...f, productCode: e.target.value })} placeholder="Theo mã hàng" className={fieldCls} />
+            <input maxLength={255} value={f.productName} onChange={(e) => setF({ ...f, productName: e.target.value })} placeholder="Theo tên hàng" className={fieldCls} />
           </FilterCard>
           <DateRange from={f.from} to={f.to} onChange={(r) => setF({ ...f, ...r })} />
         </>
@@ -350,11 +350,11 @@ export function PickBookingDialog({
       filters={
         <>
           <FilterCard title="Tìm kiếm">
-            <input autoFocus value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Theo mã đặt hàng" className={fieldCls} />
+            <input maxLength={255} autoFocus value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="Theo mã đặt hàng" className={fieldCls} />
             <input value={f.customer} onChange={(e) => setF({ ...f, customer: e.target.value })} placeholder="Theo khách hàng" className={fieldCls} />
             <input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Theo ghi chú đặt hàng" className={fieldCls} />
-            <input value={f.productCode} onChange={(e) => setF({ ...f, productCode: e.target.value })} placeholder="Theo mã hàng" className={fieldCls} />
-            <input value={f.productName} onChange={(e) => setF({ ...f, productName: e.target.value })} placeholder="Theo tên hàng" className={fieldCls} />
+            <input maxLength={255} value={f.productCode} onChange={(e) => setF({ ...f, productCode: e.target.value })} placeholder="Theo mã hàng" className={fieldCls} />
+            <input maxLength={255} value={f.productName} onChange={(e) => setF({ ...f, productName: e.target.value })} placeholder="Theo tên hàng" className={fieldCls} />
           </FilterCard>
           <DateRange from={f.from} to={f.to} onChange={(r) => setF({ ...f, ...r })} />
         </>

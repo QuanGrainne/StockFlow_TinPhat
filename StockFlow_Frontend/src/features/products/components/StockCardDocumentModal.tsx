@@ -596,7 +596,7 @@ export function StockCardDocumentModal({ doc, onClose }: Props) {
                   </tr>
                   <tr className="border-b border-slate-200">
                     <th className="py-2 px-3">
-                      <input
+                      <input maxLength={255}
                         value={codeFilter}
                         onChange={(e) => setCodeFilter(e.target.value)}
                         placeholder="Tìm mã"
@@ -604,7 +604,7 @@ export function StockCardDocumentModal({ doc, onClose }: Props) {
                       />
                     </th>
                     <th className="py-2 px-3">
-                      <input
+                      <input maxLength={255}
                         value={nameFilter}
                         onChange={(e) => setNameFilter(e.target.value)}
                         placeholder="Tìm tên hàng"

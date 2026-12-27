@@ -947,7 +947,7 @@ function MultiSelectPillBox({
         <div className="absolute top-full left-0 mt-1 w-full bg-white rounded-[6px] border border-slate-200 shadow-xl py-1 z-40 max-h-56 overflow-y-auto animate-in fade-in zoom-in-95 duration-100">
           {options.length > 5 && (
             <div className="px-2 pb-1 border-b border-slate-100">
-              <input
+              <input maxLength={255}
                 type="text"
                 autoFocus
                 placeholder="Tìm kiếm..."
@@ -1467,7 +1467,7 @@ export default function ProductFilterSidebar({
                 <div className="p-3 border-b border-slate-100 bg-white relative z-20">
                   <div className="relative">
                     <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
+                    <input maxLength={255}
                       type="text"
                       autoFocus
                       value={categorySearch}

@@ -263,7 +263,7 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
             <tr className="bg-white border-t border-slate-200">
               <th />
               <th className="py-1.5 px-3">
-                <input
+                <input maxLength={255}
                   value={searchCode}
                   onChange={(e) => setSearchCode(e.target.value)}
                   placeholder="Tìm mã hàng"
@@ -271,7 +271,7 @@ export const TransferRowDetail: React.FC<Props> = ({ transferId, onRefresh, onOp
                 />
               </th>
               <th className="py-1.5 px-3">
-                <input
+                <input maxLength={255}
                   value={searchName}
                   onChange={(e) => setSearchName(e.target.value)}
                   placeholder="Tìm tên hàng"

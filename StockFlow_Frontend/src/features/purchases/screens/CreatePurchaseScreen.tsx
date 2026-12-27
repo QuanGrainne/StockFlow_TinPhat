@@ -1672,7 +1672,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-[#677484] pointer-events-none"
             />
-            <input
+            <input maxLength={255}
               ref={searchInputRef}
               type="text"
               value={searchQuery}
@@ -2344,7 +2344,7 @@ export default function CreatePurchaseScreen({ mode = 'receipt' }: CreatePurchas
                   </div>
                 ) : (
                   <div className="h-8 px-2.5 rounded-[8px] border border-slate-300 focus-within:border-[#0070f4] flex items-center gap-2 bg-white">
-                    <input
+                    <input maxLength={255}
                       type="text"
                       aria-invalid={missingSupplier && !selectedSupplier}
                       value={supplierSearchKeyword}

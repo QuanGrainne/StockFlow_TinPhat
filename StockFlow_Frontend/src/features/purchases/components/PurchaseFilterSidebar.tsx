@@ -654,7 +654,7 @@ export default function PurchaseFilterSidebar({
                   <div className="px-2.5 pb-1.5 border-b border-slate-100">
                     <div className="flex items-center gap-1.5 px-2 py-1 bg-slate-50 border border-slate-200 rounded text-xs">
                       <Search size={13} className="text-slate-400" />
-                      <input
+                      <input maxLength={255}
                         type="text"
                         placeholder="Tìm NCC..."
                         value={supplierSearchKeyword}
