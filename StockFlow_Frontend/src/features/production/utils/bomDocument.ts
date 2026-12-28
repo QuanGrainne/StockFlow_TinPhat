@@ -1,10 +1,18 @@
 // Xuất file Excel và in một định mức sản phẩm (nút "Xuất file" / "In" trong phần chi tiết của màn Định mức sản phẩm).
-// Mẫu in A4 cùng kiểu phiếu đặt hàng nhập; không có giá (BR-39).
+// File Excel có Đơn giá (giá vốn bình quân NVL), Thành tiền và dòng tổng tiền NVL cho 1 thành phẩm (28/12/2026);
+// mẫu in A4 cùng kiểu phiếu đặt hàng nhập, chưa có giá.
 
 import * as XLSX from 'xlsx';
 import { escapeHtml, printDateTime, printHtml } from '@/lib/print/printHtml';
 import type { BomDetail } from '../types';
 import { fmtNorm, fmtPercent } from './productionFormat';
+import { roundCost } from '@/lib/utils/cost';
+
+/** Mẫu số Excel theo số chữ số lẻ thật của giá trị: 1600 → '#,##0'; 447.2 → '#,##0.0'; 4055.556 → '#,##0.000' */
+const moneyFormat = (v: number): string => {
+  const decimals = (String(roundCost(v)).split('.')[1] ?? '').length;
+  return decimals > 0 ? `#,##0.${'0'.repeat(decimals)}` : '#,##0';
+};
 
 const statusLabel = (d: BomDetail) => (d.summary.isActive ? 'Đang áp dụng' : 'Ngừng áp dụng');
 
@@ -19,7 +27,11 @@ export function exportBomDetailToXLSX(d: BomDetail): void {
     [`Định mức cho 1 ${s.unitName || 'đơn vị'} thành phẩm`]: it.quantity,
     'Hao hụt (%)': it.wastageRate,
     'Định mức sau hao hụt': it.totalPerUnit,
+    'Đơn giá': roundCost(it.unitCost),
+    // Thành tiền = định mức sau hao hụt × đơn giá, giống cột trên màn hình
+    'Thành tiền': roundCost(it.totalPerUnit * it.unitCost),
   }));
+  const total = roundCost(d.items.reduce((sum, it) => sum + it.totalPerUnit * it.unitCost, 0));
   // Phần đầu: thông tin định mức; bảng nguyên vật liệu bắt đầu từ dòng 6
   const ws = XLSX.utils.aoa_to_sheet([
     ['Mã định mức', s.bomCode],
@@ -28,6 +40,18 @@ export function exportBomDetailToXLSX(d: BomDetail): void {
     ['Trạng thái', statusLabel(d)],
   ]);
   XLSX.utils.sheet_add_json(ws, rows, { origin: 'A6' });
+  // Dòng tổng ngay dưới bảng: nhãn ở cột Đơn giá, số ở cột Thành tiền
+  XLSX.utils.sheet_add_aoa(ws, [['', '', '', '', '', '', '', `Tổng tiền NVL cho 1 ${s.unitName || 'đơn vị'} thành phẩm`, total]], { origin: -1 });
+  // Hiện số tiền có phân cách nghìn, đúng số chữ số lẻ của từng ô (tối đa 3 như giá vốn).
+  // Không dùng chung mẫu '#,##0.###' vì Excel để thừa dấu chấm ở cuối số nguyên ("1,600.").
+  const lastRow = 6 + rows.length;
+  for (let r = 6; r <= lastRow; r++) {
+    for (const col of ['H', 'I']) {
+      const cell = ws[`${col}${r + 1}`];
+      if (cell && typeof cell.v === 'number') cell.z = moneyFormat(cell.v);
+    }
+  }
+  ws['!cols'] = [6, 16, 50, 10, 14, 10, 14, 14, 16].map((wch) => ({ wch }));
   const wb = XLSX.utils.book_new();
   // Tên sheet Excel tối đa 31 ký tự, không chứa : \ / ? * [ ]
   XLSX.utils.book_append_sheet(wb, ws, s.bomCode.replace(/[:\\/?*[\]]/g, '-').slice(0, 31) || 'DinhMuc');

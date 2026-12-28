@@ -173,7 +173,7 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             product.CategoryId = cat.CategoryId;
         }
 
-        var previousUnitId = product.BaseUnitId;
+        // Đổi đơn vị cơ bản được cả khi hàng đã có tồn kho / chứng từ (chỉ đổi tên đơn vị, số lượng giữ nguyên)
         if (req.BaseUnitId.HasValue && req.BaseUnitId.Value > 0)
         {
             product.BaseUnitId = req.BaseUnitId.Value;
@@ -198,14 +198,6 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             }
             product.BaseUnitId = unit.UnitId;
         }
-
-        if (product.BaseUnitId != previousUnitId &&
-            (product.TrxInventoryBalances.Any(i => i.Quantity != 0) ||
-             await _context.TrxInventoryTransactions.AnyAsync(i => i.ProductId == product.ProductId, cancellationToken) ||
-             await _context.DtlOrderItems.AnyAsync(i => i.ProductId == product.ProductId, cancellationToken) ||
-             await _context.DtlGoodsReceiptItems.AnyAsync(i => i.ProductId == product.ProductId, cancellationToken) ||
-             await ProductFormValidation.OtherReferenceAsync(_context, product.ProductId, cancellationToken) != null))
-            return Result.Failure<ProductDto>("Không thể đổi đơn vị cơ bản khi hàng còn tồn kho hoặc đã có chứng từ.");
 
         if (req.CostPrice.HasValue)
         {

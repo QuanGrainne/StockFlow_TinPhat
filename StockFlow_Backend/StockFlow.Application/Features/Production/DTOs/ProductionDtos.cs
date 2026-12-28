@@ -32,7 +32,9 @@ public record BomItemDto(
     decimal Quantity,
     decimal WastageRate,
     /// <summary>Định mức sau hao hụt cho 1 đơn vị thành phẩm</summary>
-    decimal TotalPerUnit
+    decimal TotalPerUnit,
+    /// <summary>Đơn giá NVL = giá vốn bình quân hiện tại của NVL (theo đơn vị cơ bản, cũng là đơn vị của dòng định mức)</summary>
+    decimal UnitCost
 )
 {
     // Giữ đủ 4 chữ số thập phân khi trình duyệt mở lại định mức lớn.

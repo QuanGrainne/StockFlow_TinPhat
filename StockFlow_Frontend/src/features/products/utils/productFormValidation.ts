@@ -10,12 +10,11 @@ export function normalizeProductName(value: string) {
   return value.normalize('NFC').replace(/\s+/gu, ' ').trim();
 }
 
+// Tên hàng hóa không giới hạn ký tự (gõ gì cũng được, giống import); chỉ bắt buộc có và tối đa 150 ký tự.
+// Không lọc ký tự còn vì bộ gõ tiếng Việt tạm chèn dấu dạng tổ hợp khi đang ghép chữ, lọc sẽ nuốt mất phím.
 export function productNameError(value: string, typing = false) {
   if (!typing && !value) return 'Tên hàng hóa không được để trống.';
   if (value.length > 150) return 'Tên hàng hóa tối đa 150 ký tự.';
-  if (/[^\p{L}\p{Nd} _.,/()+%&×-]/u.test(value))
-    return 'Tên hàng hóa chỉ cho phép chữ, số, khoảng trắng và các ký tự - _ . , / ( ) + % & ×.';
-  if (!typing && !/[\p{L}\p{Nd}]/u.test(value)) return 'Tên hàng hóa phải có ít nhất một chữ cái hoặc chữ số.';
 }
 
 export function barcodeError(value: string) {

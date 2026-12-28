@@ -16,6 +16,8 @@ import { decimalTextExceeds } from '@/lib/utils/decimalInput';
 import { MAX_QUANTITY_DIGITS } from '@/lib/utils/money';
 import { ProductionDialog, btnPrimary, btnSecondary, inputCls, labelCls } from './ProductionDialog';
 import { ProductSearchInput } from './ProductSearchInput';
+import { AddFromCategoryPopover } from '@/features/purchases';
+import type { BackendProduct } from '@/features/products/services/productService';
 
 interface BomFormModalProps {
   /** Sửa BOM / tạo phiên bản mới từ BOM có sẵn; null = tạo mới */
@@ -113,6 +115,23 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
       ...prev,
       { materialId: p.productId, materialCode: p.productCode, materialName: p.productName, unitName: p.unitName, quantity: '', wastageRate: '0' },
     ]);
+  }
+
+  // Thêm cả nhóm hàng: bỏ thành phẩm đang chọn và nguyên vật liệu đã có trong bảng
+  function addCategoryMaterials(products: BackendProduct[], categoryNames: string[]) {
+    const existing = new Set(lines.map((l) => l.materialId));
+    const added = products.filter((p) => p.productId !== product?.productId && !existing.has(p.productId));
+    const groups = categoryNames.join(', ');
+    if (added.length === 0) {
+      message.info(`Nhóm ${groups} không có nguyên vật liệu mới để thêm.`);
+      return;
+    }
+    setLines((prev) => [
+      ...prev,
+      ...added.map((p) => ({ materialId: p.productId, materialCode: p.code, materialName: p.name, unitName: p.uom, quantity: '', wastageRate: '0' })),
+    ]);
+    const skipped = products.length - added.length;
+    message.success(`Đã thêm ${added.length} nguyên vật liệu từ nhóm ${groups}` + (skipped > 0 ? ` (bỏ qua ${skipped} hàng đã có hoặc là thành phẩm đang chọn).` : '.'));
   }
 
   async function submit() {
@@ -244,6 +263,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
 
       <div className="flex items-center justify-between gap-3 mb-2">
         <div className="text-xs font-semibold">Nguyên vật liệu</div>
+        <div className="flex items-center gap-1.5">
         <div className="w-80">
           <ProductSearchInput
             placeholder="Thêm nguyên vật liệu (mã hoặc tên)"
@@ -253,6 +273,15 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
             onSelect={addMaterial}
             excludeIds={[...(product ? [product.productId] : []), ...lines.map((l) => l.materialId)]}
           />
+        </div>
+        {/* Thêm toàn bộ hàng đang kinh doanh của một hoặc nhiều nhóm hàng */}
+        <div className="relative">
+          <AddFromCategoryPopover
+            addLabel="Thêm vào định mức"
+            onAddProducts={addCategoryMaterials}
+            onError={(msg) => message.error(msg)}
+          />
+        </div>
         </div>
       </div>
       <p className="mb-2 text-xs text-slate-600">{limits.quantity.hint} {limits.wastageRate.hint}</p>

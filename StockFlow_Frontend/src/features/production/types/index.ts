@@ -1,5 +1,6 @@
 // src/features/production/types/index.ts
-// Kiểu dữ liệu module Sản xuất (khớp DTO backend Features/Production). Không có trường giá (BR-39).
+// Kiểu dữ liệu module Sản xuất (khớp DTO backend Features/Production). Chi tiết BOM có thêm đơn giá NVL
+// (giá vốn bình quân, 28/12/2026) để tính tiền NVL cho 1 thành phẩm; các phần khác không có trường giá (BR-39).
 
 // ─── BOM / định mức NVL (UC-57) ───────────────────────────────────────────────
 
@@ -29,6 +30,8 @@ export interface BomItem {
   quantityText?: string;
   wastageRate: number;
   totalPerUnit: number;
+  /** Đơn giá NVL = giá vốn bình quân hiện tại (theo đơn vị cơ bản, trùng đơn vị dòng định mức) */
+  unitCost: number;
 }
 
 export interface BomDetail {
