@@ -48,7 +48,8 @@ public static class PriceBookDtoBuilder
             ScopeCustomerIds: customerIds,
             ScopeCustomers: customerIds.Where(customers.ContainsKey).Select(id => customers[id]).ToList(),
             TotalItemsCount: totalItems,
-            UpdatedAt: pb.UpdatedAt ?? pb.CreatedAt);
+            UpdatedAt: pb.UpdatedAt ?? pb.CreatedAt,
+            UnlinkedFormula: PriceBookFormulaRules.ReadUnlinked(pb));
     }
 
     /// <summary>Dựng DTO cho 1 bảng giá vừa lưu (đọc thêm tên bảng giá nguồn, số hàng hóa, khách).</summary>

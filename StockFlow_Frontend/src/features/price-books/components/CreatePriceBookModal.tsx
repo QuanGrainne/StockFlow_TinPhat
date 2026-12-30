@@ -158,7 +158,6 @@ export default function CreatePriceBookModal({
   // Accordion toggles
   const [expandValidity, setExpandValidity] = useState(true);
   const [expandFormula, setExpandFormula] = useState(true);
-  const [expandOrderRule, setExpandOrderRule] = useState(true);
 
   // Form states - Tab 1
   // Khởi tạo từ bảng giá đang sửa (màn cha gắn key theo bảng giá nên mỗi lần mở là form mới,
@@ -177,11 +176,22 @@ export default function CreatePriceBookModal({
   });
   const [isActive, setIsActive] = useState(() => pb?.isActive ?? true);
 
-  const [formulaBaseType, setFormulaBaseType] = useState<string>(() => pb?.formulaBaseType ?? '');
-  const [formulaBasePriceBookId, setFormulaBasePriceBookId] = useState<number | null>(() => pb?.formulaBasePriceBookId ?? null);
-  const [formulaOperator, setFormulaOperator] = useState<'+' | '-'>(() => pb?.formulaOperator ?? '+');
-  const [formulaValue, setFormulaValue] = useState<number | ''>(() => pb?.formulaValue ?? '');
-  const [formulaUnit, setFormulaUnit] = useState<'VND' | 'PERCENT'>(() => (pb?.formulaUnit === 'PERCENT' ? 'PERCENT' : 'VND'));
+  // Công thức hiện có: đang liên kết (formulaBaseType...) hoặc đã lưu nhưng không tự cập nhật (unlinkedFormula).
+  // Nguồn "bảng giá khác" đã bị xoá / ngừng hoạt động thì bỏ nguồn để người dùng chọn lại.
+  const [initialFormula] = useState(() => {
+    if (!pb) return null;
+    const f = pb.formulaBaseType
+      ? { baseType: pb.formulaBaseType, basePriceBookId: pb.formulaBasePriceBookId, operator: pb.formulaOperator, value: pb.formulaValue, unit: pb.formulaUnit }
+      : pb.unlinkedFormula ?? null;
+    if (!f) return null;
+    if (f.baseType === 'PRICE_BOOK' && !existingPriceBooks.some(b => b.priceBookId === f.basePriceBookId && b.isActive)) return null;
+    return f;
+  });
+  const [formulaBaseType, setFormulaBaseType] = useState<string>(() => initialFormula?.baseType ?? '');
+  const [formulaBasePriceBookId, setFormulaBasePriceBookId] = useState<number | null>(() => initialFormula?.basePriceBookId ?? null);
+  const [formulaOperator, setFormulaOperator] = useState<'+' | '-'>(() => (initialFormula?.operator === '-' ? '-' : '+'));
+  const [formulaValue, setFormulaValue] = useState<number | ''>(() => initialFormula?.value ?? '');
+  const [formulaUnit, setFormulaUnit] = useState<'VND' | 'PERCENT'>(() => (initialFormula?.unit === 'PERCENT' ? 'PERCENT' : 'VND'));
   // Chặn ký tự ngay lúc gõ khi vượt MAX_FORMULA_VND (chỉ áp dụng khi đơn vị là VND, không áp dụng cho %)
   const formulaValueInputRef = useRef<HTMLInputElement | null>(null);
   const formulaValuePendingCaret = useRef<number | null>(null);
@@ -227,9 +237,6 @@ export default function CreatePriceBookModal({
     }
     return 'Chọn bảng giá';
   }, [formulaBaseType, formulaBasePriceBookId, existingPriceBooks]);
-
-  const [allowUnlistedProducts, setAllowUnlistedProducts] = useState(() => pb?.allowUnlistedProducts ?? true);
-  const [warnUnlistedProducts, setWarnUnlistedProducts] = useState(() => pb?.warnUnlistedProducts ?? false);
 
   // Form states - Tab 2 (Phạm vi áp dụng)
   const [scopeBranchType, setScopeBranchType] = useState<'ALL' | 'SPECIFIC'>(() => pb?.scopeBranchType ?? 'ALL');
@@ -353,8 +360,6 @@ export default function CreatePriceBookModal({
         formulaOperator: hasFormula ? formulaOperator : null,
         formulaValue: hasFormula ? (formulaValue !== '' ? Number(formulaValue) : 0) : null,
         formulaUnit: hasFormula ? formulaUnit || 'VND' : null,
-        allowUnlistedProducts,
-        warnUnlistedProducts: allowUnlistedProducts ? warnUnlistedProducts : false,
         scopeBranchType,
         scopeWarehouseIds: scopeBranchType === 'SPECIFIC' ? selectedWarehouseIds : [],
         scopeCustomerType,
@@ -779,70 +784,6 @@ export default function CreatePriceBookModal({
                 )}
               </div>
 
-              {/* Accordion: Khi thu ngân lên đơn với bảng giá này */}
-              <div className="rounded-lg border border-slate-200 bg-white shadow-2xs overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setExpandOrderRule(!expandOrderRule)}
-                  className="flex w-full items-center justify-between px-4 py-3 bg-slate-50/80 hover:bg-slate-100/70 transition text-left"
-                >
-                  <span className="text-xs font-bold text-slate-800 tracking-wide uppercase">
-                    Khi thu ngân lên đơn với bảng giá này
-                  </span>
-                  {expandOrderRule ? <ChevronUp size={16} className="text-slate-500" /> : <ChevronDown size={16} className="text-slate-500" />}
-                </button>
-
-                {expandOrderRule && (
-                  <div className="p-4 border-t border-slate-100 space-y-3 text-xs">
-                    <label className="flex items-start gap-2.5 cursor-pointer">
-                      <input
-                        type="radio"
-                        name="order_rule_radio"
-                        checked={allowUnlistedProducts === true}
-                        onChange={() => setAllowUnlistedProducts(true)}
-                        className="mt-0.5 accent-[#0071BA]"
-                      />
-                      <div>
-                        <span className="font-medium text-slate-800">
-                          Được phép thêm hàng hóa không có trong bảng giá
-                        </span>
-                        {allowUnlistedProducts && (
-                          <div className="mt-2 ml-1">
-                            <label className="flex items-center gap-2 cursor-pointer text-slate-600">
-                              <input
-                                type="checkbox"
-                                checked={warnUnlistedProducts}
-                                onChange={e => setWarnUnlistedProducts(e.target.checked)}
-                                className="accent-[#0071BA] rounded"
-                              />
-                              <span>Gửi cảnh báo khi thêm hàng hóa không có trong bảng giá</span>
-                            </label>
-                          </div>
-                        )}
-                      </div>
-                    </label>
-
-                    <label className="flex items-start gap-2.5 cursor-pointer pt-1 border-t border-slate-100">
-                      <input
-                        type="radio"
-                        name="order_rule_radio"
-                        checked={allowUnlistedProducts === false}
-                        onChange={() => {
-                          setAllowUnlistedProducts(false);
-                          setWarnUnlistedProducts(false);
-                        }}
-                        className="mt-0.5 accent-[#0071BA]"
-                      />
-                      <div className="flex items-center gap-1.5">
-                        <span className="font-medium text-slate-800">
-                          Chỉ được thêm hàng hóa có trong bảng giá này
-                        </span>
-                        <Info size={14} className="text-slate-400" />
-                      </div>
-                    </label>
-                  </div>
-                )}
-              </div>
             </div>
           )}
 

@@ -101,18 +101,22 @@ public class UpdatePriceBookCommandHandler : IRequestHandler<UpdatePriceBookComm
         if (formulaError != null) return Result.Failure<PriceBookDto>(formulaError);
 
         var hasFormula = !string.IsNullOrWhiteSpace(request.FormulaBaseType) && request.LinkFormula;
+        // Có công thức nhưng bỏ "Tự động cập nhật": không liên kết, chỉ nhớ để lần sửa sau hiện lại
+        var keepUnlinked = !string.IsNullOrWhiteSpace(request.FormulaBaseType) && !request.LinkFormula;
 
         pb.PriceBookName = request.PriceBookName.Trim();
         pb.EffectiveFrom = request.EffectiveFrom.HasValue ? VietnamTime.From(request.EffectiveFrom) : null;
         pb.EffectiveTo = request.EffectiveTo.HasValue ? VietnamTime.From(request.EffectiveTo) : null;
         pb.IsActive = pb.IsDefault || request.IsActive;
-        if (hasFormula)
+        if (hasFormula || keepUnlinked)
         {
             pb.FormulaBaseType = request.FormulaBaseType;
             pb.FormulaBasePriceBookId = request.FormulaBaseType == "PRICE_BOOK" ? request.FormulaBasePriceBookId : null;
             pb.FormulaOperator = request.FormulaOperator ?? "+";
             pb.FormulaValue = request.FormulaValue ?? 0;
             pb.FormulaUnit = request.FormulaUnit ?? "VND";
+            if (hasFormula) pb.UnlinkedFormulaJson = null;
+            else PriceBookFormulaRules.Unlink(pb);
         }
         else
         {

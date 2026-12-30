@@ -2241,6 +2241,7 @@ public partial class StockFlowDbContext : DbContext, IStockFlowDbContext
             entity.Property(e => e.FormulaUnit)
                 .HasMaxLength(20)
                 .HasColumnName("formula_unit");
+            entity.Property(e => e.UnlinkedFormulaJson).HasColumnName("unlinked_formula_json");
             entity.Property(e => e.AllowUnlistedProducts).HasColumnName("allow_unlisted_products");
             entity.Property(e => e.WarnUnlistedProducts).HasColumnName("warn_unlisted_products");
             entity.Property(e => e.ScopeBranchType)

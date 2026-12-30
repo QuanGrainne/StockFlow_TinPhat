@@ -1,8 +1,10 @@
 using System.Linq.Expressions;
+using System.Text.Json;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Common.Validation;
+using StockFlow.Application.Features.PriceBooks.DTOs;
 using StockFlow.Domain.Entities;
 
 namespace StockFlow.Application.Features.PriceBooks.Services;
@@ -119,7 +121,7 @@ public static class PriceBookFormulaRules
         return null;
     }
 
-    /// <summary>Bỏ liên kết công thức (giá đã nạp giữ nguyên).</summary>
+    /// <summary>Bỏ hẳn công thức (giá đã nạp giữ nguyên).</summary>
     public static void Clear(MstPriceBook pb)
     {
         pb.FormulaBaseType = null;
@@ -127,5 +129,34 @@ public static class PriceBookFormulaRules
         pb.FormulaOperator = null;
         pb.FormulaValue = null;
         pb.FormulaUnit = null;
+        pb.UnlinkedFormulaJson = null;
+    }
+
+    /// <summary>
+    /// Bỏ liên kết nhưng nhớ công thức đang có trên pb (để lần sửa sau hiện lại): các cột Formula* về rỗng
+    /// nên LinkedPrices, ma trận giá và kiểm tra xoá / ngừng bảng nguồn coi bảng này như không có công thức.
+    /// </summary>
+    public static void Unlink(MstPriceBook pb)
+    {
+        var json = string.IsNullOrWhiteSpace(pb.FormulaBaseType)
+            ? null
+            : JsonSerializer.Serialize(new PriceBookFormulaDto(pb.FormulaBaseType!, pb.FormulaBasePriceBookId,
+                pb.FormulaOperator ?? "+", pb.FormulaValue ?? 0, pb.FormulaUnit ?? "VND"));
+        Clear(pb);
+        pb.UnlinkedFormulaJson = json;
+    }
+
+    /// <summary>Đọc công thức đã nhớ khi bỏ liên kết; dữ liệu hỏng thì coi như không có.</summary>
+    public static PriceBookFormulaDto? ReadUnlinked(MstPriceBook pb)
+    {
+        if (!string.IsNullOrWhiteSpace(pb.FormulaBaseType) || string.IsNullOrWhiteSpace(pb.UnlinkedFormulaJson)) return null;
+        try
+        {
+            return JsonSerializer.Deserialize<PriceBookFormulaDto>(pb.UnlinkedFormulaJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }

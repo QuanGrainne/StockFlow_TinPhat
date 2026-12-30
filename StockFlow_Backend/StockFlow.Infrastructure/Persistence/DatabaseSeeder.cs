@@ -32,6 +32,10 @@ public static class DatabaseSeeder
             ALTER TABLE stockflow.mst_products ADD COLUMN IF NOT EXISTS variants_json text;
         ");
 
+        // DB mới hoàn toàn (chưa có vai trò nào) → lần seed đầu tiên. Dữ liệu mẫu người dùng có thể xoá
+        // (nhóm hàng mẫu) chỉ tạo ở lần này, để không bị tạo lại mỗi lần API khởi động.
+        var isFreshDatabase = !await context.SecRoles.AnyAsync();
+
         var roles = new List<SecRole>
         {
             new() { RoleId = 1, RoleName = "Admin", Description = "Administrator - Quản trị hệ thống, tài khoản, phân quyền vai trò và phân quyền kho" },
@@ -213,14 +217,15 @@ public static class DatabaseSeeder
         }
         await context.SaveChangesAsync();
 
-        // Seed Categories
+        // Seed Categories: chỉ ở lần seed đầu của DB dev/demo. Trước đây thiếu ID nào là tạo lại ngay khi API khởi động,
+        // nên nhóm hàng mẫu xoá đi lại hiện lại (kể cả bản deploy SEED_DEMO_DATA=false).
         var categories = new List<MstProductCategory>
         {
             new() { CategoryId = 1, CategoryName = "Thành phẩm tấm ốp & phào chỉ", Description = "Tấm ốp Nano PVC, phào chỉ PU, nẹp nhôm trang trí", IsActive = true },
             new() { CategoryId = 2, CategoryName = "Keo dán & Phụ liệu", Description = "Keo dán chuyên dụng, silicon, đinh vít", IsActive = true },
             new() { CategoryId = 3, CategoryName = "Nguyên vật liệu thép tôn", Description = "Tôn mạ kẽm cuộn, thanh nhôm định hình, sơn bột", IsActive = true }
         };
-        foreach (var cat in categories)
+        foreach (var cat in seedDemoData && isFreshDatabase ? categories : [])
         {
             if (!await context.MstProductCategories.AnyAsync(c => c.CategoryId == cat.CategoryId))
             {
@@ -242,7 +247,9 @@ public static class DatabaseSeeder
             new() { UnitId = 7, UnitName = "Mét", Abbreviation = "m" },
             new() { UnitId = 8, UnitName = "Cái", Abbreviation = "cai" }
         };
-        foreach (var u in units)
+        // Đơn vị cơ bản: tạo ở lần seed đầu của mọi DB (kể cả bản deploy), sau đó người dùng tự quản lý;
+        // trước đây thiếu ID nào là tạo lại mỗi lần API khởi động nên đơn vị đã xoá lại hiện lại.
+        foreach (var u in isFreshDatabase ? units : [])
         {
             if (!await context.MstUnits.AnyAsync(x => x.UnitId == u.UnitId))
             {
