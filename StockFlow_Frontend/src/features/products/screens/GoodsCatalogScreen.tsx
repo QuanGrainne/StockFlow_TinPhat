@@ -320,7 +320,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [isQuickCategoryModalOpen, setIsQuickCategoryModalOpen] = useState(false);
   const [isQuickBrandModalOpen, setIsQuickBrandModalOpen] = useState(false);
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [newCategoryParent, setNewCategoryParent] = useState('');
   const [newCategoryDesc, setNewCategoryDesc] = useState('');
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [newBrandName, setNewBrandName] = useState('');
@@ -1299,7 +1298,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setIsQuickCategoryModalOpen(false);
     setNewCategoryName('');
     setNewCategoryDesc('');
-    setNewCategoryParent('');
     showToast('Đã tạo nhóm hàng "' + name + '" thành công!');
   };
 
@@ -3868,10 +3866,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
                                     <div className="flex items-center gap-3 text-xs text-slate-500 flex-wrap">
                                       <span>Nhóm hàng: <strong className="text-slate-800">{item.subCategory}</strong></span>
-                                      {/* Loại hàng thật của hàng hóa (trước đây luôn ghi cứng "Hàng hóa thường") */}
-                                      <span className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 font-semibold border border-blue-200 text-[10px]">
-                                        {item.category}
-                                      </span>
                                       {item.isDirectSale !== false && (
                                         <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold border border-emerald-200 text-[10px]">
                                           Bán trực tiếp
@@ -3901,8 +3895,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                           Tồn tại {warehouseFilter.replace(/^Kho\s*/i, '')}
                                         </div>
                                         <div className="flex items-center gap-1.5 mt-0.5">
-                                          <span className={`font-mono font-extrabold text-sm ${itemStock.actual > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
-                                            {itemStock.actual.toLocaleString('vi-VN')}
+                                          {/* Phần chi tiết là thông tin của hàng (mã, ĐVT cơ bản) nên tồn / giá vốn theo đơn vị cơ bản,
+                                              kể cả khi mở từ dòng đơn vị quy đổi (dòng đó vẫn hiện theo đơn vị của nó) */}
+                                          <span className={`font-mono font-extrabold text-sm ${baseStock.actual > 0 ? 'text-slate-900' : 'text-slate-400'}`}>
+                                            {baseStock.actual.toLocaleString('vi-VN')}
                                           </span>
                                           <span className="text-[10px] text-slate-400 font-medium" title="Tổng tồn trên toàn bộ các kho">
                                             (Tổng: {item.stockQuantity})
@@ -3919,7 +3915,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                           Giá vốn tại {warehouseFilter.replace(/^Kho\s*/i, '')}
                                         </div>
                                         <div className="font-mono font-semibold text-slate-800 mt-0.5">
-                                          {`${formatCost(itemStock.costPrice)} đ`}
+                                          {`${formatCost(baseStock.costPrice)} đ`}
                                         </div>
                                       </div>
                                       <div>
@@ -4681,7 +4677,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             onCreateNew={() => {
                               setNewCategoryName('');
                               setNewCategoryDesc('');
-                              setNewCategoryParent('');
                               setIsQuickCategoryModalOpen(true);
                             }}
                             createButtonText="Tạo mới"
@@ -5953,12 +5948,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           setIsQuickCategoryModalOpen={setIsQuickCategoryModalOpen}
           newCategoryName={newCategoryName}
           setNewCategoryName={setNewCategoryName}
-          newCategoryParent={newCategoryParent}
-          setNewCategoryParent={setNewCategoryParent}
           newCategoryDesc={newCategoryDesc}
           setNewCategoryDesc={setNewCategoryDesc}
           isSavingCategory={isSavingCategory}
-          categoriesList={categoriesList}
           handleSaveQuickCategory={handleSaveQuickCategory}
         />
       )}

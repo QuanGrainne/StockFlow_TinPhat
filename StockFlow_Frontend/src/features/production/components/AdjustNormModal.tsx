@@ -65,7 +65,6 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
   );
 
   const [selectedItemId, setSelectedItemId] = useState<number>(orderItems[0]?.productionOrderItemId ?? 0);
-  const [allowAllTypes, setAllowAllTypes] = useState(false);
 
   const [rows, setRows] = useState<Row[]>(() =>
     detail.materials.map((m) => {
@@ -318,7 +317,6 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
         <div className="flex-1 max-w-md">
           <ProductSearchInput
             placeholder={`Thêm nguyên vật liệu ngoài định mức cho ${activeOrderItem.productCode} (mã hoặc tên)`}
-            productType={allowAllTypes ? undefined : 'RAW_MATERIAL'}
             onSelect={addMaterial}
             excludeIds={[
               activeOrderItem.productId,
@@ -326,15 +324,6 @@ export function AdjustNormModal({ detail, onClose, onDone }: AdjustNormModalProp
             ]}
           />
         </div>
-        <label className="inline-flex items-center gap-1.5 text-xs text-[#677484] cursor-pointer select-none">
-          <input
-            type="checkbox"
-            checked={allowAllTypes}
-            onChange={(e) => setAllowAllTypes(e.target.checked)}
-            className="rounded border-slate-300"
-          />
-          Hiện cả Bán thành phẩm / Thành phẩm
-        </label>
       </div>
 
       <div className="border border-slate-200 rounded-[8px] overflow-x-auto">

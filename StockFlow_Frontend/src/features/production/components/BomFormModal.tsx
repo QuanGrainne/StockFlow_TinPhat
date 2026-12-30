@@ -211,8 +211,7 @@ export function BomFormModal({ source, asNewVersion, onClose, onDone }: BomFormM
           ) : (
             <ProductSearchInput
               placeholder="Tìm thành phẩm theo mã hoặc tên"
-              // Thành phẩm + bán thành phẩm; hàng chưa gán loại cũng tính là thành phẩm (giống danh mục hàng hóa)
-              productTypes={['FINISHED', 'SEMI_FINISHED']}
+              // Không lọc loại hàng: hàng nào cũng lập được định mức (kể cả hàng đang làm NVL cho hàng khác)
               variant="catalog"
               onSelect={(p) => setProduct({ productId: p.productId, productCode: p.productCode, productName: p.productName })}
               excludeIds={lines.map((l) => l.materialId)}

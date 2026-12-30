@@ -194,9 +194,6 @@ export const productionService = {
     search?: string;
     warehouseId?: number | null;
     activeBomOnly?: boolean;
-    productType?: string;
-    /** Nhiều loại hàng (VD FINISHED, SEMI_FINISHED) */
-    productTypes?: string[];
     limit?: number;
   }): Promise<ProductionProductLookup[]> {
     return asList(
@@ -205,8 +202,6 @@ export const productionService = {
           search: params.search?.trim(),
           warehouseId: params.warehouseId,
           activeBomOnly: params.activeBomOnly || undefined,
-          productType: params.productType || undefined,
-          productTypes: params.productTypes?.length ? params.productTypes.join(',') : undefined,
           limit: params.limit,
         })}`
       )
