@@ -27,8 +27,13 @@ public record PriceBookDto(
     /// <summary>Mã, tên các khách được chọn (để hiển thị)</summary>
     List<PriceBookCustomerRefDto> ScopeCustomers,
     int TotalItemsCount,
-    DateTime? UpdatedAt
+    DateTime? UpdatedAt,
+    /// <summary>Công thức đã lưu nhưng không tự cập nhật (FormulaBaseType = null); null nếu không có</summary>
+    PriceBookFormulaDto? UnlinkedFormula = null
 );
+
+/// <summary>Một công thức giá: Giá mới = nguồn (BaseType) ± Value (VND hoặc %).</summary>
+public record PriceBookFormulaDto(string BaseType, int? BasePriceBookId, string Operator, decimal Value, string Unit);
 
 /// <summary>Khách hàng trong phạm vi bảng giá / gợi ý khi chọn khách.</summary>
 public record PriceBookCustomerRefDto(int PartnerId, string? PartnerCode, string? PartnerName, string? Phone);

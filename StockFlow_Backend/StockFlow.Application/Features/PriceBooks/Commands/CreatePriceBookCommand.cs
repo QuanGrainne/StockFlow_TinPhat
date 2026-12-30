@@ -126,10 +126,10 @@ public class CreatePriceBookCommandHandler : IRequestHandler<CreatePriceBookComm
                 }
             }
 
-            // Không giữ liên kết: công thức chỉ dùng để tính giá lúc tạo
+            // Không giữ liên kết: công thức chỉ dùng để tính giá lúc tạo (vẫn nhớ để form sửa hiện lại)
             if (hasFormula && !request.LinkFormula)
             {
-                PriceBookFormulaRules.Clear(priceBook);
+                PriceBookFormulaRules.Unlink(priceBook);
                 await _context.SaveChangesAsync(cancellationToken);
             }
 

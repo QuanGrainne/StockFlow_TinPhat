@@ -1435,6 +1435,10 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("scope_warehouse_ids");
 
+                    b.Property<string>("UnlinkedFormulaJson")
+                        .HasColumnType("text")
+                        .HasColumnName("unlinked_formula_json");
+
                     b.Property<DateTime?>("UpdatedAt")
                         .HasColumnType("timestamp without time zone")
                         .HasColumnName("updated_at");
@@ -1847,6 +1851,48 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("mst_warehouse_locations", "stockflow");
                 });
 
+            modelBuilder.Entity("StockFlow.Domain.Entities.PermissionHistory", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("action");
+
+                    b.Property<string>("Actor")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("actor");
+
+                    b.Property<int>("ActorId")
+                        .HasColumnType("integer")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("Details")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("details");
+
+                    b.Property<DateTime>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("Target")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("target");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("permission_history", "stockflow");
+                });
+
             modelBuilder.Entity("StockFlow.Domain.Entities.SecPermission", b =>
                 {
                     b.Property<int>("PermissionId")
@@ -1883,20 +1929,6 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("sec_permissions", "stockflow");
-                });
-
-            modelBuilder.Entity("StockFlow.Domain.Entities.PermissionHistory", b =>
-                {
-                    b.Property<long>("Id").ValueGeneratedOnAdd().HasColumnType("bigint").HasColumnName("id");
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
-                    b.Property<DateTime>("OccurredAt").HasColumnType("timestamp with time zone").HasColumnName("occurred_at");
-                    b.Property<int>("ActorId").HasColumnType("integer").HasColumnName("actor_id");
-                    b.Property<string>("Actor").IsRequired().HasColumnType("text").HasColumnName("actor");
-                    b.Property<string>("Action").IsRequired().HasColumnType("text").HasColumnName("action");
-                    b.Property<string>("Target").IsRequired().HasColumnType("text").HasColumnName("target");
-                    b.Property<string>("Details").IsRequired().HasColumnType("text").HasColumnName("details");
-                    b.HasKey("Id");
-                    b.ToTable("permission_history", "stockflow");
                 });
 
             modelBuilder.Entity("StockFlow.Domain.Entities.SecRole", b =>
@@ -1958,6 +1990,11 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
 
+                    b.Property<string>("JobTitle")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("job_title");
+
                     b.Property<string>("PasswordHash")
                         .HasMaxLength(255)
                         .HasColumnType("character varying(255)")
@@ -1968,18 +2005,22 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("phone");
 
-                    b.Property<DateTime?>("UpdatedAt")
-                        .HasColumnType("timestamp without time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<string>("JobTitle").HasMaxLength(100).HasColumnType("character varying(100)").HasColumnName("job_title");
-                    b.Property<int>("SessionVersion").HasColumnType("integer").HasColumnName("session_version");
-                    b.Property<DateTime?>("TemporaryPasswordExpiresAt").HasColumnType("timestamp with time zone").HasColumnName("temporary_password_expires_at");
+                    b.Property<int>("SessionVersion")
+                        .HasColumnType("integer")
+                        .HasColumnName("session_version");
 
                     b.Property<string>("StaffCode")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)")
                         .HasColumnName("staff_code");
+
+                    b.Property<DateTime?>("TemporaryPasswordExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("temporary_password_expires_at");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
 
                     b.Property<string>("Username")
                         .HasMaxLength(50)
@@ -1989,10 +2030,10 @@ namespace StockFlow.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId")
                         .HasName("sec_users_pkey");
 
-                    b.HasIndex(new[] { "StaffCode" }, "uq_sec_users_staff_code")
+                    b.HasIndex(new[] { "Username" }, "uq_sec_users_1")
                         .IsUnique();
 
-                    b.HasIndex(new[] { "Username" }, "uq_sec_users_1")
+                    b.HasIndex(new[] { "StaffCode" }, "uq_sec_users_staff_code")
                         .IsUnique();
 
                     b.ToTable("sec_users", "stockflow");

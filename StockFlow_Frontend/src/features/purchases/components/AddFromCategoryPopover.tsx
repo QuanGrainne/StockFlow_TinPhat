@@ -15,9 +15,11 @@ interface AddFromCategoryPopoverProps {
   warehouseId?: number;
   onAddProducts: (products: BackendProduct[], categoryNames: string[]) => void;
   onError: (message: string) => void;
+  /** Chữ trên nút xác nhận (mặc định "Thêm vào phiếu"; form định mức dùng "Thêm vào định mức") */
+  addLabel?: string;
 }
 
-export function AddFromCategoryPopover({ warehouseId, onAddProducts, onError }: AddFromCategoryPopoverProps) {
+export function AddFromCategoryPopover({ warehouseId, onAddProducts, onError, addLabel = 'Thêm vào phiếu' }: AddFromCategoryPopoverProps) {
   const [open, setOpen] = useState(false);
   const [categories, setCategories] = useState<BackendProductCategory[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(false);
@@ -166,7 +168,7 @@ export function AddFromCategoryPopover({ warehouseId, onAddProducts, onError }: 
               className="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-[8px] bg-[#0070f4] hover:bg-[#005ac3] text-white text-[13px] font-semibold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {adding && <Loader2 size={13} className="animate-spin" />}
-              <span>Thêm vào phiếu</span>
+              <span>{addLabel}</span>
             </button>
           </div>
         </div>

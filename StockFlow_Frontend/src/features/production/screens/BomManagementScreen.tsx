@@ -20,6 +20,7 @@ import { SmallTag } from '../components/ProductionStatusTag';
 import { ConfirmDialog } from '../components/ProductionDialog';
 import { BomFormModal } from '../components/BomFormModal';
 import { exportBomDetailToXLSX, printBom } from '../utils/bomDocument';
+import { formatCost, roundCost } from '@/lib/utils/cost';
 
 const STATUS_OPTIONS = [
   { value: 'ACTIVE', label: 'Đang áp dụng' },
@@ -169,6 +170,8 @@ export default function BomManagementScreen() {
           'Định mức cho 1 đơn vị thành phẩm': it.quantity,
           'Hao hụt (%)': it.wastageRate,
           'Định mức sau hao hụt': it.totalPerUnit,
+          'Đơn giá': roundCost(it.unitCost),
+          'Thành tiền': roundCost(it.totalPerUnit * it.unitCost),
         });
       }
     }
@@ -334,6 +337,8 @@ export default function BomManagementScreen() {
                                             <th className="py-2 px-3 w-32 text-right">Định mức cho 1 thành phẩm</th>
                                             <th className="py-2 px-3 w-24 text-right">Hao hụt</th>
                                             <th className="py-2 px-3 w-36 text-right">Định mức sau hao hụt</th>
+                                            <th className="py-2 px-3 w-32 text-right">Đơn giá</th>
+                                            <th className="py-2 px-3 w-36 text-right">Thành tiền</th>
                                           </tr>
                                         </thead>
                                         <tbody className="divide-y divide-slate-100">
@@ -348,9 +353,22 @@ export default function BomManagementScreen() {
                                               <td className="py-2 px-3 text-right">{fmtNorm(it.quantity)}</td>
                                               <td className="py-2 px-3 text-right">{fmtPercent(it.wastageRate)}</td>
                                               <td className="py-2 px-3 text-right font-semibold">{fmtNorm(it.totalPerUnit)}</td>
+                                              <td className="py-2 px-3 text-right">{formatCost(it.unitCost)}</td>
+                                              {/* Thành tiền = định mức sau hao hụt × đơn giá (giá vốn NVL) */}
+                                              <td className="py-2 px-3 text-right font-semibold">{formatCost(it.totalPerUnit * it.unitCost)}</td>
                                             </tr>
                                           ))}
                                         </tbody>
+                                        <tfoot className="bg-[#f7f8f9] border-t border-slate-200">
+                                          <tr>
+                                            <td colSpan={8} className="py-2.5 px-3 text-right font-semibold text-slate-600">
+                                              Tổng tiền NVL cho 1 {d.summary.unitName || 'đơn vị'} thành phẩm
+                                            </td>
+                                            <td className="py-2.5 px-3 text-right font-bold text-[#0071BA]">
+                                              {formatCost(d.items.reduce((sum, it) => sum + it.totalPerUnit * it.unitCost, 0))}
+                                            </td>
+                                          </tr>
+                                        </tfoot>
                                       </table>
                                     </div>
                                     <label className="text-xs text-slate-500 font-medium block mb-1">Ghi chú kỹ thuật</label>

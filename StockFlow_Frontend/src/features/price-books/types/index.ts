@@ -12,6 +12,8 @@ export interface PriceBook {
   formulaOperator: '+' | '-' | null;
   formulaValue: number | null;
   formulaUnit: 'VND' | 'PERCENT' | string | null;
+  /** Công thức đã lưu nhưng bỏ chọn "Tự động cập nhật" (formulaBaseType = null); để form sửa hiện lại */
+  unlinkedFormula?: PriceBookFormula | null;
   allowUnlistedProducts: boolean;
   warnUnlistedProducts: boolean;
   scopeBranchType: 'ALL' | 'SPECIFIC';
@@ -22,6 +24,14 @@ export interface PriceBook {
   scopeCustomers: PriceBookCustomerRef[];
   totalItemsCount: number;
   updatedAt: string | null;
+}
+
+export interface PriceBookFormula {
+  baseType: 'COST' | 'LATEST_PURCHASE' | 'STANDARD' | 'PRICE_BOOK';
+  basePriceBookId: number | null;
+  operator: '+' | '-';
+  value: number;
+  unit: 'VND' | 'PERCENT';
 }
 
 export interface PriceBookMatrixItem {

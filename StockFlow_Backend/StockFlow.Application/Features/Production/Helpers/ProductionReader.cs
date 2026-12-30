@@ -47,12 +47,14 @@ public static class ProductionReader
                 Unit = i.Unit.UnitName ?? "",
                 Qty = i.Quantity ?? 0,
                 Rate = i.WastageRate ?? 0,
+                Cost = i.Material.MovingAverageCost ?? 0,
             })
             .ToListAsync(ct);
 
         return new BomDetailDto(summary, items.Select(i => new BomItemDto(
             i.BomItemId, i.MaterialId, i.Code, i.Name, i.Unit, i.Qty, i.Rate,
-            Math.Round(i.Qty * (1 + i.Rate / 100m), 6, MidpointRounding.AwayFromZero))).ToList());
+            Math.Round(i.Qty * (1 + i.Rate / 100m), 6, MidpointRounding.AwayFromZero),
+            i.Cost)).ToList());
     }
 
     // ─── Lệnh sản xuất ─────────────────────────────────────────────────────

@@ -45,6 +45,12 @@ public partial class MstPriceBook
     public string? FormulaUnit { get; set; }
 
     /// <summary>
+    /// Công thức đã nhập nhưng bỏ chọn "Tự động cập nhật" (JSON: baseType, basePriceBookId, operator, value, unit).
+    /// Chỉ để form sửa hiện lại; các cột Formula* ở trên vẫn rỗng nên giá không tự cập nhật theo nguồn.
+    /// </summary>
+    public string? UnlinkedFormulaJson { get; set; }
+
+    /// <summary>
     /// Được phép thêm hàng hóa không có trong bảng giá khi lên đơn (true/false)
     /// </summary>
     public bool AllowUnlistedProducts { get; set; } = true;

@@ -86,7 +86,7 @@ import { EditOptionNameModal } from '../components/catalog/EditOptionNameModal';
 import { QuickCreateBrandModal } from '../components/catalog/QuickCreateBrandModal';
 import { GoodsCatalogPagination } from '../components/catalog/GoodsCatalogPagination';
 import { CostScopeConfirmModal } from '../components/catalog/CostScopeConfirmModal';
-import { formatCost } from '@/lib/utils/cost';
+import { formatCost, formatCostDraft, formatCostInputValue, readCostKeystroke, costCaretIndex, roundCost } from '@/lib/utils/cost';
 import {
   attributeValueOf,
   buildCatalogEntries,
@@ -532,17 +532,20 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [formStandardPrice, setFormStandardPrice] = useState<number | string>(0);
   // Chặn ký tự ngay lúc gõ khi vượt MAX_UNIT_PRICE (Giá vốn/Giá bán): ref ô nhập + vị trí con trỏ cần khôi phục sau re-render
   const formCostPriceRef = useRef<HTMLInputElement | null>(null);
-  const formCostPricePendingCaret = useRef<number | null>(null);
+  // Giá vốn nhập được số lẻ (VD 4.055,56): lúc đang gõ giữ chuỗi nháp ("4055," dở dang), rời ô thì hiện theo số
+  const [formCostDraft, setFormCostDraft] = useState<string | null>(null);
+  const formCostPricePendingCaret = useRef<{ digits: number; afterComma: boolean } | null>(null);
   const formStandardPriceRef = useRef<HTMLInputElement | null>(null);
   const formStandardPricePendingCaret = useRef<number | null>(null);
   useLayoutEffect(() => {
     if (formCostPricePendingCaret.current !== null && formCostPriceRef.current) {
-      const formatted = formatThousands(formCostPrice);
-      const pos = indexAfterNDigits(formatted, formCostPricePendingCaret.current);
+      const formatted = formCostDraft !== null ? formatCostDraft(formCostDraft) : formatCostInputValue(formCostPrice);
+      const { digits, afterComma } = formCostPricePendingCaret.current;
+      const pos = costCaretIndex(formatted, digits, afterComma);
       formCostPriceRef.current.setSelectionRange(pos, pos);
       formCostPricePendingCaret.current = null;
     }
-  }, [formCostPrice]);
+  }, [formCostPrice, formCostDraft]);
   useLayoutEffect(() => {
     if (formStandardPricePendingCaret.current !== null && formStandardPriceRef.current) {
       const formatted = formatThousands(formStandardPrice);
@@ -582,11 +585,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     return false;
   };
   const enterProductName = (raw: string) => {
-    // Giữ một dấu cách cuối để người dùng có thể gõ tiếp từ kế tiếp.
-    const value = raw.normalize('NFC').replace(/\s+/gu, ' ');
-    const error = productNameError(value, true);
+    // Giữ nguyên chữ đang gõ: chuẩn hoá (NFC, gộp khoảng trắng) trong lúc gõ làm hỏng bộ gõ tiếng Việt;
+    // việc chuẩn hoá làm khi rời ô (onBlur) và khi Lưu.
+    const error = productNameError(raw, true);
     if (error) return warn(error);
-    setFormName(value);
+    setFormName(raw);
   };
 
   const confirmProductNames = (names: string[]) => {
@@ -810,6 +813,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             brand: p.brand || undefined,
             uom: p.uom || 'Cái',
             specification: p.description || '',
+            // Ô "Mô tả" của form sửa đọc trường này: thiếu thì form hiện trống và bấm Lưu sẽ xoá mô tả đang có trong DB
+            description: p.description || undefined,
             // DB chưa lưu "kho tạo" của hàng hóa: để trống → dùng kho chính (kho đang hoạt động đầu tiên, xem creationWarehouseOf)
             warehouse: '',
             stockQuantity: Number(p.stockQuantity) || 0,
@@ -1214,7 +1219,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         // Đơn vị mới: để trống, khi lưu cấp mã SP tiếp theo (không ghép đuôi -ĐƠN VỊ)
         code: u.isBase ? parentCode : existing?.code || '',
         barcode: existing?.barcode || '',
-        costPrice: Math.round(cost * u.conversionRate),
+        costPrice: roundCost(cost * u.conversionRate),
         // Đơn vị cơ bản: giá bán = Giá bán của hàng (bảng giá chung, cũng là giá màn Bán hàng dùng), không lấy số chụp cũ
         // trong variants_json. Đơn vị quy đổi giữ giá đã thiết lập riêng (Thiết lập giá cũng ghi vào đây).
         salePrice: u.isBase ? Math.round(price) : existing ? existing.salePrice : Math.round(price * u.conversionRate),
@@ -1233,7 +1238,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           conversionRate: u.conversionRate,
           code: existing?.code ?? '',
           barcode: existing?.barcode || '',
-          costPrice: existing ? existing.costPrice : Math.round(cost * u.conversionRate),
+          costPrice: existing ? existing.costPrice : roundCost(cost * u.conversionRate),
           salePrice: existing ? existing.salePrice : Math.round(price * u.conversionRate),
           stock: existing ? existing.stock : 0,
         });
@@ -1441,6 +1446,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setFormWarehouse(activeWh);
     setFormStandardPrice(0);
     setFormCostPrice(0);
+    setFormCostDraft(null);
     setFormStockQuantity(0);
     setFormMinSafe(0);
     setFormMaxSafe(999999999);
@@ -1547,6 +1553,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     // Giá bán: đồng bộ theo giá bán chung chuẩn của sản phẩm (30.000đ ở mọi kho)
     setFormStandardPrice(item.standardPrice || 0);
     setFormCostPrice(branchCost);
+    setFormCostDraft(null);
     setFormStockQuantity(branchStock);
 
     // Định mức tồn kho: ở các kho khác ngoài kho tạo, định mức tồn về 0 theo yêu cầu người dùng
@@ -1655,9 +1662,17 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       code: formCode,
       uom: formUom,
     };
-    const allUnits = src.units.length > 0 ? [...src.units] : [{ name: src.uom || 'Cái', conversionRate: 1, isBase: true, isDirectSale: true }];
+    // Tên đơn vị cơ bản luôn theo ô ĐVT cơ bản trên form (giống lúc Lưu): dữ liệu cũ có thể ghi lệch
+    // (đơn vị cơ bản "Cây" nhưng variants_json ghi "kg") → đổi tên đơn vị cơ bản và các dòng hệ số 1 cho khớp
+    const uomName = src.uom?.trim();
+    const oldBaseName = src.units.find((u) => u.isBase)?.name;
+    // Ô ĐVT trùng tên một đơn vị quy đổi đang có thì giữ nguyên dữ liệu, không đổi tên
+    const sync = !!uomName && !src.units.some((u) => !u.isBase && u.name.trim().toLowerCase() === uomName.toLowerCase());
+    const srcUnits = sync && oldBaseName !== uomName ? src.units.map((u) => (u.isBase ? { ...u, name: uomName } : u)) : src.units;
+    const srcVariants = sync ? src.variants.map((v) => (v.conversionRate === 1 ? { ...v, unitName: uomName } : v)) : src.variants;
+    const allUnits = srcUnits.length > 0 ? [...srcUnits] : [{ name: src.uom || 'Cái', conversionRate: 1, isBase: true, isDirectSale: true }];
     // Đơn vị đã xoá hết dòng hàng cùng loại thì không sinh lại (dữ liệu cũ còn sót đơn vị trong danh sách)
-    const curUnits = pruneUnitsWithoutVariants(allUnits, src.variants);
+    const curUnits = pruneUnitsWithoutVariants(allUnits, srcVariants);
     let curAttrs = [...src.attributes];
 
     // Hàng đã có: giá trị thuộc tính của nó và của các hàng cùng nhóm (mỗi giá trị là một hàng riêng)
@@ -1685,7 +1700,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const generated = generateVariantMatrix(
       curUnits,
       curAttrs,
-      src.variants,
+      srcVariants,
       src.cost,
       src.price,
       src.stock,
@@ -2175,9 +2190,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     // Khi chỉnh sửa:
     if (modalMode === 'edit' && editInitialSnapshot) {
       // 1. Kiểm tra giá vốn có thực sự bị thay đổi so với ban đầu hay không
-      const currentEnteredCost = parseCleanNumber(formCostPrice);
-      // Ô nhập hiển thị giá vốn đã làm tròn → so sánh theo số đã làm tròn để không báo "đã sửa" khi chưa sửa
-      const initialCost = Math.round(Number(editInitialSnapshot.costPrice ?? 0));
+      const currentEnteredCost = roundCost(Number(formCostPrice) || 0);
+      // Giá vốn lưu 3 số lẻ → so sánh theo số đã làm tròn 3 số lẻ để không báo "đã sửa" khi chưa sửa
+      const initialCost = roundCost(Number(editInitialSnapshot.costPrice ?? 0));
       const isCostPriceChanged = currentEnteredCost !== initialCost;
 
       // NẾU KHÔNG SỬA GIÁ VỐN: LƯU TRỰC TIẾP VÀO DATABASE, TUYỆT ĐỐI KHÔNG HIỆN POPUP ẢNH 2!
@@ -2188,7 +2203,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     }
 
     // Khi tạo mới: nếu giá vốn = 0 thì lưu trực tiếp, không cần hỏi xác nhận
-    const currentCost = parseCleanNumber(formCostPrice);
+    const currentCost = Number(formCostPrice) || 0;
     if (modalMode === 'create' && currentCost === 0) {
       executeSaveItem('ALL', [], keepOpen);
       return;
@@ -2214,7 +2229,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     const finalCode = formCode.trim().toUpperCase() || editingItem?.code || '';
     const activeWh = formWarehouse || warehouseFilter || facilities[0]?.name || '';
     const numEnteredStock = parseQuantityNumber(formStockQuantity);
-    const numEnteredCost = Math.max(0, parseCleanNumber(formCostPrice));
+    // Giá vốn giữ số lẻ (tối đa 3 chữ số, khớp backend), không làm tròn về đồng như giá bán
+    const numEnteredCost = Math.max(0, roundCost(Number(formCostPrice) || 0));
     const numEnteredSalePrice = Math.max(0, parseCleanNumber(formStandardPrice));
     const numEnteredMinSafe = parseQuantityNumber(formMinSafe);
     const numEnteredMaxSafe = formMaxSafe === '' ? 999999999 : parseQuantityNumber(formMaxSafe);
@@ -2348,7 +2364,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       // Tên đơn vị cơ bản luôn theo ô ĐVT cơ bản
       units: formUnits.map((u) => (u.isBase ? { ...u, name: formUom.trim() } : u)),
       attributes: formAttributes,
-      variants: formVariants,
+      // Dòng hệ số 1 là dòng đơn vị cơ bản: đổi tên theo ô ĐVT cơ bản, nếu không variants_json bị lệch (units "Tấm", dòng "Cái")
+      variants: formVariants.map((v) => (v.conversionRate === 1 ? { ...v, unitName: formUom.trim() } : v)),
       stockByWarehouse: builtStockByWarehouse,
       stockCardRecent: editingItem
         ? [
@@ -4868,22 +4885,17 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                           <input
                             ref={formCostPriceRef}
                             type="text"
-                            inputMode="numeric"
-                            value={formatThousands(formCostPrice)}
+                            inputMode="decimal"
+                            value={formCostDraft !== null ? formatCostDraft(formCostDraft) : formatCostInputValue(formCostPrice)}
                             onChange={(e) => {
-                              if (/[^0-9.]/.test(e.target.value)) return warn('Giá phải là số nguyên không âm.');
-                              const result = guardUnitPriceKeystroke(e.target, Number(formCostPrice) || 0, MAX_UNIT_PRICE_DIGITS);
-                              if (!result) return warn('Giá tối đa ' + MAX_UNIT_PRICE.toLocaleString('vi-VN') + ' VNĐ.');
-                              const raw = e.target.value.replace(/\D/g, '');
-                              formCostPricePendingCaret.current = result.digitsBeforeCaret;
-                              setFormCostPrice(raw === '' ? '' : result.numericValue);
+                              // Dấu chấm nghìn ô tự chèn; dấu phẩy là phần lẻ, tối đa 3 số lẻ (VD 4.055,56)
+                              const result = readCostKeystroke(e.target.value, e.target.selectionStart ?? e.target.value.length, MAX_UNIT_PRICE_DIGITS);
+                              if (!result) return warn(`Giá vốn là số không âm, tối đa 3 số lẻ sau dấu phẩy và không quá ${MAX_UNIT_PRICE.toLocaleString('vi-VN')} VNĐ (VD 4.055,56).`);
+                              formCostPricePendingCaret.current = { digits: result.digitsBeforeCaret, afterComma: result.caretAfterComma };
+                              setFormCostDraft(result.draft);
+                              setFormCostPrice(result.value);
                             }}
-                            onPaste={e => {
-                              if (!isVndInput(e.clipboardData.getData('text'))) {
-                                e.preventDefault();
-                                warn('Giá phải là số nguyên không âm, ví dụ 100.000.');
-                              }
-                            }}
+                            onBlur={() => setFormCostDraft(null)}
                             placeholder="0"
                             className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none focus:border-blue-500 ${
                               formCostPrice !== '' && Number(formCostPrice) > MAX_UNIT_PRICE ? 'border-rose-500' : 'border-slate-200'
@@ -5796,7 +5808,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                                   className="w-full h-8 px-2 rounded border border-slate-200 bg-slate-50 text-xs font-mono text-slate-600 flex items-center cursor-not-allowed"
                                   title={`Giá vốn bình quân hiện tại × ${v.conversionRate}. Tự cập nhật khi nhập hàng; muốn sửa thì sửa ô Giá vốn của hàng hóa.`}
                                 >
-                                  {formatThousands(v.costPrice)}
+                                  {formatCostInputValue(v.costPrice) || '0'}
                                 </div>
                               ) : (
                                 <input

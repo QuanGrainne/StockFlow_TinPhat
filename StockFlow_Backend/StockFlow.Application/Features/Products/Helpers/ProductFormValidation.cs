@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using StockFlow.Application.Common.Interfaces;
@@ -53,14 +52,8 @@ internal static class ProductFormValidation
     {
         if (name.Length == 0) return "Tên hàng hóa không được để trống.";
         if (name.Length > 150) return "Tên hàng hóa tối đa 150 ký tự.";
-        var hasLetterOrDigit = false;
-        foreach (var rune in name.EnumerateRunes())
-        {
-            if (Rune.IsLetterOrDigit(rune)) hasLetterOrDigit = true;
-            else if (!" -_.,/()+%&×".Contains(rune.ToString(), StringComparison.Ordinal))
-                return "Tên hàng hóa chỉ cho phép chữ, số, khoảng trắng và các ký tự - _ . , / ( ) + % & ×.";
-        }
-        return hasLetterOrDigit ? null : "Tên hàng hóa phải có ít nhất một chữ cái hoặc chữ số.";
+        // Không giới hạn ký tự trong tên (giống import): chỉ bắt buộc có và tối đa 150 ký tự
+        return null;
     }
 
     public static async Task<string?> CheckAsync(IStockFlowDbContext db, string? name, string? type,
