@@ -1,5 +1,6 @@
 // src/features/products/components/catalog/QuickCreateCategoryModal.tsx
 // Tạo mới nhóm hàng nhanh – T19 lát 3: JSX chuyển nguyên văn từ screens/GoodsCatalogScreen.tsx; state vẫn ở màn hình, truyền qua props.
+// Không có ô "Nhóm cha": nhóm hàng chưa có cấp cha/con (bảng mst_product_categories không có cột nhóm cha), ô cũ chọn xong không lưu (bỏ 30/12/2026).
 import LimitedText from '@/components/LimitedText';
 import React from 'react';
 import { X, Tag, Check, RefreshCw } from 'lucide-react';
@@ -8,12 +9,9 @@ interface QuickCreateCategoryModalProps {
   setIsQuickCategoryModalOpen: React.Dispatch<React.SetStateAction<boolean>>;
   newCategoryName: string;
   setNewCategoryName: React.Dispatch<React.SetStateAction<string>>;
-  newCategoryParent: string;
-  setNewCategoryParent: React.Dispatch<React.SetStateAction<string>>;
   newCategoryDesc: string;
   setNewCategoryDesc: React.Dispatch<React.SetStateAction<string>>;
   isSavingCategory: boolean;
-  categoriesList: string[];
   handleSaveQuickCategory: (e?: React.FormEvent) => Promise<void>;
 }
 
@@ -21,12 +19,9 @@ export function QuickCreateCategoryModal({
   setIsQuickCategoryModalOpen,
   newCategoryName,
   setNewCategoryName,
-  newCategoryParent,
-  setNewCategoryParent,
   newCategoryDesc,
   setNewCategoryDesc,
   isSavingCategory,
-  categoriesList,
   handleSaveQuickCategory,
 }: QuickCreateCategoryModalProps) {
   return (
@@ -60,22 +55,6 @@ export function QuickCreateCategoryModal({
                   required
                   className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 font-medium"
                 />
-              </div>
-
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1.5">
-                  Nhóm cha (Tùy chọn)
-                </label>
-                <select
-                  value={newCategoryParent}
-                  onChange={(e) => setNewCategoryParent(e.target.value)}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs text-slate-800 focus:outline-none focus:border-blue-500 font-medium bg-white"
-                >
-                  <option value="">-- Là nhóm gốc (Không có nhóm cha) --</option>
-                  {categoriesList.map((c, i) => (
-                    <option key={i} value={c}>{c}</option>
-                  ))}
-                </select>
               </div>
 
               <div>

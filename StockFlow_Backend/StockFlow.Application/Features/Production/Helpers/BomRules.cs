@@ -36,9 +36,8 @@ public static class BomRules
         var product = await context.MstProducts.FirstOrDefaultAsync(p => p.ProductId == req.ProductId, ct);
         if (product == null || product.IsActive == false)
             return ("Vui lòng chọn thành phẩm đang hoạt động.", null, empty);
-        // Cùng quy ước với SearchProductionProductsQuery: hàng chưa gán loại được coi là thành phẩm.
-        if (product.ProductType != null && product.ProductType.ToUpperInvariant() is not ("FINISHED" or "SEMI_FINISHED"))
-            return ("Chỉ được lập định mức cho thành phẩm hoặc bán thành phẩm.", product, empty);
+        // Không phân biệt loại hàng (30/12/2026): hàng nào cũng lập được định mức, kể cả hàng đang làm NVL cho hàng khác
+        // (VD Gỗ đỏ tròn vừa có định mức riêng vừa là NVL của Bộ dê xoay).
 
         if (req.Items == null || req.Items.Count == 0)
             return ("Định mức phải có ít nhất một nguyên vật liệu.", product, empty);

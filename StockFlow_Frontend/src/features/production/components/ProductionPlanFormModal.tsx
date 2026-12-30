@@ -25,7 +25,6 @@ import {
   PLAN_NAME_COUNTER_FROM,
   PLAN_NAME_MAX,
   PLAN_NOTES_MAX,
-  PLAN_PRODUCT_TYPES,
   type PlanFormLine,
   type PlanFormState,
   isDateInRange,
@@ -434,7 +433,6 @@ export function ProductionPlanFormModal({ detail, onClose, onSaved }: Production
           <ProductSearchInput
             placeholder="Theo mã, tên hàng,..."
             variant="catalog"
-            productTypes={PLAN_PRODUCT_TYPES}
             excludeIds={form.lines.map((l) => l.productId)}
             onSelect={addProduct}
           />

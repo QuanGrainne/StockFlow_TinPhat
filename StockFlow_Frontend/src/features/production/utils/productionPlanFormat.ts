@@ -56,8 +56,6 @@ export const PLAN_MAX_DATE = '2100-12-31';
 export const PLAN_MAX_PERIOD_DAYS = 366;
 /** Số dòng thành phẩm tối đa một kế hoạch (khớp ProductionPlanRules.MaxItemCount) */
 export const PLAN_MAX_ITEMS = 200;
-/** Q-V2: loại hàng được đưa vào kế hoạch */
-export const PLAN_PRODUCT_TYPES = ['FINISHED', 'SEMI_FINISHED'];
 export const PAST_PERIOD_NOTE_REQUIRED = 'Kỳ kế hoạch đã kết thúc trước hôm nay. Vui lòng ghi lý do vào ô Ghi chú.';
 
 interface ApiErrorShape {

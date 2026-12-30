@@ -31,8 +31,8 @@ export const EXPORT_COLUMN_GROUPS: ColumnGroup[] = [
         label: 'Loại hàng',
         defaultChecked: true,
         width: 14,
-        // Loại hàng thật (Thành phẩm / Nguyên vật liệu); trước đây luôn ghi "Hàng hóa"
-        getValue: (item) => item.category || '',
+        // Không còn phân biệt Thành phẩm / Nguyên vật liệu (30/12/2026): ghi "Hàng hóa" như mẫu file import
+        getValue: () => 'Hàng hóa',
       },
       {
         id: 'code',

@@ -234,7 +234,6 @@ public static class ProductionPlanRules
     public const int MaxYear = 2100;
 
     /// <summary>Q-V2: loại hàng được đưa vào kế hoạch; hàng chưa có loại coi là thành phẩm (như danh mục hàng hóa).</summary>
-    public static readonly string[] ProducibleProductTypes = { "FINISHED", "SEMI_FINISHED" };
 
     /// <summary>Hôm nay theo giờ Việt Nam.</summary>
     public static DateOnly Today() => DateOnly.FromDateTime(VietnamTime.Now);
@@ -302,7 +301,7 @@ public static class ProductionPlanRules
         + ". Vui lòng tải lại kế hoạch rồi sửa tiếp.";
 
     /// <summary>
-    /// Thành phẩm của kế hoạch phải tồn tại, đang hoạt động (BR-PP-05) và thuộc loại sản xuất được (Q-V2).
+    /// Thành phẩm của kế hoạch phải tồn tại và đang hoạt động (BR-PP-05). Không còn chặn theo loại hàng (Q-V2 bỏ 30/12/2026).
     /// Thông báo nêu mã hàng vi phạm (V-08). Trả về thông báo lỗi hoặc null.
     /// </summary>
     public static async Task<string?> ValidatePlanProductsAsync(
@@ -311,7 +310,7 @@ public static class ProductionPlanRules
         var ids = productIds.Distinct().ToList();
         var products = await context.MstProducts.AsNoTracking()
             .Where(p => ids.Contains(p.ProductId))
-            .Select(p => new { p.ProductId, Code = p.ProductCode ?? "", p.IsActive, p.ProductType })
+            .Select(p => new { p.ProductId, Code = p.ProductCode ?? "", p.IsActive })
             .ToListAsync(ct);
 
         var missing = ids.Except(products.Select(p => p.ProductId)).Select(id => $"#{id}");
@@ -319,14 +318,6 @@ public static class ProductionPlanRules
         var notUsable = missing.Concat(inactive).ToList();
         if (notUsable.Count > 0)
             return $"Thành phẩm không tồn tại hoặc đã ngừng hoạt động: {string.Join(", ", notUsable)}.";
-
-        var wrongType = products
-            .Where(p => p.ProductType != null
-                        && !ProducibleProductTypes.Contains(p.ProductType.Trim().ToUpperInvariant()))
-            .Select(p => p.Code)
-            .ToList();
-        if (wrongType.Count > 0)
-            return $"Chỉ được đưa thành phẩm hoặc bán thành phẩm vào kế hoạch, không đưa nguyên vật liệu: {string.Join(", ", wrongType)}.";
         return null;
     }
 

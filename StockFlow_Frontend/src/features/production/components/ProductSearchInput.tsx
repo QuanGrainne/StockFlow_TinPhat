@@ -2,7 +2,8 @@
 
 // Ô tìm mặt hàng cho form BOM / lập lệnh / kế hoạch sản xuất (API tra cứu riêng của Sản xuất, không trả giá — BR-39).
 // variant="catalog": giống ô tìm của màn Hàng hóa — chỉ hiện gợi ý khi đã gõ, có ảnh, dòng 2 tầng (tên + ĐVT / mã • tồn),
-// không có nhãn loại hàng, không có ô "hiện cả thành phẩm", chọn bằng phím ↑ ↓ Enter.
+// chọn bằng phím ↑ ↓ Enter.
+// Không lọc / không hiện loại hàng (Thành phẩm / NVL / Bán TP): từ 30/12/2026 hàng nào cũng lập được định mức và làm NVL.
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
@@ -16,17 +17,13 @@ interface ProductSearchInputProps {
   onSelect: (product: ProductionProductLookup) => void;
   /** Chỉ thành phẩm có BOM đang áp dụng (lập lệnh, BR-30) */
   activeBomOnly?: boolean;
-  /** Lọc theo loại mặt hàng: FINISHED (Thành phẩm) hoặc RAW_MATERIAL (Nguyên vật liệu) */
-  productType?: 'FINISHED' | 'RAW_MATERIAL';
-  /** Lọc nhiều loại hàng cùng lúc (VD kế hoạch sản xuất: FINISHED + SEMI_FINISHED); dùng thay cho productType */
-  productTypes?: string[];
   /** Kho để hiện tồn (tuỳ chọn) */
   warehouseId?: number | null;
   /** Mặt hàng không được chọn (đã có trên form) */
   excludeIds?: number[];
   autoFocus?: boolean;
   disabled?: boolean;
-  /** Kiểu hiển thị gợi ý (mặc định: dòng 1 tầng có nhãn loại hàng, mở khi bấm vào ô) */
+  /** Kiểu hiển thị gợi ý (mặc định: dòng 1 tầng, mở khi bấm vào ô) */
   variant?: 'default' | 'catalog';
 }
 
@@ -34,8 +31,6 @@ export function ProductSearchInput({
   placeholder,
   onSelect,
   activeBomOnly,
-  productType,
-  productTypes,
   warehouseId,
   excludeIds = [],
   autoFocus,
@@ -45,20 +40,15 @@ export function ProductSearchInput({
   const catalog = variant === 'catalog';
   const [text, setText] = useState('');
   const [open, setOpen] = useState(false);
-  const [includeAllTypes, setIncludeAllTypes] = useState(false);
   const [activeIdx, setActiveIdx] = useState(0);
   const [result, setResult] = useState<{ key: string; items: ProductionProductLookup[] }>({ key: '', items: [] });
   const boxRef = useRef<HTMLDivElement>(null);
   /** Kiểu catalog: toạ độ ô tìm để đặt danh sách position:fixed (không bị khung cuộn của popup cắt) */
   const [anchor, setAnchor] = useState<{ top: number; left: number; width: number } | null>(null);
 
-  const effectiveType = includeAllTypes ? undefined : productType;
-  const typesKey = productTypes?.join(',') ?? '';
   const requestKey = JSON.stringify({
     text: text.trim(),
     activeBomOnly: !!activeBomOnly,
-    productType: effectiveType ?? null,
-    productTypes: typesKey,
     warehouseId: warehouseId ?? null,
   });
   // Kiểu catalog: chỉ tìm / hiện gợi ý khi đã gõ
@@ -73,8 +63,6 @@ export function ProductSearchInput({
         .searchProducts({
           search: text,
           activeBomOnly,
-          productType: effectiveType,
-          productTypes: typesKey ? typesKey.split(',') : undefined,
           warehouseId,
           limit: 20,
         })
@@ -166,20 +154,6 @@ export function ProductSearchInput({
           }`}
           style={catalog && anchor ? { top: anchor.top, left: anchor.left, width: anchor.width } : undefined}
         >
-          {productType === 'RAW_MATERIAL' && !catalog && (
-            <label className="px-2.5 py-1.5 bg-slate-50 flex items-center justify-between text-[11px] text-[#677484] cursor-pointer select-none">
-              <span>Mặc định lọc Nguyên vật liệu</span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-700">
-                <input
-                  type="checkbox"
-                  checked={includeAllTypes}
-                  onChange={(e) => setIncludeAllTypes(e.target.checked)}
-                  className="accent-[#0070f4] cursor-pointer"
-                />
-                Hiện cả Thành phẩm / Bán TP
-              </span>
-            </label>
-          )}
           {loading ? (
             <div className="p-4 text-center text-[#677484] italic">Đang tìm hàng hóa...</div>
           ) : items.length === 0 ? (
@@ -236,13 +210,6 @@ export function ProductSearchInput({
                   <span className="font-bold text-[#0070f4] group-hover:underline shrink-0">{p.productCode}</span>
                   <span className="text-[12px] truncate">{p.productName}</span>
                   <span className="text-[10px] px-1.5 rounded-[4px] bg-[#f7f8f9] text-[#677484] shrink-0">{p.unitName}</span>
-                  <span
-                    className={`text-[10px] px-1.5 rounded-[4px] shrink-0 ${
-                      p.productType === 'RAW_MATERIAL' ? 'bg-amber-50 text-amber-700' : 'bg-blue-50 text-[#0070f4]'
-                    }`}
-                  >
-                    {p.productType === 'RAW_MATERIAL' ? 'NVL' : p.productType === 'SEMI_FINISHED' ? 'Bán TP' : 'Thành phẩm'}
-                  </span>
                 </div>
                 {p.availableQty !== null ? (
                   <span className={`text-[11px] font-semibold shrink-0 ${p.availableQty > 0 ? 'text-[#00b63e]' : 'text-[#fb2c36]'}`}>
