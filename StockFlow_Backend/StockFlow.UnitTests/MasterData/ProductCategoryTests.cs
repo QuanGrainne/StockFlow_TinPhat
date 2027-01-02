@@ -79,6 +79,22 @@ public class ProductCategoryTests
         Assert.True(await db.MstProductCategories.AnyAsync(c => c.CategoryId == TestData.CategoryId));
     }
 
+    [Fact(DisplayName = "DeleteProductCategory – nhóm chỉ còn hàng đã xóa ({DEL}): xóa được, hàng đã xóa chuyển sang nhóm khác")]
+    public async Task Delete_OnlyDeletedProducts_MovesThemAndDeletes()
+    {
+        var db = Db();
+        var product = await db.MstProducts.SingleAsync(p => p.CategoryId == TestData.CategoryId);
+        product.ProductCode += "{DEL}";
+        product.DeletedAt = new DateTime(2027, 1, 2);
+        TestData.SaveAndDetach(db);
+
+        var r = await new DeleteProductCategoryCommandHandler(db).Handle(new DeleteProductCategoryCommand(TestData.CategoryId), CancellationToken.None);
+
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.False(await db.MstProductCategories.AnyAsync(c => c.CategoryId == TestData.CategoryId));
+        Assert.Equal(EmptyCategory, (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == product.ProductId)).CategoryId);
+    }
+
     [Fact(DisplayName = "DeleteProductCategory/UTCID02 – nhóm trống: xóa khỏi mst_product_categories")]
     [Trait("Function", "DeleteProductCategory")][Trait("UTCID", "DeleteProductCategory/UTCID02")][Trait("Type", "N")]
     public async Task Delete_Empty_Deleted()
