@@ -59,7 +59,7 @@ public class UpdateProductCategoryCommandHandler : IRequestHandler<UpdateProduct
         }
         await _context.SaveChangesAsync(cancellationToken);
 
-        var productCount = await _context.MstProducts.CountAsync(p => p.CategoryId == category.CategoryId, cancellationToken);
+        var productCount = await _context.MstProducts.CountAsync(p => p.CategoryId == category.CategoryId && p.DeletedAt == null, cancellationToken);
         return Result.Success(new ProductCategoryDto(
             CategoryId: category.CategoryId,
             CategoryName: name,

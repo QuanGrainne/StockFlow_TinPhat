@@ -439,6 +439,19 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     });
     return map;
   }, [goods]);
+  // Số hiện cạnh từng nhóm ở bộ lọc: chỉ đếm hàng đúng trạng thái đang lọc (mặc định: đang kinh doanh),
+  // để số trên nhóm khớp số dòng hiện ra khi chọn nhóm. categoryCounts (đếm cả hàng ngừng kinh doanh) giữ cho hộp Sửa nhóm.
+  const { businessStatus } = filterSidebarState;
+  const categoryCountsByStatus = useMemo(() => {
+    const map: Record<string, number> = {};
+    goods.forEach((g) => {
+      if (businessStatus === 'active' && g.status !== 'ACTIVE') return;
+      if (businessStatus === 'inactive' && g.status !== 'DISCONTINUED') return;
+      const cat = g.subCategory || g.category;
+      if (cat) map[cat] = (map[cat] || 0) + 1;
+    });
+    return map;
+  }, [goods, businessStatus]);
   // Quản lý tích ô vuông các mặt hàng được chọn
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
   // Đang ngừng kinh doanh hàng loạt (khóa nút để không bấm hai lần)
@@ -2723,14 +2736,11 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       : (filterSidebarState.category?.trim() ? [filterSidebarState.category.trim()] : []);
 
     if (selectedCats.length > 0) {
-      const matchCat = selectedCats.some((c) => {
-        const catLower = c.trim().toLowerCase();
-        return (
-          (item.category && item.category.toLowerCase().includes(catLower)) ||
-          (item.subCategory && item.subCategory.toLowerCase().includes(catLower))
-        );
-      });
-      if (!matchCat) return false;
+      // So khớp đúng tên nhóm (cùng khoá với số đếm categoryCounts). Không so "chứa chuỗi" và không so loại hàng
+      // (item.category = Thành phẩm / Nguyên vật liệu): trước đây chọn nhóm "Thành phẩm" ra cả hàng nhóm khác,
+      // chọn "hàng hóa" ra cả hàng nhóm "Hàng hóa thường".
+      const itemCat = (item.subCategory || item.category || '').trim().toLowerCase();
+      if (!selectedCats.some((c) => c.trim().toLowerCase() === itemCat)) return false;
     }
 
     // ─── 2. Tồn kho (Tiêu chí tồn: below_min, above_max, in_stock, out_of_stock, custom) ───
@@ -3352,7 +3362,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           onCreateLocation={() => { setNewLocationName(''); setIsQuickLocationModalOpen(true); }}
           onEditLocation={(name) => setEditingTextValue({ field: 'locations', name })}
           categoriesList={categoriesList}
-          categoryCounts={categoryCounts}
+          categoryCounts={categoryCountsByStatus}
           editableCategories={dbCategories.map((c) => c.categoryName)}
           onEditCategory={handleOpenEditCategory}
           suppliersList={suppliersList}

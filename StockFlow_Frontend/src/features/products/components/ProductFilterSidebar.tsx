@@ -1027,6 +1027,9 @@ function MultiSelectPillBox({
   );
 }
 
+const ALL_TIME_KEY = 'all_time';
+const ALL_TIME_LABEL = 'Toàn thời gian';
+
 const PRESET_COLUMNS = [
   {
     title: 'Theo ngày',
@@ -1056,6 +1059,8 @@ const PRESET_COLUMNS = [
     items: [
       { key: 'this_year', label: 'Năm nay' },
       { key: 'last_year', label: 'Năm trước' },
+      // Mặc định: không lọc theo thời gian tạo
+      { key: ALL_TIME_KEY, label: ALL_TIME_LABEL },
     ],
   },
 ];
@@ -1159,14 +1164,14 @@ export default function ProductFilterSidebar({
     arrowTop: 24,
   });
 
+  // Chưa chọn kỳ nào thì danh sách không lọc theo thời gian tạo → nhãn phải là "Toàn thời gian"
+  // (trước đây hiện "Tháng này" dù không lọc). Đặt lại bộ lọc cũng đưa nhãn về "Toàn thời gian".
   const [createdPresetLabel, setCreatedPresetLabel] = useState<string>(() => {
-    return state.createdPeriod || 'Tháng này';
+    return state.createdPeriod || ALL_TIME_LABEL;
   });
 
   useEffect(() => {
-    if (state.createdPeriod) {
-      setCreatedPresetLabel(state.createdPeriod);
-    }
+    setCreatedPresetLabel(state.createdPeriod || ALL_TIME_LABEL);
   }, [state.createdPeriod]);
 
   const [tempFrom, setTempFrom] = useState<Date>(() => parseISODate(state.createdDateFrom));
@@ -1229,14 +1234,14 @@ export default function ProductFilterSidebar({
 
   const handleOpenCreatedPreset = () => {
     if (state.createdDateType === 'custom') {
-      const range = getDateRangeForPreset('this_month');
+      // Bỏ khoảng ngày tùy chỉnh, quay về không lọc
       onChange({
         createdDateType: 'all',
-        createdPeriod: range.label,
-        createdDateFrom: range.from,
-        createdDateTo: range.to,
+        createdPeriod: undefined,
+        createdDateFrom: undefined,
+        createdDateTo: undefined,
       });
-      setCreatedPresetLabel(range.label);
+      setCreatedPresetLabel(ALL_TIME_LABEL);
     }
 
     const anchor = presetBoxRef.current || presetTriggerRef.current;
@@ -1291,6 +1296,12 @@ export default function ProductFilterSidebar({
   };
 
   const handleSelectCreatedPreset = (key: string, label: string) => {
+    if (key === ALL_TIME_KEY) {
+      setCreatedPresetLabel(ALL_TIME_LABEL);
+      onChange({ createdDateType: 'all', createdPeriod: undefined, createdDateFrom: undefined, createdDateTo: undefined });
+      setShowPresetPopover(false);
+      return;
+    }
     const range = getDateRangeForPreset(key);
     setCreatedPresetLabel(label);
     onChange({
@@ -2032,7 +2043,7 @@ export default function ProductFilterSidebar({
                     {col.items.map((it) => {
                       const isSelected =
                         state.createdPeriod === it.label ||
-                        (!state.createdPeriod && it.key === 'this_month');
+                        (!state.createdPeriod && it.key === ALL_TIME_KEY);
                       return (
                         <button
                           key={it.key}

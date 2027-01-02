@@ -30,8 +30,9 @@ public class GetProductCategoriesQueryHandler : IRequestHandler<GetProductCatego
             CategoryName: c.CategoryName ?? $"Danh mục #{c.CategoryId}",
             Description: c.Description,
             IsActive: c.IsActive ?? true,
-            ProductCount: c.MstProducts.Count,
-            ActiveProductCount: c.MstProducts.Count(p => p.IsActive != false)
+            // Không đếm hàng đã xoá (mã {DEL}, ẩn khỏi danh mục)
+            ProductCount: c.MstProducts.Count(p => p.DeletedAt == null),
+            ActiveProductCount: c.MstProducts.Count(p => p.DeletedAt == null && p.IsActive != false)
         )).ToList();
 
         return Result.Success(result);
