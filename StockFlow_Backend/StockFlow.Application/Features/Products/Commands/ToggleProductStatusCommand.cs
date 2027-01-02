@@ -18,7 +18,8 @@ public class ToggleProductStatusCommandHandler : IRequestHandler<ToggleProductSt
 
     public async Task<Result<bool>> Handle(ToggleProductStatusCommand command, CancellationToken cancellationToken)
     {
-        var product = await _context.MstProducts.FirstOrDefaultAsync(p => p.ProductId == command.ProductId, cancellationToken);
+        // Hàng đã xoá (mã {DEL}) không bật kinh doanh lại được
+        var product = await _context.MstProducts.FirstOrDefaultAsync(p => p.ProductId == command.ProductId && p.DeletedAt == null, cancellationToken);
         if (product == null)
         {
             return Result.Failure<bool>("Không tìm thấy thông tin hàng hóa.");

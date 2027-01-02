@@ -6,7 +6,11 @@ public enum CodeKind { Customer, Supplier, Product, Warehouse, Staff, Bom }
 
 public static class MasterCode
 {
-    public static string? Validate(string? input, CodeKind kind)
+    /// <param name="allowReserved">
+    /// Cho dùng mã đúng dạng hệ thống tự sinh (VD SP004685). Chỉ bật khi import danh mục từ KiotViet,
+    /// vì KiotViet cũng đặt mã kiểu SP + 6 số; bộ sinh mã (ProductCodes) chạy tiếp từ mã lớn nhất nên không trùng.
+    /// </param>
+    public static string? Validate(string? input, CodeKind kind, bool allowReserved = false)
     {
         if (string.IsNullOrWhiteSpace(input)) return null;
         var (label, limit, reserved) = kind switch
@@ -23,7 +27,7 @@ public static class MasterCode
         if (!Regex.IsMatch(input, @"\A[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*\z"))
             return $"{label} chỉ gồm chữ không dấu và số, có thể ngăn cách bằng một dấu - hoặc _.";
         var code = input.ToUpperInvariant();
-        if (code == "AUTO" || Regex.IsMatch(code, reserved))
+        if (code == "AUTO" || (!allowReserved && Regex.IsMatch(code, reserved)))
             return $"{label} dành riêng cho hệ thống. Hãy nhập mã khác hoặc để trống.";
         return null;
     }

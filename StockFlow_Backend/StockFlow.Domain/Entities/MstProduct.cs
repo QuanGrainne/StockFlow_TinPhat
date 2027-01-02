@@ -54,6 +54,12 @@ public partial class MstProduct
 
     public DateTime? CreatedAt { get; set; }
 
+    /// <summary>
+    /// Thời điểm xoá mềm (kiểu KiotViet): hàng đã có chứng từ thì không xoá hẳn mà ẩn khỏi danh mục,
+    /// mã đổi thành "mã{DEL}" để chứng từ cũ vẫn đọc được và mã cũ dùng lại được. Null = chưa xoá.
+    /// </summary>
+    public DateTime? DeletedAt { get; set; }
+
     public virtual MstUnit BaseUnit { get; set; } = null!;
 
     public virtual MstProductCategory Category { get; set; } = null!;

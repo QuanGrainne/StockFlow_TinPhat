@@ -51,6 +51,7 @@ public class GetProductsQueryHandler : IRequestHandler<GetProductsQuery, Result<
             .Include(p => p.BaseUnit)
             .Include(p => p.TrxInventoryBalances)
                 .ThenInclude(b => b.Warehouse)
+            .Where(p => p.DeletedAt == null) // hàng đã xoá (mã {DEL}) không hiện ở danh mục
             .AsNoTracking();
 
         if (!string.IsNullOrWhiteSpace(query.Search))

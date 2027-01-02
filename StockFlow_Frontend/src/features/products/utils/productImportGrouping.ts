@@ -142,10 +142,13 @@ export function buildProductImport(
     const code = text(row, idx.code);
     const name = text(row, idx.name);
     if (!code && !name) return;
-    for (const column of [idx.stock, idx.minStock, idx.maxStock]) {
+    // Được lẻ tối đa 2 chữ số thập phân, dấu chấm là phần thập phân (num() coi dấu phẩy là phân cách nghìn).
+    // Tồn kho được âm như KiotViet (bán vượt tồn); định mức tồn nhỏ nhất / lớn nhất thì không.
+    const stockRaw = text(row, idx.stock);
+    if (stockRaw && !/^-?\d+(\.\d{1,2})?$/.test(stockRaw)) throw new Error(`Dòng ${i + 2}: tồn kho phải là số, tối đa 2 chữ số thập phân (dùng dấu chấm, vd 4.5 hoặc -4).`);
+    for (const column of [idx.minStock, idx.maxStock]) {
       const raw = text(row, column);
-      // Được lẻ tối đa 2 chữ số thập phân, dấu chấm là phần thập phân (num() coi dấu phẩy là phân cách nghìn)
-      if (raw && !/^\d+(\.\d{1,2})?$/.test(raw)) throw new Error(`Dòng ${i + 2}: tồn kho và ngưỡng tồn phải là số không âm, tối đa 2 chữ số thập phân (dùng dấu chấm, vd 4.5).`);
+      if (raw && !/^\d+(\.\d{1,2})?$/.test(raw)) throw new Error(`Dòng ${i + 2}: tồn nhỏ nhất và tồn lớn nhất phải là số không âm, tối đa 2 chữ số thập phân (dùng dấu chấm, vd 4.5).`);
     }
     const activeRaw = num(row, idx.isActive);
     const directRaw = num(row, idx.isDirectSale);
@@ -154,7 +157,8 @@ export function buildProductImport(
       code,
       name: name || code,
       nameMissing: !name,
-      category: text(row, idx.category) || 'Hàng hóa',
+      // Trống thì để máy chủ quyết: hàng mới vào nhóm "Hàng hóa", hàng đã có giữ nhóm cũ
+      category: text(row, idx.category),
       brand: text(row, idx.brand),
       uom: text(row, idx.uom) || 'Cái',
       baseCode: text(row, idx.baseCode),
@@ -243,7 +247,8 @@ export function buildProductImport(
           Barcode: '',
           CostPrice: u.row.costPrice ?? round(baseCost * u.rate),
           SalePrice: u.row.salePrice ?? round(baseSale * u.rate),
-          Stock: Math.floor(stock / u.rate),
+          // trunc thay floor: tồn âm -4 bịch, quy đổi 10 → 0 túi (floor cho -1)
+          Stock: Math.trunc(stock / u.rate),
         })),
       ];
       const attributes = base.attrs.map((a) => ({ Name: a.name, Values: [a.value] }));

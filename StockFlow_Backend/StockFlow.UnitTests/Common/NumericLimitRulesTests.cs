@@ -1,4 +1,5 @@
 using FluentValidation;
+using Microsoft.EntityFrameworkCore;
 using Moq;
 using StockFlow.Application.Common.Interfaces;
 using StockFlow.Application.Features.CreditRequests.Commands;
@@ -90,9 +91,9 @@ public class NumericLimitRulesTests
         Assert.StartsWith("Giá bán không được vượt quá", ProductNumericLimits.Validate(0, Trillion + 1, 0, 0, 0, 0, 0));
     }
 
-    // ProductNumericLimits nay CHẶN tồn âm khi import (trước đây chấp nhận để nhận file xuất từ KiotViet).
-    [Fact(DisplayName = "Import hàng hóa – tồn âm: báo lỗi kèm số dòng, không nhập")]
-    public async Task Import_NegativeStock_ReportsRow()
+    // Import nhận tồn âm như KiotViet (file xuất có hàng bán vượt tồn); form tạo hàng vẫn chặn tồn âm qua ProductNumericLimits.
+    [Fact(DisplayName = "Import hàng hóa – tồn -5: nhập được, giữ tồn âm như KiotViet")]
+    public async Task Import_NegativeStock_Accepted()
     {
         var db = TestStockFlowDbContext.Create();
         TestData.SeedMasterData(db);
@@ -102,8 +103,9 @@ public class NumericLimitRulesTests
         };
         var result = await new ImportProductsCommandHandler(db, new Mock<IImageStorage>(MockBehavior.Strict).Object)
             .Handle(new ImportProductsCommand(request), CancellationToken.None);
-        Assert.False(result.IsSuccess);
-        Assert.Equal("Dòng 1: Tồn kho và định mức tồn không được âm.", result.Error);
+        Assert.True(result.IsSuccess, result.Error);
+        var id = db.MstProducts.AsNoTracking().Single(p => p.ProductCode == "SP-AM").ProductId;
+        Assert.Equal(-5m, db.TrxInventoryBalances.AsNoTracking().Single(b => b.ProductId == id).Quantity);
     }
 
     [Fact(DisplayName = "Import hàng hóa – giá quá lớn: báo đúng số dòng sai")]

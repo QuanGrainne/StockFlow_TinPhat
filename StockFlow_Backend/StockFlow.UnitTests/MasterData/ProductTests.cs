@@ -2,6 +2,7 @@
 using Moq;
 using StockFlow.Application.Common;
 using StockFlow.Application.Common.Interfaces;
+using StockFlow.Application.Common.Inventory;
 using StockFlow.Application.Features.PriceBooks.Commands;
 using StockFlow.Application.Features.Products.Commands;
 using StockFlow.Application.Features.Products.DTOs;
@@ -111,6 +112,41 @@ public class ImportProductsTests
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal("Đèn lồng đỏ", (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).ProductName);
     }
+
+    [Fact(DisplayName = "ImportProducts – mã KiotViet SP004685 (dạng mã tự sinh) kèm ĐVT SP004693: nhập được; form tạo hàng vẫn chặn dạng mã này")]
+    public async Task KiotVietSystemStyleCodes_AcceptedOnImportOnly()
+    {
+        var db = Db();
+        const string units = """{"units":[{"Name":"bịch","ConversionRate":1,"IsBase":true},{"Name":"túi","ConversionRate":10,"IsBase":false}],"variants":[{"UnitName":"bịch","ConversionRate":1,"Code":"SP004685"},{"UnitName":"túi","ConversionRate":10,"Code":"SP004693"}]}""";
+        var r = await Import(db, new ImportProductItemRequest { Code = "SP004685", Name = "Thẻ cắm giấy", Uom = "bịch", VariantsJson = units });
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Contains("SP004693", (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductCode == "SP004685")).VariantsJson);
+        Assert.Equal("Mã hàng dành riêng cho hệ thống. Hãy nhập mã khác hoặc để trống.",
+            StockFlow.Application.Common.MasterCode.Validate("SP004694", StockFlow.Application.Common.CodeKind.Product));
+    }
+
+    [Fact(DisplayName = "ImportProducts – định mức tồn nhỏ nhất -1: vẫn báo lỗi")]
+    public async Task NegativeMinStock_Rejected()
+    {
+        var r = await Import(Db(), new ImportProductItemRequest { Code = "SP-IMP-01", Name = "Tag treo tết", MinSafeStock = -1 });
+        Assert.False(r.IsSuccess);
+        Assert.Equal("Dòng 1: Tồn kho và định mức tồn không được âm.", r.Error);
+    }
+
+    [Fact(DisplayName = "ImportProducts – SP-IMP-01 đã có, file ghi nhóm \"hàng tết\": chuyển sang nhóm đó; ô nhóm trống thì giữ nhóm cũ")]
+    public async Task ExistingProduct_MovedToFileCategory()
+    {
+        var db = Db();
+        AddLantern(db);
+        var r = await Import(db, new ImportProductItemRequest { Code = "SP-IMP-01", Name = "Đèn lồng đỏ", CategoryName = "hàng tết" });
+        Assert.True(r.IsSuccess, r.Error);
+        var tet = await db.MstProductCategories.AsNoTracking().SingleAsync(c => c.CategoryName == "hàng tết");
+        Assert.Equal(tet.CategoryId, (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).CategoryId);
+
+        r = await Import(db, new ImportProductItemRequest { Code = "SP-IMP-01", Name = "Đèn lồng đỏ", CategoryName = "" });
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(tet.CategoryId, (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).CategoryId);
+    }
 }
 
 /// <summary>Report 5.1 – sheet ToggleProductStatus (DatTD): bật / tắt kinh doanh hàng hóa. UTCID04 (403) – xem Authorization/ApiPermissionTests.</summary>
@@ -162,7 +198,10 @@ public class ToggleProductStatusTests
     }
 }
 
-/// <summary>Report 5.1 – sheet DeleteProduct (DatTD): chỉ xóa hàng chưa có đơn, chưa có thẻ kho, không còn tồn.</summary>
+/// <summary>
+/// Report 5.1 – sheet DeleteProduct (DatTD). Từ 02/01/2027 xoá giống KiotViet: hàng chưa có chứng từ thì xoá hẳn;
+/// đã có chứng từ thì xoá mềm (tồn về 0 có thẻ kho, mã thành "mã{DEL}"); còn trong chứng từ chưa xong thì chặn.
+/// </summary>
 public class DeleteProductTests
 {
     private const string Function = "DeleteProduct";
@@ -181,8 +220,10 @@ public class DeleteProductTests
         return db;
     }
 
-    private static Task<Result<bool>> Delete(TestStockFlowDbContext db, int id) =>
-        new DeleteProductCommandHandler(db).Handle(new DeleteProductCommand(id), CancellationToken.None);
+    private static Task<Result<bool>> Delete(TestStockFlowDbContext db, int id, params int[] warehouses) =>
+        new DeleteProductCommandHandler(db, new InventoryLedger(db),
+                CurrentUser.WithWarehouses(TestData.UserId, warehouses.Length > 0 ? warehouses : [TestData.K001]).Object)
+            .Handle(new DeleteProductCommand(id), CancellationToken.None);
 
     private static async Task AssertRejected(TestStockFlowDbContext db, string message)
     {
@@ -203,29 +244,81 @@ public class DeleteProductTests
         Assert.False(await db.MstProducts.AnyAsync(p => p.ProductId == NewProduct));
     }
 
-    [Fact(DisplayName = "DeleteProduct/UTCID02 – hàng đã có trong đơn đặt hàng")]
+    [Fact(DisplayName = "DeleteProduct/UTCID02 – hàng đang có trong đơn đặt hàng chưa xong (DRAFT): chặn")]
     [Trait("Function", Function)][Trait("UTCID", "DeleteProduct/UTCID02")][Trait("Type", "A")]
-    public async Task UTCID02_UsedInBooking_ReturnsError()
+    public async Task UTCID02_UsedInOpenBooking_ReturnsError()
     {
         var db = Db();
         SalesData.SeedCustomers(db);
         SalesData.AddBooking(db, "DH0001", SalesData.KhHm01, TestData.K001, "DRAFT", new[] { (NewProduct, 1m, 10_000m) });
         await AssertRejected(db,
-            "Sản phẩm này đã phát sinh đơn đặt hàng trong hệ thống. Để bảo toàn lịch sử dữ liệu và chứng từ, không thể xóa vĩnh viễn! Bạn có thể chuyển trạng thái sang 'Ngừng kinh doanh' để ẩn sản phẩm.");
+            "Hàng hóa đang có trong đơn đặt hàng chưa hoàn thành. Hãy hoàn thành hoặc hủy chứng từ đó trước khi xóa.");
     }
 
-    [Fact(DisplayName = "DeleteProduct/UTCID03 – hàng đã có thẻ kho")]
-    [Trait("Function", Function)][Trait("UTCID", "DeleteProduct/UTCID03")][Trait("Type", "A")]
-    public async Task UTCID03_HasStockCard_ReturnsError()
+    /// <summary>Thêm 1 dòng thẻ kho nhập 5 và tồn 5 × 1.000 tại K001 cho SP-NEW.</summary>
+    private static void AddHistory(TestStockFlowDbContext db)
     {
-        var db = Db();
         db.TrxInventoryTransactions.Add(new TrxInventoryTransaction
         {
-            WarehouseId = TestData.K001, ProductId = NewProduct, TransactionType = "INBOUND_RECEIPT", Quantity = 1,
+            WarehouseId = TestData.K001, ProductId = NewProduct, TransactionType = "INBOUND_RECEIPT", Quantity = 5,
             ReferenceType = "GOODS_RECEIPT", ReferenceId = 1, CreatedBy = TestData.UserId, TransactionDate = VietnamTime.Now,
         });
         TestData.SaveAndDetach(db);
-        await AssertRejected(db, "Sản phẩm này đã phát sinh giao dịch xuất/nhập kho (thẻ kho). Không thể xóa vĩnh viễn để bảo đảm tính toàn vẹn của sổ sách kho!");
+        TestData.SetStock(db, TestData.K001, NewProduct, 5, 1000);
+    }
+
+    [Fact(DisplayName = "DeleteProduct/UTCID03 – hàng đã có thẻ kho, còn tồn 5: xoá mềm, mã SP-NEW{DEL}, tồn về 0 có thẻ kho ADJUSTMENT_OUT -5")]
+    [Trait("Function", Function)][Trait("UTCID", "DeleteProduct/UTCID03")][Trait("Type", "N")]
+    public async Task UTCID03_HasStockCard_SoftDeleted()
+    {
+        var db = Db();
+        AddHistory(db);
+
+        var r = await Delete(db, NewProduct);
+
+        Assert.True(r.IsSuccess, r.Error);
+        var p = await db.MstProducts.AsNoTracking().SingleAsync(x => x.ProductId == NewProduct);
+        Assert.Equal("SP-NEW{DEL}", p.ProductCode);
+        Assert.False(p.IsActive);
+        Assert.NotNull(p.DeletedAt);
+        Assert.Equal(0m, (await db.TrxInventoryBalances.AsNoTracking().SingleAsync(b => b.ProductId == NewProduct)).Quantity);
+        var adj = await db.TrxInventoryTransactions.AsNoTracking().SingleAsync(t => t.ProductId == NewProduct && t.ReferenceType == "PRODUCT_DELETE");
+        Assert.Equal(("ADJUSTMENT_OUT", -5m), (adj.TransactionType, adj.Quantity));
+        // Hàng đã xoá không bật kinh doanh lại được
+        Assert.False((await new ToggleProductStatusCommandHandler(db).Handle(new ToggleProductStatusCommand(NewProduct), CancellationToken.None)).IsSuccess);
+    }
+
+    [Fact(DisplayName = "DeleteProduct – mã SP-NEW đã xoá một lần, hàng mới cùng mã xoá tiếp: mã SP-NEW{DEL2}")]
+    public async Task SecondDeleteOfSameCode_GetsNextSuffix()
+    {
+        var db = Db();
+        AddHistory(db);
+        Assert.True((await Delete(db, NewProduct)).IsSuccess);
+        db.MstProducts.Add(new MstProduct
+        {
+            ProductId = 70, ProductCode = "SP-NEW", ProductName = "Hàng mới 2", CategoryId = TestData.CategoryId, BaseUnitId = TestData.UnitId,
+            ProductType = "GOODS", IsActive = true,
+        });
+        db.TrxInventoryTransactions.Add(new TrxInventoryTransaction
+        {
+            WarehouseId = TestData.K001, ProductId = 70, TransactionType = "INBOUND_RECEIPT", Quantity = 1,
+            ReferenceType = "GOODS_RECEIPT", ReferenceId = 2, CreatedBy = TestData.UserId, TransactionDate = VietnamTime.Now,
+        });
+        TestData.SaveAndDetach(db);
+
+        Assert.True((await Delete(db, 70)).IsSuccess);
+        Assert.Equal("SP-NEW{DEL2}", (await db.MstProducts.AsNoTracking().SingleAsync(x => x.ProductId == 70)).ProductCode);
+    }
+
+    [Fact(DisplayName = "DeleteProduct – còn tồn ở K001 nhưng người xoá chỉ có quyền K002: chặn")]
+    public async Task StockInUnauthorizedWarehouse_ReturnsError()
+    {
+        var db = Db();
+        AddHistory(db);
+        var r = await Delete(db, NewProduct, TestData.K002);
+        Assert.False(r.IsSuccess);
+        Assert.Equal("Hàng hóa còn tồn ở kho bạn không được phân quyền, không thể đưa tồn về 0 để xóa.", r.Error);
+        Assert.Equal("SP-NEW", (await db.MstProducts.AsNoTracking().SingleAsync(x => x.ProductId == NewProduct)).ProductCode);
     }
 
     [Fact(DisplayName = "DeleteProduct/UTCID04 – còn tồn 5 (tồn ban đầu), chưa có thẻ kho: xóa hàng và dòng tồn")]

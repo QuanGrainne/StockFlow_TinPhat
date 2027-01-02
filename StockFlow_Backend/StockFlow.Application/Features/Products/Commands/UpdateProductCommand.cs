@@ -35,7 +35,7 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
             .Include(p => p.Category)
             .Include(p => p.BaseUnit)
             .Include(p => p.TrxInventoryBalances)
-            .FirstOrDefaultAsync(p => p.ProductId == command.ProductId, cancellationToken);
+            .FirstOrDefaultAsync(p => p.ProductId == command.ProductId && p.DeletedAt == null, cancellationToken); // hàng đã xoá không sửa được
 
         if (product == null)
         {
