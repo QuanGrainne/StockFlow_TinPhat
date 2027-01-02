@@ -103,8 +103,7 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
 
             var manual = pReq.Code?.Trim().ToUpperInvariant() ?? "";
             existingByCode.TryGetValue(manual, out var existingProduct);
-            // File KiotViet dùng mã SP + 6 số (trùng dạng mã tự sinh) → import được giữ nguyên mã đó
-            var resolved = catalogCodes.Resolve(manual, pReq.VariantsJson, existingProduct, allowSystemCodes: true);
+            var resolved = catalogCodes.Resolve(manual, pReq.VariantsJson, existingProduct);
             if (resolved.Error != null)
                 return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: {resolved.Error}");
             var code = resolved.Code;
