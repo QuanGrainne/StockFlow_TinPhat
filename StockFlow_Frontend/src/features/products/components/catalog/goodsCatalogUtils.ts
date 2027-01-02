@@ -57,8 +57,48 @@ export function calculateDaysUntilOutOfStock(
   };
 }
 
-// Khóa lưu trữ LocalStorage cho Danh mục Hàng hóa
+// Khóa cũ: từng lưu CẢ danh mục hàng hóa vào localStorage. Với vài nghìn hàng bản lưu vượt giới hạn ~5MB của trình duyệt,
+// ghi lỗi im lặng nên mở lại trang hiện hàng đã xoá. Giờ chỉ đọc một lần để lấy dấu sao cũ rồi xoá.
 export const STOCKFLOW_GOODS_STORAGE_KEY = 'stockflow_goods_catalog_v1';
+// Chỉ lưu mã các hàng gắn sao (dấu sao chưa có trên DB)
+export const STOCKFLOW_STARRED_STORAGE_KEY = 'stockflow_goods_starred_v1';
+
+/** Mã (in hoa) các hàng gắn sao trên trình duyệt này; chuyển dấu sao từ bản lưu cũ nếu còn. */
+export function readStarredCodes(): Set<string> {
+  const codes = new Set<string>();
+  if (typeof window === 'undefined') return codes;
+  try {
+    const stored = localStorage.getItem(STOCKFLOW_STARRED_STORAGE_KEY);
+    if (stored) {
+      const parsed: unknown = JSON.parse(stored);
+      if (Array.isArray(parsed)) parsed.forEach((c) => typeof c === 'string' && codes.add(c.toUpperCase()));
+    }
+    const legacy = localStorage.getItem(STOCKFLOW_GOODS_STORAGE_KEY);
+    if (legacy) {
+      const parsed: unknown = JSON.parse(legacy);
+      if (Array.isArray(parsed)) {
+        parsed.forEach((it: Partial<GoodsItem>) => {
+          if (it?.isStarred && it.code) codes.add(it.code.toUpperCase());
+        });
+      }
+      localStorage.removeItem(STOCKFLOW_GOODS_STORAGE_KEY);
+      localStorage.setItem(STOCKFLOW_STARRED_STORAGE_KEY, JSON.stringify([...codes]));
+    }
+  } catch {
+    // Bản lưu hỏng: bỏ qua, chỉ mất dấu sao
+    try { localStorage.removeItem(STOCKFLOW_GOODS_STORAGE_KEY); } catch {}
+  }
+  return codes;
+}
+
+/** Lưu lại mã các hàng đang gắn sao (gọi sau mỗi lần đổi danh sách hàng). */
+export function saveStarredCodes(items: GoodsItem[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const codes = items.filter((g) => g.isStarred && g.code).map((g) => g.code.toUpperCase());
+    localStorage.setItem(STOCKFLOW_STARRED_STORAGE_KEY, JSON.stringify(codes));
+  } catch {}
+}
 
 /** Mọi mã đang dùng: mã hàng + mã của từng đơn vị quy đổi / hàng cùng loại (VD SP004330 = "bịch" của SP004328) */
 export const usedProductCodes = (items: GoodsItem[]): string[] => {

@@ -65,12 +65,14 @@ import ProductFilterSidebar, {
   FilterSidebarState,
   INITIAL_FILTER_STATE,
 } from '@/features/products/components/ProductFilterSidebar';
-import { SlidersHorizontal, RotateCcw, Lock, Unlock } from 'lucide-react';
+import { SlidersHorizontal, RotateCcw, Lock, Unlock, Loader2 } from 'lucide-react';
 import { normalizeProductName, productNameError, barcodeError, combinationError, configError, dimensionUnits, rangeError, tooMany, weightFactors } from '../utils/productFormValidation';
 import type { GoodsItem, GoodsVariantItem, GoodsUnitConversion, GoodsAttributeDef } from '../types/goodsCatalog';
 import {
   calculateDaysUntilOutOfStock,
-  STOCKFLOW_GOODS_STORAGE_KEY,
+  STOCKFLOW_STARRED_STORAGE_KEY,
+  readStarredCodes,
+  saveStarredCodes,
   formatRealDateTime,
   formatThousands,
   parseCleanNumber,
@@ -228,28 +230,9 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   onNavigate,
 }) => {
 
-  const [goods, setGoods] = useState<GoodsItem[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = localStorage.getItem(STOCKFLOW_GOODS_STORAGE_KEY);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            // Sắp xếp hàng hóa mới tạo sau luôn ở trên cùng (ID lớn hơn / mới hơn ở trên)
-            parsed.sort((a: any, b: any) => {
-              const numA = a.productId || (Number(a.id) ? Number(a.id) : 0);
-              const numB = b.productId || (Number(b.id) ? Number(b.id) : 0);
-              if (numA !== numB) return numB - numA;
-              return (b.id || '').localeCompare(a.id || '');
-            });
-            return parsed;
-          }
-        }
-      } catch {}
-    }
-    // Chưa có bản lưu: để trống chờ tải từ DB, không hiện hàng mẫu (dữ liệu giả không dùng trên màn hình thật)
-    return [];
-  });
+  // Danh sách hàng luôn lấy từ DB. Không hiện bản lưu cũ trong localStorage: với vài nghìn hàng bản lưu vượt giới hạn
+  // ~5MB của trình duyệt, ghi lỗi im lặng, mở lại trang thì hiện hàng đã xoá vài giây rồi mới mất (02/01/2027).
+  const [goods, setGoods] = useState<GoodsItem[]>([]);
   // Link mở thẳng 1 hàng hóa (?code=SP...&id=..., VD bấm mã hàng trong phiếu nhập / chuyển / kiểm kho...)
   const searchParams = useSearchParams();
   const [productLink] = useState(() => readDocumentLink(searchParams));
@@ -711,7 +694,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
-  const [isLoadingDb, setIsLoadingDb] = useState(false);
+  const [isLoadingDb, setIsLoadingDb] = useState(true);
   // Lỗi tải danh sách hàng hóa từ API (DEF-E2E-09): hiện thông báo + nút Thử lại thay vì chỉ ghi console
   const [loadError, setLoadError] = useState<string | null>(null);
   // Tăng để tải lại toàn bộ hàng hóa từ DB (VD sau khi import file)
@@ -722,30 +705,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 2500);
   };
-
-  // ─── 1. Khôi phục hàng hóa đã lưu từ LocalStorage khi mount component ───
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const stored = localStorage.getItem(STOCKFLOW_GOODS_STORAGE_KEY);
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Sắp xếp hàng hóa mới tạo sau luôn ở trên cùng
-          parsed.sort((a: any, b: any) => {
-            const numA = a.productId || (Number(a.id) ? Number(a.id) : 0);
-            const numB = b.productId || (Number(b.id) ? Number(b.id) : 0);
-            if (numA !== numB) return numB - numA;
-            return (b.id || '').localeCompare(a.id || '');
-          });
-          setGoods(parsed);
-          return;
-        }
-      }
-    } catch (e) {
-      console.warn('Lỗi đọc hàng hóa từ localStorage:', e);
-    }
-  }, []);
 
   // ─── 2. Tự động đồng bộ và nạp trực tiếp toàn bộ hàng hóa từ Database Backend ASP.NET Core ───
   useEffect(() => {
@@ -760,7 +719,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           // DB chưa có hàng hóa: hiện danh sách trống và xoá bản lưu cũ, không giữ hàng mẫu / hàng đã xoá
           setGoods([]);
           try {
-            localStorage.removeItem(STOCKFLOW_GOODS_STORAGE_KEY);
+            localStorage.removeItem(STOCKFLOW_STARRED_STORAGE_KEY);
           } catch {}
           return;
         }
@@ -872,53 +831,12 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         });
 
         if (dbItems.length > 0) {
-          // Nạp dữ liệu từ localStorage để merge phân bổ kho & sản phẩm mới (không bị đè mất kho vừa tạo)
-          const storedStr = typeof window !== 'undefined' ? localStorage.getItem(STOCKFLOW_GOODS_STORAGE_KEY) : null;
-          const localItemsMap = new Map<string, GoodsItem>();
-          if (storedStr) {
-            try {
-              const parsed = JSON.parse(storedStr);
-              if (Array.isArray(parsed)) {
-                parsed.forEach((it: GoodsItem) => {
-                  if (it.code) localItemsMap.set(it.code.toUpperCase(), it);
-                  if (it.id) localItemsMap.set(String(it.id), it);
-                  if (it.productId) localItemsMap.set(String(it.productId), it);
-                });
-              }
-            } catch {}
-          }
-
-          const mergedDbItems: GoodsItem[] = dbItems.map((dbItem): GoodsItem => {
-            const localMatch =
-              localItemsMap.get(dbItem.code.toUpperCase()) ||
-              localItemsMap.get(String(dbItem.id)) ||
-              (dbItem.productId ? localItemsMap.get(String(dbItem.productId)) : undefined);
-
-            const finalCreatedAt = dbItem.createdAt || (localMatch?.createdAt && localMatch.createdAt !== '23/09/2026 10:28' ? localMatch.createdAt : undefined);
-            const isStarred = localMatch?.isStarred ?? dbItem.isStarred ?? false;
-            const finalSupplier = dbItem.supplier;
-
-            if (localMatch) {
-              return {
-                ...dbItem,
-                supplier: finalSupplier,
-                createdAt: finalCreatedAt || dbItem.createdAt,
-                isStarred,
-                // Tồn kho & giá vốn luôn lấy từ DB, không dùng bản lưu cũ trong localStorage (gây lệch số)
-                stockByWarehouse: dbItem.stockByWarehouse,
-                costPrice: dbItem.costPrice || localMatch.costPrice,
-                standardPrice: (dbItem.standardPrice !== undefined && dbItem.standardPrice !== null && dbItem.standardPrice > 0) ? dbItem.standardPrice : (localMatch.standardPrice || 0),
-                stockQuantity: dbItem.stockQuantity,
-                availableQuantity: dbItem.availableQuantity,
-              };
-            }
-            return {
-              ...dbItem,
-              supplier: finalSupplier,
-              createdAt: finalCreatedAt || dbItem.createdAt,
-              isStarred,
-            };
-          });
+          // Dấu sao chỉ lưu ở trình duyệt (danh sách mã hàng gắn sao); mọi dữ liệu khác lấy từ DB
+          const starredCodes = readStarredCodes();
+          const mergedDbItems: GoodsItem[] = dbItems.map((dbItem): GoodsItem => ({
+            ...dbItem,
+            isStarred: starredCodes.has(dbItem.code.toUpperCase()) || !!dbItem.isStarred,
+          }));
 
           // DB là nguồn dữ liệu duy nhất: hàng chỉ còn trong localStorage (đã bị xóa trên DB) không được
           // hiển thị lại hay tự tạo lại vào DB. Bản cache bên dưới được ghi đè bằng danh sách từ DB.
@@ -945,7 +863,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           }
           if (typeof window !== 'undefined') {
             try {
-              localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(mergedDbItems));
+              saveStarredCodes(mergedDbItems);
             } catch {}
           }
         }
@@ -2571,7 +2489,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
 
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updatedList));
+          saveStarredCodes(updatedList);
         } catch (err) {
           console.warn('Lỗi ghi localStorage:', err);
         }
@@ -2610,7 +2528,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       setGoods(updated);
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+          saveStarredCodes(updated);
         } catch {
           // bỏ qua khi không ghi được cache
         }
@@ -2645,7 +2563,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
           const updated = goods.map((g) => (g.id === item.id ? { ...g, status: 'DISCONTINUED' as const } : g));
           setGoods(updated);
           if (typeof window !== 'undefined') {
-            localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+            saveStarredCodes(updated);
           }
           showToast(`Đã chuyển sản phẩm ${item.code} sang trạng thái Ngừng kinh doanh!`);
         } catch (err: any) {
@@ -2673,7 +2591,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         if (expandedRowId === item.id) setExpandedRowId(null);
         if (typeof window !== 'undefined') {
           try {
-            localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+            saveStarredCodes(updated);
           } catch (err) {
             console.warn('Lỗi ghi localStorage khi xóa:', err);
           }
@@ -2696,7 +2614,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             const updated = goods.map((g) => (g.id === item.id ? { ...g, status: 'DISCONTINUED' as const } : g));
             setGoods(updated);
             if (typeof window !== 'undefined') {
-              localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+              saveStarredCodes(updated);
             }
             showToast(`Đã chuyển sản phẩm ${item.code} sang Ngừng kinh doanh!`);
           } catch {}
@@ -2948,7 +2866,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       });
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+          saveStarredCodes(updated);
         } catch {}
       }
       showToast(isNowStarred ? 'Đã đánh dấu sao mặt hàng (Quan tâm)' : 'Đã bỏ đánh dấu sao mặt hàng');
@@ -2968,7 +2886,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       });
       if (typeof window !== 'undefined') {
         try {
-          localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+          saveStarredCodes(updated);
         } catch {}
       }
       return updated;
@@ -3045,7 +2963,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         const updated = prev.filter((g) => !deletedIds.includes(g.id));
         if (typeof window !== 'undefined') {
           try {
-            localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+            saveStarredCodes(updated);
           } catch {}
         }
         return updated;
@@ -3121,7 +3039,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
         const updated = prev.map((g) => (doneIds.has(g.id) ? { ...g, status: nextStatus } : g));
         if (typeof window !== 'undefined') {
           try {
-            localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+            saveStarredCodes(updated);
           } catch {
             // bỏ qua khi không ghi được cache
           }
@@ -4629,7 +4547,17 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
               );
               })()}
 
-              {filteredGoods.length === 0 && (
+              {/* Lần đầu mở trang: chờ tải từ DB (không còn hiện bản lưu cũ trong trình duyệt) */}
+              {goods.length === 0 && isLoadingDb && (
+                <tr>
+                  <td colSpan={12} className="py-24 text-center text-xs text-[#677484]">
+                    <Loader2 size={24} className="mx-auto mb-2 animate-spin text-[#0071BA]" />
+                    Đang tải danh sách hàng hóa...
+                  </td>
+                </tr>
+              )}
+
+              {filteredGoods.length === 0 && !(goods.length === 0 && isLoadingDb) && (
                 <tr>
                   <td colSpan={12} className="py-24 text-center">
                     <div className="flex flex-col items-center justify-center">
