@@ -571,7 +571,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   const [formStockQuantity, setFormStockQuantity] = useState<number | string>(0);
   const [formMinSafe, setFormMinSafe] = useState<number | string>(0);
   const [formMaxSafe, setFormMaxSafe] = useState<number | string>(999999999);
-  // MRP: thời gian giao (ngày lịch từ lúc đặt tới lúc hàng vào kho); '' = chưa khai báo
+  // MRP: thời gian giao (ngày). Form không còn ô nhập (02/01/2027); giữ giá trị cũ của hàng khi lưu để không xoá mất dữ liệu MRP
   const [formLeadTime, setFormLeadTime] = useState<number | ''>('');
   const [formHasRewardPoints, setFormHasRewardPoints] = useState(true);
   const [formIsDirectSale, setFormIsDirectSale] = useState(true);
@@ -5148,21 +5148,6 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                             className={`w-full h-9 px-3 rounded-lg border font-mono text-xs focus:outline-none focus:border-blue-500 ${invalidRange ? 'border-[#e11d48]' : 'border-slate-200'}`}
                           />
                           {invalidRange && <p role="alert" className="mt-1 text-xs text-rose-600">{rangeError}</p>}
-                        </div>
-                        <div>
-                          <label className="block font-semibold text-slate-700 mb-1">Thời gian giao hàng (ngày)</label>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={formLeadTime}
-                            onChange={(e) => {
-                              const raw = e.target.value.replace(/\D/g, '');
-                              setFormLeadTime(raw === '' ? '' : Math.min(365, Number(raw)));
-                            }}
-                            placeholder="Chưa khai báo"
-                            title="Số ngày từ lúc đặt hàng tới lúc hàng vào kho (0–365). Dùng cho Hoạch định NVL (MRP) để tính hạn đặt hàng."
-                            className="w-full h-9 px-3 rounded-lg border border-slate-200 font-mono text-xs focus:outline-none focus:border-blue-500"
-                          />
                         </div>
                       </div>
                     )}
