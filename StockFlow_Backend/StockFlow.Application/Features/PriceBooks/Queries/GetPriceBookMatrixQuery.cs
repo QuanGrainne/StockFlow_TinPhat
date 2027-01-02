@@ -65,6 +65,7 @@ public class GetPriceBookMatrixQueryHandler : IRequestHandler<GetPriceBookMatrix
             .Include(p => p.Category)
             .Include(p => p.BaseUnit)
             .Include(p => p.TrxInventoryBalances)
+            .Where(p => p.DeletedAt == null) // hàng đã xoá không có trong bảng giá
             .AsNoTracking();
 
         var search = request.Search?.Trim().ToLower() ?? "";

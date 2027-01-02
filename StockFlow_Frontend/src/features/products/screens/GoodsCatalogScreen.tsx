@@ -2167,9 +2167,23 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       setModalTab('info');
       return alert('Vui lòng nhập giá vốn và giá bán. Nếu giá bằng 0, hãy nhập số 0.');
     }
-    if ([formCostPrice, formStandardPrice, formStockQuantity, formMinSafe, formMaxSafe, ...Object.values(formWarehouseStocks)]
-      .some(value => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > MAX_QUANTITY))
-      return alert('Giá, tồn kho và định mức phải là số không âm trong giới hạn cho phép.');
+    // Tồn âm hiện có (bán vượt tồn, import KiotViet) được giữ nguyên để vẫn sửa được thông tin khác (VD đổi nhóm hàng);
+    // chỉ chặn khi người dùng nhập MỚI một số âm.
+    const stockWh = formWarehouse || warehouseFilter || facilities[0]?.name || '';
+    const originalStockOf = (name: string) => {
+      const key = name.trim().toLowerCase();
+      const row = editingItem?.stockByWarehouse?.find(
+        (w) => w.warehouseName.trim().toLowerCase() === key || w.warehouseCode?.trim().toLowerCase() === key
+      );
+      return Number(row?.actualStock) || 0;
+    };
+    const invalidStock = (value: string | number, original: number) =>
+      !Number.isFinite(Number(value)) || Number(value) > MAX_QUANTITY || (Number(value) < 0 && Number(value) !== original);
+    if ([formCostPrice, formStandardPrice, formMinSafe, formMaxSafe]
+      .some(value => !Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > MAX_QUANTITY)
+      || invalidStock(formStockQuantity, originalStockOf(stockWh))
+      || Object.entries(formWarehouseStocks).some(([name, value]) => invalidStock(value, originalStockOf(name))))
+      return alert('Giá, tồn kho và định mức phải là số không âm trong giới hạn cho phép (tồn âm đang có được giữ nguyên).');
     const codeError = configError(formUnits, formAttributes, formVariants, formBarcode, goods, editingItem?.id) || validateCodes(formVariants);
     if (codeError) return alert(codeError);
     if (isProductCodeDuplicate) {
@@ -2228,7 +2242,10 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     setBranchDropdownOpen(false);
     const finalCode = formCode.trim().toUpperCase() || editingItem?.code || '';
     const activeWh = formWarehouse || warehouseFilter || facilities[0]?.name || '';
-    const numEnteredStock = parseQuantityNumber(formStockQuantity);
+    // parseQuantityNumber ép số âm về 0 → tồn âm đang có sẽ bị ghi thành 0. Giữ nguyên số âm
+    // (bước kiểm trước đó chỉ cho qua số âm khi trùng tồn hiện tại của kho).
+    const rawEnteredStock = Number(formStockQuantity);
+    const numEnteredStock = Number.isFinite(rawEnteredStock) && rawEnteredStock < 0 ? rawEnteredStock : parseQuantityNumber(formStockQuantity);
     // Giá vốn giữ số lẻ (tối đa 3 chữ số, khớp backend), không làm tròn về đồng như giá bán
     const numEnteredCost = Math.max(0, roundCost(Number(formCostPrice) || 0));
     const numEnteredSalePrice = Math.max(0, parseCleanNumber(formStandardPrice));
@@ -2603,7 +2620,7 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       if (
         window.confirm(
           `Sản phẩm "${item.name}" (${item.code}) đang có đơn đặt hàng từ khách (Khách đặt: ${reservedQty.toLocaleString('vi-VN')} ${item.uom}).\n\n` +
-          `Để bảo toàn dữ liệu sổ sách và lịch sử đơn hàng, hệ thống KHÔNG CHO PHÉP XÓA VĨNH VIỄN!\n\n` +
+          `Chưa xóa được hàng đang có trong đơn đặt hàng chưa hoàn thành. Hãy hoàn thành hoặc hủy đơn đặt trước khi xóa.\n\n` +
           `Bạn có muốn chuyển mặt hàng này sang trạng thái "Ngừng kinh doanh" để ẩn đi không?`
         )
       ) {
@@ -2625,14 +2642,14 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       return;
     }
 
-    // 2. Nếu là hàng mới tạo / test / rác: hỏi xác nhận xóa vĩnh viễn
-    // Hàng còn tồn (tồn ban đầu, chưa có thẻ kho) vẫn xóa được: báo trước số tồn sẽ mất
+    // 2. Hỏi xác nhận (giống KiotViet). Hàng đã có chứng từ thì máy chủ xoá mềm: tồn về 0 (ghi thẻ kho điều chỉnh),
+    //    chứng từ cũ hiện mã "mã{DEL}"; hàng chưa có chứng từ thì xoá hẳn.
     const stockLeft = totalStockOf(item);
-    const stockWarning =
+    const confirmText =
       stockLeft !== 0
-        ? `\n\nHàng còn tồn ${stockLeft.toLocaleString('vi-VN', { maximumFractionDigits: 3 })} ${item.uom}, xóa sẽ mất số tồn này.`
-        : '';
-    if (window.confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn mặt hàng "${item.name}" (${item.code}) khỏi cơ sở dữ liệu hệ thống?${stockWarning}`)) {
+        ? `Hệ thống sẽ điều chỉnh tồn kho về 0 vì hàng hóa "${item.name}" (${item.code}) còn tồn ${stockLeft.toLocaleString('vi-VN', { maximumFractionDigits: 3 })} ${item.uom}, sẽ ảnh hưởng tới giá trị kho trong các báo cáo. Bạn có chắc chắn muốn xóa?`
+        : `Bạn có chắc chắn muốn xóa hàng hóa "${item.name}" (${item.code})?`;
+    if (window.confirm(`${confirmText}\n\nHàng đã có chứng từ thì chứng từ cũ vẫn giữ, mã hàng trên đó hiện thành "${item.code}{DEL}".`)) {
       try {
         const numericId = item.productId || (Number(item.id) ? Number(item.id) : undefined);
         if (numericId) {
@@ -2648,13 +2665,13 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
             console.warn('Lỗi ghi localStorage khi xóa:', err);
           }
         }
-        showToast(`Đã xóa vĩnh viễn hàng hóa ${item.code} khỏi cơ sở dữ liệu thành công!`);
+        showToast(`Đã xóa hàng hóa ${item.code}`);
       } catch (err: any) {
         logApiError('Lỗi khi xóa khỏi CSDL:', err);
         const errMsg = err?.message || 'Thao tác xóa thất bại';
         if (
           window.confirm(
-            `Không thể xóa vĩnh viễn: ${errMsg}\n\n` +
+            `Không thể xóa: ${errMsg}\n\n` +
             `Bạn có muốn chuyển sang trạng thái "Ngừng kinh doanh" để ẩn mặt hàng này khỏi danh mục bán không?`
           )
         ) {
@@ -2967,25 +2984,25 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
       const moreText = itemsWithOrders.length > 3 ? `\nvà ${itemsWithOrders.length - 3} sản phẩm khác` : '';
       alert(
         `Trong số các mặt hàng đã chọn, có ${itemsWithOrders.length} sản phẩm đang có đơn đặt hàng từ khách:\n${orderNames}${moreText}\n\n` +
-        `Để bảo toàn chứng từ kế toán, hệ thống KHÔNG CHO PHÉP xóa các sản phẩm này!`
+        `Hãy hoàn thành hoặc hủy các đơn đặt hàng này trước khi xóa.`
       );
       return;
     }
 
-    // Hàng còn tồn (tồn ban đầu, chưa có thẻ kho) vẫn xóa được: báo trước số tồn sẽ mất
+    // Hàng còn tồn vẫn xóa được (giống KiotViet): máy chủ điều chỉnh tồn về 0, báo trước để người dùng biết
     const withStock = selectedItemIds
       .map((id) => goods.find((g) => g.id === id))
       .filter((g): g is GoodsItem => !!g && totalStockOf(g) !== 0);
     const stockWarning =
       withStock.length > 0
-        ? `\n\n${withStock.length} mặt hàng còn tồn, xóa sẽ mất số tồn này:\n` +
+        ? `\n\nHệ thống sẽ điều chỉnh tồn kho về 0 cho ${withStock.length} mặt hàng còn tồn (ảnh hưởng tới giá trị kho trong các báo cáo):\n` +
           withStock
             .slice(0, 5)
             .map((g) => `• ${g.code}: ${totalStockOf(g).toLocaleString('vi-VN', { maximumFractionDigits: 3 })} ${g.uom}`)
             .join('\n') +
           (withStock.length > 5 ? `\nvà ${withStock.length - 5} mặt hàng khác` : '')
         : '';
-    if (!window.confirm(`Bạn có chắc chắn muốn xóa vĩnh viễn ${selectedItemIds.length} mặt hàng đã chọn khỏi cơ sở dữ liệu?${stockWarning}`)) return;
+    if (!window.confirm(`Bạn có chắc chắn muốn xóa ${selectedItemIds.length} mặt hàng đã chọn?${stockWarning}\n\nHàng đã có chứng từ thì chứng từ cũ vẫn giữ, mã hàng trên đó hiện thêm "{DEL}".`)) return;
 
     let successCount = 0;
     const failedItems: string[] = [];
