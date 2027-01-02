@@ -113,16 +113,44 @@ public class ImportProductsTests
         Assert.Equal("Đèn lồng đỏ", (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).ProductName);
     }
 
-    [Fact(DisplayName = "ImportProducts – mã KiotViet SP004685 (dạng mã tự sinh) kèm ĐVT SP004693: nhập được; form tạo hàng vẫn chặn dạng mã này")]
-    public async Task KiotVietSystemStyleCodes_AcceptedOnImportOnly()
+    [Fact(DisplayName = "ImportProducts – mã KiotViet SP004685 (dạng mã tự sinh) kèm ĐVT SP004693: nhập được")]
+    public async Task KiotVietSystemStyleCodes_Accepted()
     {
         var db = Db();
         const string units = """{"units":[{"Name":"bịch","ConversionRate":1,"IsBase":true},{"Name":"túi","ConversionRate":10,"IsBase":false}],"variants":[{"UnitName":"bịch","ConversionRate":1,"Code":"SP004685"},{"UnitName":"túi","ConversionRate":10,"Code":"SP004693"}]}""";
         var r = await Import(db, new ImportProductItemRequest { Code = "SP004685", Name = "Thẻ cắm giấy", Uom = "bịch", VariantsJson = units });
         Assert.True(r.IsSuccess, r.Error);
         Assert.Contains("SP004693", (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductCode == "SP004685")).VariantsJson);
-        Assert.Equal("Mã hàng dành riêng cho hệ thống. Hãy nhập mã khác hoặc để trống.",
-            StockFlow.Application.Common.MasterCode.Validate("SP004694", StockFlow.Application.Common.CodeKind.Product));
+    }
+
+    [Theory(DisplayName = "MasterCode – mã hàng nhập gì cũng được, chỉ giới hạn 30 ký tự")]
+    [InlineData("rbl0.5f")]
+    [InlineData("dctrắng-1")]
+    [InlineData("tcg20/10h")]
+    [InlineData("dktt 4cm")]
+    [InlineData("rbn1,6ft")]
+    [InlineData("SP004694")]
+    public void ProductCode_AnyCharacters_Accepted(string code) =>
+        Assert.Null(StockFlow.Application.Common.MasterCode.Validate(code, StockFlow.Application.Common.CodeKind.Product));
+
+    [Fact(DisplayName = "MasterCode – mã hàng quá 30 ký tự: báo lỗi")]
+    public void ProductCode_TooLong_Rejected() =>
+        Assert.Equal("Mã hàng tối đa 30 ký tự.",
+            StockFlow.Application.Common.MasterCode.Validate(new string('a', 31), StockFlow.Application.Common.CodeKind.Product));
+
+    [Fact(DisplayName = "ImportProducts – mã KiotViet có dấu chấm, chữ có dấu: nhập được; trùng mã (khác hoa/thường) vẫn chặn")]
+    public async Task KiotVietFreeStyleCodes_ImportedButDuplicatesBlocked()
+    {
+        var db = Db();
+        var r = await Import(db,
+            new ImportProductItemRequest { Code = "rbl0.5f", Name = "Ruy băng lụa 0.5F" },
+            new ImportProductItemRequest { Code = "dctrắng", Name = "Dây chồn trắng" });
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.True(await db.MstProducts.AnyAsync(p => p.ProductCode == "RBL0.5F"));
+        Assert.True(await db.MstProducts.AnyAsync(p => p.ProductCode == "DCTRẮNG"));
+
+        var dup = await Import(db, new ImportProductItemRequest { Code = "Rbl0.5F", Name = "Hàng khác" });
+        Assert.False(dup.IsSuccess);
     }
 
     [Fact(DisplayName = "ImportProducts – định mức tồn nhỏ nhất -1: vẫn báo lỗi")]

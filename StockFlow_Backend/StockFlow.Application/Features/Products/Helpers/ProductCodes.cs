@@ -66,13 +66,12 @@ internal sealed class ProductCodes
         return index;
     }
 
-    /// <param name="allowSystemCodes">Import KiotViet: nhận mã dạng SP + 6 số trong file (xem MasterCode.Validate).</param>
-    public (string Code, string? Json, string? Error) Resolve(string? requested, string? json, MstProduct? original = null, bool allowSystemCodes = false)
+    public (string Code, string? Json, string? Error) Resolve(string? requested, string? json, MstProduct? original = null)
     {
         var id = original?.ProductId ?? 0;
-        var code = string.IsNullOrWhiteSpace(requested) ? original?.ProductCode ?? Next() : requested.ToUpperInvariant();
+        var code = string.IsNullOrWhiteSpace(requested) ? original?.ProductCode ?? Next() : requested.Trim().ToUpperInvariant();
         if (!string.Equals(original?.ProductCode, code, StringComparison.OrdinalIgnoreCase)
-            && MasterCode.Validate(requested, CodeKind.Product, allowSystemCodes) is { } error)
+            && MasterCode.Validate(requested, CodeKind.Product) is { } error)
             return (code, json, error);
         if (owners.TryGetValue(code, out var owner) && (id == 0 || owner != id))
             return (code, json, $"Mã hàng hóa '{code}' đã tồn tại trong hệ thống.");
@@ -92,7 +91,7 @@ internal sealed class ProductCodes
                     foreach (var item in rows)
                     {
                         if (item is not JsonObject row) return (code, json, invalid);
-                        var raw = row["Code"]?.ToString();
+                        var raw = row["Code"]?.ToString()?.Trim();
                         var isBase = !baseFound && (row["ConversionRate"]?.GetValue<decimal>() ?? 1m) == 1m;
                         if (isBase)
                         {
@@ -103,13 +102,13 @@ internal sealed class ProductCodes
                             row["Code"] = code;
                             continue;
                         }
-                        var child = string.IsNullOrWhiteSpace(raw) ? Next() : raw.ToUpperInvariant();
+                        var child = string.IsNullOrWhiteSpace(raw) ? Next() : raw.Trim().ToUpperInvariant();
                         if (!used.Add(child)) return (code, json, $"Mã hàng '{child}' bị trùng trong bảng đơn vị.");
                         if (owners.TryGetValue(child, out var other))
                         {
                             if (id == 0 || other != id) return (code, json, $"Mã hàng '{child}' đã tồn tại.");
                         }
-                        else if (MasterCode.Validate(raw, CodeKind.Product, allowSystemCodes) is { } message)
+                        else if (MasterCode.Validate(raw, CodeKind.Product) is { } message)
                             return (code, json, message);
                         row["Code"] = child;
                     }
