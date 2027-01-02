@@ -441,6 +441,8 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
   }, [goods]);
   // Quản lý tích ô vuông các mặt hàng được chọn
   const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
+  // Đang ngừng kinh doanh hàng loạt (khóa nút để không bấm hai lần)
+  const [isBulkUpdatingStatus, setIsBulkUpdatingStatus] = useState(false);
   const router = useRouter();
   // Menu thao tác hàng loạt
   const [bulkActionMenuOpen, setBulkActionMenuOpen] = useState(false);
@@ -3036,6 +3038,83 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
     }
   };
 
+  // Ngừng / cho phép kinh doanh lại hàng loạt: dùng lại PATCH /api/Products/{id}/toggle-status cho từng hàng
+  // chưa ở trạng thái đích (hàng đã đúng trạng thái thì bỏ qua). Chạy 6 yêu cầu song song để vài trăm hàng không phải chờ lần lượt.
+  const handleBulkSetBusinessStatus = async (activate: boolean) => {
+    const nextStatus: GoodsItem['status'] = activate ? 'ACTIVE' : 'DISCONTINUED';
+    const action = activate ? 'Cho phép kinh doanh lại' : 'Ngừng kinh doanh';
+    const targets = selectedItemIds
+      .map((id) => goods.find((g) => g.id === id))
+      .filter((g): g is GoodsItem => !!g && g.status !== nextStatus);
+    const skipped = selectedItemIds.length - targets.length;
+    if (targets.length === 0) {
+      return alert(activate ? 'Các hàng đã chọn đều đang kinh doanh.' : 'Các hàng đã chọn đều đang ở trạng thái Ngừng kinh doanh.');
+    }
+    const note = activate
+      ? 'Hàng được kinh doanh lại sẽ tìm thấy khi bán hàng, nhập hàng và chuyển hàng.'
+      : 'Hàng ngừng kinh doanh sẽ không tìm thấy khi bán hàng, nhập hàng và chuyển hàng. Có thể cho phép kinh doanh lại bất cứ lúc nào.';
+    if (
+      !window.confirm(
+        `${action} ${targets.length} mặt hàng đã chọn?` +
+          (skipped > 0 ? ` (${skipped} hàng ${activate ? 'đang kinh doanh' : 'đã ngừng kinh doanh'} sẽ được bỏ qua)` : '') +
+          `\n\n${note}`
+      )
+    ) {
+      return;
+    }
+
+    setIsBulkUpdatingStatus(true);
+    const doneIds = new Set<string>();
+    const failedByReason = new Map<string, string[]>();
+    const queue = [...targets];
+    const worker = async () => {
+      for (let it = queue.shift(); it; it = queue.shift()) {
+        const numId = it.productId || (Number(it.id) ? Number(it.id) : undefined);
+        try {
+          if (!numId) throw new Error('Không tìm thấy mã hàng trên máy chủ.');
+          let isActive = await productService.toggleProductStatus(numId);
+          // Danh sách cũ (máy chủ đã ở trạng thái đích từ trước) → lần đảo vừa rồi làm ngược lại, đảo thêm lần nữa
+          if (isActive !== activate) isActive = await productService.toggleProductStatus(numId);
+          if (isActive !== activate) throw new Error('Máy chủ chưa đổi được trạng thái.');
+          doneIds.add(it.id);
+        } catch (err) {
+          const reason = err instanceof Error && err.message ? err.message : 'Thao tác thất bại.';
+          failedByReason.set(reason, [...(failedByReason.get(reason) ?? []), it.code]);
+        }
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: Math.min(6, targets.length) }, worker));
+    } finally {
+      setIsBulkUpdatingStatus(false);
+    }
+
+    if (doneIds.size > 0) {
+      setGoods((prev) => {
+        const updated = prev.map((g) => (doneIds.has(g.id) ? { ...g, status: nextStatus } : g));
+        if (typeof window !== 'undefined') {
+          try {
+            localStorage.setItem(STOCKFLOW_GOODS_STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // bỏ qua khi không ghi được cache
+          }
+        }
+        return updated;
+      });
+    }
+    setSelectedItemIds([]);
+
+    if (failedByReason.size > 0) {
+      const failedCount = Array.from(failedByReason.values()).reduce((n, codes) => n + codes.length, 0);
+      const reasons = Array.from(failedByReason.entries())
+        .map(([reason, codes]) => `• ${codes.join(', ')}:\n   ${reason}`)
+        .join('\n\n');
+      alert(`Đã ${action.toLowerCase()} ${doneIds.size} mặt hàng. Có ${failedCount} mặt hàng không cập nhật được:\n\n${reasons}`);
+    } else {
+      showToast(`Đã ${action.toLowerCase()} ${doneIds.size} mặt hàng`);
+    }
+  };
+
   const handleBulkPrintBarcode = () => {
     if (selectedItemIds.length === 0) return;
     showToast(`Đang kết xuất và gửi lệnh in tem mã vạch cho ${selectedItemIds.length} mặt hàng...`);
@@ -3316,6 +3395,29 @@ export const GoodsCatalogScreen: React.FC<GoodsCatalogScreenProps> = ({
                   <ArrowDownToLine size={13} className="text-[#0070f4]" />
                   <span>Nhập hàng</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleBulkSetBusinessStatus(false)}
+                  disabled={isBulkUpdatingStatus}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[6px] border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition cursor-pointer shadow-2xs disabled:opacity-60 disabled:cursor-wait"
+                  title="Ngừng kinh doanh các hàng đã chọn"
+                >
+                  <Lock size={13} className="text-slate-600" />
+                  <span>Ngừng kinh doanh</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleBulkSetBusinessStatus(true)}
+                  disabled={isBulkUpdatingStatus}
+                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-[6px] border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-800 transition cursor-pointer shadow-2xs disabled:opacity-60 disabled:cursor-wait"
+                  title="Cho phép kinh doanh lại các hàng đã chọn"
+                >
+                  <Unlock size={13} />
+                  <span>Cho phép kinh doanh</span>
+                </button>
+                {isBulkUpdatingStatus && <span className="text-xs text-slate-500">Đang cập nhật...</span>}
 
                 <button
                   type="button"

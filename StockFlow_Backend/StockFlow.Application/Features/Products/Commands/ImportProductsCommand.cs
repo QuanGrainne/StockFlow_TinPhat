@@ -103,7 +103,8 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
 
             var manual = pReq.Code?.Trim().ToUpperInvariant() ?? "";
             existingByCode.TryGetValue(manual, out var existingProduct);
-            var resolved = catalogCodes.Resolve(manual, pReq.VariantsJson, existingProduct);
+            // File KiotViet dùng mã SP + 6 số (trùng dạng mã tự sinh) → import được giữ nguyên mã đó
+            var resolved = catalogCodes.Resolve(manual, pReq.VariantsJson, existingProduct, allowSystemCodes: true);
             if (resolved.Error != null)
                 return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: {resolved.Error}");
             var code = resolved.Code;
@@ -119,10 +120,12 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
             {
                 return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: Mô tả tối đa {TextLengthRules.Note} ký tự.");
             }
-            // Áp dụng cùng giới hạn tồn kho như khi nhập trực tiếp.
+            // Áp dụng cùng giới hạn như khi nhập trực tiếp, trừ tồn kho: file KiotViet có hàng tồn âm
+            // (bán vượt tồn) nên import giữ đúng số âm như KiotViet; định mức tồn vẫn phải không âm.
             var numericError = ProductNumericLimits.Validate(
-                pReq.CostPrice, pReq.StandardPrice, pReq.StockQuantity,
-                pReq.MinSafeStock, pReq.MaxSafeStock, null, pReq.Weight);
+                pReq.CostPrice, pReq.StandardPrice, null,
+                pReq.MinSafeStock, pReq.MaxSafeStock, null, pReq.Weight)
+                ?? ImportStockError(pReq.StockQuantity);
             if (numericError != null)
             {
                 return Result.Failure<ImportProductsResultDto>($"Dòng {i + 1}: {numericError}");
@@ -143,6 +146,14 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
                 if (req.DuplicateCodeAction.Equals("REPLACE_NAME", StringComparison.OrdinalIgnoreCase))
                 {
                     existingProduct.ProductName = name;
+                }
+
+                // Giống KiotViet: file ghi nhóm hàng khác thì chuyển hàng sang nhóm đó (ô trống thì giữ nhóm cũ)
+                if (!string.IsNullOrWhiteSpace(pReq.CategoryName))
+                {
+                    var newCategory = await ResolveCategoryAsync(categories, pReq.CategoryName, cancellationToken);
+                    existingProduct.Category = newCategory;
+                    existingProduct.CategoryId = newCategory.CategoryId;
                 }
 
                 if (req.UpdateCostPrice && pReq.CostPrice.HasValue)
@@ -219,21 +230,8 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
             else
             {
                 // Create New Product
-                // Resolve Category
                 var catName = !string.IsNullOrWhiteSpace(pReq.CategoryName) ? pReq.CategoryName.Trim() : "Hàng hóa";
-                var category = categories.FirstOrDefault(c => c.CategoryName != null && c.CategoryName.Equals(catName, StringComparison.OrdinalIgnoreCase));
-                if (category == null)
-                {
-                    category = new MstProductCategory
-                    {
-                        CategoryName = catName,
-                        Description = $"Nhóm hàng {catName}",
-                        IsActive = true
-                    };
-                    await _context.MstProductCategories.AddAsync(category, cancellationToken);
-                    await _context.SaveChangesAsync(cancellationToken);
-                    categories.Add(category);
-                }
+                var category = await ResolveCategoryAsync(categories, catName, cancellationToken);
 
                 // Resolve Unit
                 var uomName = !string.IsNullOrWhiteSpace(pReq.Uom) ? pReq.Uom.Trim() : "Cái";
@@ -316,6 +314,35 @@ public class ImportProductsCommandHandler : IRequestHandler<ImportProductsComman
             TotalCount = importedCount + updatedCount,
             Message = message
         });
+    }
+
+    /// <summary>Tồn kho trong file import: được âm (khớp KiotViet), tối đa 2 số lẻ, độ lớn không quá giới hạn số lượng.</summary>
+    private static string? ImportStockError(decimal? stock)
+    {
+        if (stock is not decimal q) return null;
+        if (!StockQuantity.HasValidScale(q)) return $"Tồn kho có {StockQuantity.ScaleMessage}.";
+        if (Math.Abs(q) > MoneyValidationConstants.MaxQuantity)
+            return $"Tồn kho không được vượt quá {MoneyValidationConstants.MaxQuantity:N0} (kể cả tồn âm).";
+        return null;
+    }
+
+    /// <summary>Tìm nhóm hàng theo tên (không phân biệt hoa thường); chưa có thì tạo mới và thêm vào danh sách đã nạp.</summary>
+    private async Task<MstProductCategory> ResolveCategoryAsync(
+        List<MstProductCategory> categories, string name, CancellationToken cancellationToken)
+    {
+        var catName = name.Trim();
+        var category = categories.FirstOrDefault(c => c.CategoryName != null && c.CategoryName.Equals(catName, StringComparison.OrdinalIgnoreCase));
+        if (category != null) return category;
+        category = new MstProductCategory
+        {
+            CategoryName = catName,
+            Description = $"Nhóm hàng {catName}",
+            IsActive = true
+        };
+        await _context.MstProductCategories.AddAsync(category, cancellationToken);
+        await _context.SaveChangesAsync(cancellationToken);
+        categories.Add(category);
+        return category;
     }
 
     /// <summary>Tải song song các ảnh khác nhau trong file import; trả về bảng "giá trị gốc → kết quả lưu".</summary>

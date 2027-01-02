@@ -66,12 +66,13 @@ internal sealed class ProductCodes
         return index;
     }
 
-    public (string Code, string? Json, string? Error) Resolve(string? requested, string? json, MstProduct? original = null)
+    /// <param name="allowSystemCodes">Import KiotViet: nhận mã dạng SP + 6 số trong file (xem MasterCode.Validate).</param>
+    public (string Code, string? Json, string? Error) Resolve(string? requested, string? json, MstProduct? original = null, bool allowSystemCodes = false)
     {
         var id = original?.ProductId ?? 0;
         var code = string.IsNullOrWhiteSpace(requested) ? original?.ProductCode ?? Next() : requested.ToUpperInvariant();
         if (!string.Equals(original?.ProductCode, code, StringComparison.OrdinalIgnoreCase)
-            && MasterCode.Validate(requested, CodeKind.Product) is { } error)
+            && MasterCode.Validate(requested, CodeKind.Product, allowSystemCodes) is { } error)
             return (code, json, error);
         if (owners.TryGetValue(code, out var owner) && (id == 0 || owner != id))
             return (code, json, $"Mã hàng hóa '{code}' đã tồn tại trong hệ thống.");
@@ -108,7 +109,7 @@ internal sealed class ProductCodes
                         {
                             if (id == 0 || other != id) return (code, json, $"Mã hàng '{child}' đã tồn tại.");
                         }
-                        else if (MasterCode.Validate(raw, CodeKind.Product) is { } message)
+                        else if (MasterCode.Validate(raw, CodeKind.Product, allowSystemCodes) is { } message)
                             return (code, json, message);
                         row["Code"] = child;
                     }

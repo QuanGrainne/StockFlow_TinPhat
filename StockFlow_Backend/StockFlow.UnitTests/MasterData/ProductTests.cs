@@ -111,6 +111,41 @@ public class ImportProductsTests
         Assert.True(r.IsSuccess, r.Error);
         Assert.Equal("Đèn lồng đỏ", (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).ProductName);
     }
+
+    [Fact(DisplayName = "ImportProducts – mã KiotViet SP004685 (dạng mã tự sinh) kèm ĐVT SP004693: nhập được; form tạo hàng vẫn chặn dạng mã này")]
+    public async Task KiotVietSystemStyleCodes_AcceptedOnImportOnly()
+    {
+        var db = Db();
+        const string units = """{"units":[{"Name":"bịch","ConversionRate":1,"IsBase":true},{"Name":"túi","ConversionRate":10,"IsBase":false}],"variants":[{"UnitName":"bịch","ConversionRate":1,"Code":"SP004685"},{"UnitName":"túi","ConversionRate":10,"Code":"SP004693"}]}""";
+        var r = await Import(db, new ImportProductItemRequest { Code = "SP004685", Name = "Thẻ cắm giấy", Uom = "bịch", VariantsJson = units });
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Contains("SP004693", (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductCode == "SP004685")).VariantsJson);
+        Assert.Equal("Mã hàng dành riêng cho hệ thống. Hãy nhập mã khác hoặc để trống.",
+            StockFlow.Application.Common.MasterCode.Validate("SP004694", StockFlow.Application.Common.CodeKind.Product));
+    }
+
+    [Fact(DisplayName = "ImportProducts – định mức tồn nhỏ nhất -1: vẫn báo lỗi")]
+    public async Task NegativeMinStock_Rejected()
+    {
+        var r = await Import(Db(), new ImportProductItemRequest { Code = "SP-IMP-01", Name = "Tag treo tết", MinSafeStock = -1 });
+        Assert.False(r.IsSuccess);
+        Assert.Equal("Dòng 1: Tồn kho và định mức tồn không được âm.", r.Error);
+    }
+
+    [Fact(DisplayName = "ImportProducts – SP-IMP-01 đã có, file ghi nhóm \"hàng tết\": chuyển sang nhóm đó; ô nhóm trống thì giữ nhóm cũ")]
+    public async Task ExistingProduct_MovedToFileCategory()
+    {
+        var db = Db();
+        AddLantern(db);
+        var r = await Import(db, new ImportProductItemRequest { Code = "SP-IMP-01", Name = "Đèn lồng đỏ", CategoryName = "hàng tết" });
+        Assert.True(r.IsSuccess, r.Error);
+        var tet = await db.MstProductCategories.AsNoTracking().SingleAsync(c => c.CategoryName == "hàng tết");
+        Assert.Equal(tet.CategoryId, (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).CategoryId);
+
+        r = await Import(db, new ImportProductItemRequest { Code = "SP-IMP-01", Name = "Đèn lồng đỏ", CategoryName = "" });
+        Assert.True(r.IsSuccess, r.Error);
+        Assert.Equal(tet.CategoryId, (await db.MstProducts.AsNoTracking().SingleAsync(p => p.ProductId == 60)).CategoryId);
+    }
 }
 
 /// <summary>Report 5.1 – sheet ToggleProductStatus (DatTD): bật / tắt kinh doanh hàng hóa. UTCID04 (403) – xem Authorization/ApiPermissionTests.</summary>
